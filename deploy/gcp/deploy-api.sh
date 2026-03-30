@@ -9,6 +9,7 @@ validate_db_connectivity_mode
 secret_flags="$(runtime_secret_bindings_csv)"
 cloudsql_flag=()
 network_flags=()
+deploy_flags=()
 skip_image_build="${SKIP_IMAGE_BUILD:-0}"
 sandbox_url=""
 sandbox_identity_audience_value="${sandbox_identity_audience}"
@@ -44,6 +45,13 @@ if [[ "${skip_image_build}" != "1" ]]; then
   build_images
 fi
 
+if (( ${#cloudsql_flag[@]} > 0 )); then
+  deploy_flags+=("${cloudsql_flag[@]}")
+fi
+if (( ${#network_flags[@]} > 0 )); then
+  deploy_flags+=("${network_flags[@]}")
+fi
+
 gcloud run deploy "${api_service}" \
   --image "${api_image}:${image_tag}" \
   --project "${project_id}" \
@@ -52,8 +60,7 @@ gcloud run deploy "${api_service}" \
   --allow-unauthenticated \
   --port 8080 \
   --service-account "${api_service_account}@${project_id}.iam.gserviceaccount.com" \
-  "${cloudsql_flag[@]}" \
-  "${network_flags[@]}" \
+  "${deploy_flags[@]}" \
   --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ENABLE_EMBEDDED_WORKER=false,FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude,FLAUDE_DB_CONNECTIVITY_MODE=${db_connectivity_mode},FLAUDE_EXECUTION_ADAPTER_KIND=${execution_adapter_kind},FLAUDE_SANDBOX_SERVICE_URL=${sandbox_url},FLAUDE_SANDBOX_IDENTITY_AUDIENCE=${sandbox_identity_audience_value},FLAUDE_SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress},FLAUDE_SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}" \
   --set-secrets "${secret_flags}" \
   --min-instances 1

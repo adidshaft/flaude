@@ -108,6 +108,7 @@
 11. Use the smoke test after deploy; it now validates health posture, database connectivity mode, API/worker VPC connector posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
 12. Treat Cloud SQL changes as eventually consistent. If the private-IP patch is still running, retry after the operation becomes idle rather than forcing a second patch and creating a 409 race.
 13. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
+14. When you are deploying a tag that has already been built, set `SKIP_IMAGE_BUILD=1` for `deploy-sandbox.sh`, `deploy-api.sh`, and `deploy-worker.sh`. Use `deploy/gcp/build-images.sh` once up front so you do not pay for repeated Cloud Build runs during the same rollout.
 
 Example bootstrap:
 
@@ -121,6 +122,16 @@ Example deploy:
 
 `PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-worker.sh`
 
+Cheaper prebuilt flow:
+
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/build-images.sh`
+
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) SKIP_IMAGE_BUILD=1 ./deploy/gcp/deploy-sandbox.sh`
+
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) SKIP_IMAGE_BUILD=1 ./deploy/gcp/deploy-api.sh`
+
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) SKIP_IMAGE_BUILD=1 ./deploy/gcp/deploy-worker.sh`
+
 Environment contract:
 
 - Use `PROJECT_ID`, `REGION`, and `ARTIFACT_BUCKET` as the deploy-time variables.
@@ -128,6 +139,7 @@ Environment contract:
 - Treat `PROVIDER_MODE=mock` as the safe default until `/v1/catalog/providers?workspaceId=<id>` shows the intended provider readiness for the target workspace.
 - Treat `EXECUTION_ADAPTER_KIND=managed_vendor` as the remote-service path. If the sandbox service URL or shared secret is missing, deploys should fail rather than silently dropping back to worker-local execution.
 - Treat `SANDBOX_INGRESS=internal` as the private-launch target. It should only be used when the worker is already VPC-connected and Cloud SQL is already on private IP.
+- The private-path rollout has now been exercised successfully against `DB_CONNECTIVITY_MODE=private_ip`, internal sandbox ingress, and a smoke run that completed through API -> worker -> sandbox. The remaining risk is posture drift, not basic private connectivity.
 
 ## Retention Notes
 
