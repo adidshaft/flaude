@@ -38,13 +38,14 @@ Local development defaults:
 Flaude now supports a more honest split deployment path:
 
 - PostgreSQL DSNs for the control plane
+- deploy-time `DB_CONNECTIVITY_MODE=connector|private_ip` so Cloud SQL socket mode and private-VPC mode are explicit
 - Google Cloud Storage-backed artifact serving for API/worker separation
 - separate Cloud Run services for `apps/api`, `apps/worker`, and `apps/sandbox`
 - build outputs shaped as `dist/index.js` for deployable Node services
 
-GCP helper scripts live in [deploy/gcp/bootstrap.sh](/Users/amanpandey/projects/flaude/deploy/gcp/bootstrap.sh), [deploy/gcp/deploy-sandbox.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-sandbox.sh), [deploy/gcp/deploy-api.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-api.sh), and [deploy/gcp/deploy-worker.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-worker.sh). Copy [deploy/gcp/env.example](/Users/amanpandey/projects/flaude/deploy/gcp/env.example) to `deploy/gcp/.env`, set your project values, run bootstrap, then deploy sandbox, API, and worker.
+GCP helper scripts live in [deploy/gcp/bootstrap.sh](/Users/amanpandey/projects/flaude/deploy/gcp/bootstrap.sh), [deploy/gcp/provision-network.sh](/Users/amanpandey/projects/flaude/deploy/gcp/provision-network.sh), [deploy/gcp/provision-sql.sh](/Users/amanpandey/projects/flaude/deploy/gcp/provision-sql.sh), [deploy/gcp/deploy-sandbox.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-sandbox.sh), [deploy/gcp/deploy-api.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-api.sh), and [deploy/gcp/deploy-worker.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-worker.sh). Copy [deploy/gcp/env.example](/Users/amanpandey/projects/flaude/deploy/gcp/env.example) to `deploy/gcp/.env`, set your project values, and prefer `DB_CONNECTIVITY_MODE=private_ip` together with `SANDBOX_INGRESS=internal` for the safer Cloud Run posture.
 
-The Cloud Run smoke test in [deploy/gcp/smoke-test.sh](/Users/amanpandey/projects/flaude/deploy/gcp/smoke-test.sh) now checks more than `/health`: it verifies runtime posture metadata, confirms the sandbox service is deployed, registers a temporary user, verifies `/v1/me`, and confirms the provider catalog returns runtime mode plus a healthy mock provider path.
+The Cloud Run smoke test in [deploy/gcp/smoke-test.sh](/Users/amanpandey/projects/flaude/deploy/gcp/smoke-test.sh) now checks more than `/health`: it verifies runtime posture metadata, confirms API/worker network posture when VPC routing is enabled, checks sandbox IAM/internals, registers a temporary user, verifies `/v1/me`, submits a safe run, and confirms the provider catalog returns runtime mode plus a healthy mock provider path.
 
 ## Verification
 
