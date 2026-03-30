@@ -1,0 +1,116 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { encryptSecret } from "@flaude/security";
+import { FlaudeStore } from "./index";
+
+const tempRoots: string[] = [];
+
+afterEach(async () => {
+  while (tempRoots.length > 0) {
+    const root = tempRoots.pop();
+    if (!root) {
+      continue;
+    }
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+describe("@flaude/db notifications", () => {
+  it("enqueues deliveries and records attempts per notification-device pair", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-notifications-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "owner@example.com",
+        name: "Owner",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Workspace",
+        ownerUserId: user.id,
+      });
+
+      await store.upsertNotificationDevice({
+        appVersion: "1.0.0",
+        deviceId: "device-expo",
+        locale: "en-US",
+        platform: "ios",
+        pushTokenCiphertext: encryptSecret("ExponentPushToken[expo123]", "test-secret"),
+        pushTokenHint: "Expone...po123",
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+      await store.upsertNotificationDevice({
+        appVersion: "1.0.0",
+        deviceId: "device-plain",
+        locale: "en-US",
+        platform: "android",
+        pushTokenCiphertext: encryptSecret("plain-device-token", "test-secret"),
+        pushTokenHint: "plain-...oken",
+        userId: user.id,
+        workspaceId: null,
+      });
+
+      const notification = await store.createNotification({
+        body: "Your build finished.",
+        entityId: "job_123",
+        entityType: "job",
+        kind: "job",
+        title: "Build complete",
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+
+      const claims = await store.claimPendingNotificationDeliveries(10);
+      expect(claims).toHaveLength(2);
+      expect(claims[0]?.delivery.status).toBe("processing");
+      expect(claims[0]?.delivery.attemptCount).toBe(1);
+      expect(claims.map((claim) => claim.notification.id)).toEqual([notification.id, notification.id]);
+
+      const expoClaim = claims.find((claim) => claim.device.deviceId === "device-expo");
+      const plainClaim = claims.find((claim) => claim.device.deviceId === "device-plain");
+      expect(expoClaim).toBeTruthy();
+      expect(plainClaim).toBeTruthy();
+
+      const expoAttempt = await store.startNotificationDeliveryAttempt({
+        claim: expoClaim!,
+        provider: "expo",
+      });
+      const expoDelivery = await store.finishNotificationDeliveryAttempt({
+        attemptId: expoAttempt.id,
+        deliveryAttemptCount: expoClaim!.delivery.attemptCount,
+        deliveryId: expoClaim!.delivery.id,
+        outcome: "delivered",
+        requestId: "ticket_123",
+        response: {
+          data: [{ id: "ticket_123", status: "ok" }],
+        },
+      });
+
+      const plainAttempt = await store.startNotificationDeliveryAttempt({
+        claim: plainClaim!,
+        provider: "unsupported",
+      });
+      const plainDelivery = await store.finishNotificationDeliveryAttempt({
+        attemptId: plainAttempt.id,
+        deliveryAttemptCount: plainClaim!.delivery.attemptCount,
+        deliveryId: plainClaim!.delivery.id,
+        errorMessage: "unsupported_push_token_format",
+        outcome: "skipped",
+        response: { reason: "unsupported_push_token_format" },
+      });
+
+      expect(expoDelivery?.status).toBe("delivered");
+      expect(plainDelivery?.status).toBe("skipped");
+
+      const remaining = await store.claimPendingNotificationDeliveries(10);
+      expect(remaining).toHaveLength(0);
+    } finally {
+      await store.close();
+    }
+  });
+});

@@ -11,6 +11,11 @@ import type {
   JobStatus,
   JobType,
   Notification,
+  NotificationDelivery,
+  NotificationDeliveryAttempt,
+  NotificationDeliveryAttemptStatus,
+  NotificationDeliveryClaim,
+  NotificationDeliveryStatus,
   NotificationDevice,
   Project,
   ProjectFile,
@@ -79,6 +84,39 @@ type NotificationDeviceRecord = {
   updatedAt: string;
   lastSeenAt: string;
   revokedAt: string | null;
+};
+
+type NotificationDeliveryRecord = {
+  id: string;
+  notificationId: string;
+  workspaceId: string;
+  userId: string;
+  deviceId: string;
+  status: NotificationDeliveryStatus;
+  attemptCount: number;
+  lastAttemptAt: string | null;
+  deliveredAt: string | null;
+  skippedAt: string | null;
+  lastError: string | null;
+  lastResponse: JsonRecord;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type NotificationDeliveryAttemptRecord = {
+  id: string;
+  deliveryId: string;
+  notificationId: string;
+  workspaceId: string;
+  userId: string;
+  deviceId: string;
+  provider: "expo" | "unsupported";
+  outcome: NotificationDeliveryAttemptStatus;
+  requestId: string | null;
+  response: JsonRecord;
+  errorMessage: string | null;
+  startedAt: string;
+  finishedAt: string | null;
 };
 
 type ArtifactRecord = {
@@ -458,6 +496,48 @@ export class FlaudeStore {
         revoked_at text,
         unique(user_id, device_id)
       );
+
+      create table if not exists notification_deliveries (
+        id text primary key,
+        notification_id text not null,
+        workspace_id text not null,
+        user_id text not null,
+        device_id text not null,
+        status text not null,
+        attempt_count integer not null default 0,
+        last_attempt_at text,
+        delivered_at text,
+        skipped_at text,
+        last_error text,
+        last_response jsonb not null default '{}'::jsonb,
+        created_at text not null,
+        updated_at text not null,
+        unique(notification_id, device_id)
+      );
+
+      create index if not exists idx_notification_deliveries_status_created_at
+        on notification_deliveries(status, created_at);
+      create index if not exists idx_notification_deliveries_notification
+        on notification_deliveries(notification_id, device_id);
+
+      create table if not exists notification_delivery_attempts (
+        id text primary key,
+        delivery_id text not null,
+        notification_id text not null,
+        workspace_id text not null,
+        user_id text not null,
+        device_id text not null,
+        provider text not null,
+        outcome text not null,
+        request_id text,
+        response jsonb not null default '{}'::jsonb,
+        error_message text,
+        started_at text not null,
+        finished_at text
+      );
+
+      create index if not exists idx_notification_delivery_attempts_delivery
+        on notification_delivery_attempts(delivery_id, started_at);
 
       create table if not exists risk_events (
         id text primary key,
@@ -1524,6 +1604,36 @@ export class FlaudeStore {
       ],
     );
 
+    const devices = await this.db.query<{ device_id: string }>(
+      `select device_id
+         from notification_devices
+        where user_id = $1
+          and revoked_at is null
+          and (workspace_id is null or workspace_id = $2)`,
+      [notification.userId, notification.workspaceId],
+    );
+
+    for (const device of devices.rows) {
+      await this.db.query(
+        `insert into notification_deliveries (
+          id, notification_id, workspace_id, user_id, device_id, status, attempt_count,
+          last_attempt_at, delivered_at, skipped_at, last_error, last_response, created_at, updated_at
+        ) values (
+          $1, $2, $3, $4, $5, 'pending', 0,
+          null, null, null, null, '{}'::jsonb, $6, $6
+        )
+        on conflict (notification_id, device_id) do nothing`,
+        [
+          `notification_delivery_${randomUUID()}`,
+          notification.id,
+          notification.workspaceId,
+          notification.userId,
+          device.device_id,
+          notification.createdAt,
+        ],
+      );
+    }
+
     return notification;
   }
 
@@ -1718,6 +1828,255 @@ export class FlaudeStore {
        where user_id = $1 and device_id = $2`,
       [userId, deviceId, nowIso()],
     );
+  }
+
+  async claimPendingNotificationDeliveries(limit = 20, staleAfterMs = 5 * 60 * 1000) {
+    const leaseCutoff = new Date(Date.now() - staleAfterMs).toISOString();
+    const candidates = await this.db.query<{
+      delivery_id: string;
+      notification_id: string;
+      workspace_id: string;
+      user_id: string;
+      device_id: string;
+      status: NotificationDeliveryStatus;
+      attempt_count: number;
+      last_attempt_at: string | null;
+      delivered_at: string | null;
+      skipped_at: string | null;
+      last_error: string | null;
+      last_response: unknown;
+      created_at: string;
+      updated_at: string;
+      title: string;
+      body: string;
+      kind: Notification["kind"];
+      entity_type: Notification["entityType"];
+      entity_id: string;
+      read_at: string | null;
+      notification_created_at: string;
+      notification_payload: unknown;
+      device_row_id: string;
+      device_workspace_id: string | null;
+      platform: NotificationDevice["platform"];
+      push_token_ciphertext: string;
+      push_token_hint: string;
+      app_version: string | null;
+      locale: string | null;
+      device_created_at: string;
+      device_updated_at: string;
+      last_seen_at: string;
+      revoked_at: string | null;
+    }>(
+      `select
+         d.id as delivery_id,
+         d.notification_id,
+         d.workspace_id,
+         d.user_id,
+         d.device_id,
+         d.status,
+         d.attempt_count,
+         d.last_attempt_at,
+         d.delivered_at,
+         d.skipped_at,
+         d.last_error,
+         d.last_response,
+         d.created_at,
+         d.updated_at,
+         n.title,
+         n.body,
+         n.kind,
+         n.entity_type,
+         n.entity_id,
+         n.read_at,
+         n.created_at as notification_created_at,
+         n.payload as notification_payload,
+         nd.id as device_row_id,
+         nd.workspace_id as device_workspace_id,
+         nd.platform,
+         nd.push_token_ciphertext,
+         nd.push_token_hint,
+         nd.app_version,
+         nd.locale,
+         nd.created_at as device_created_at,
+         nd.updated_at as device_updated_at,
+         nd.last_seen_at,
+         nd.revoked_at
+       from notification_deliveries d
+       inner join notifications n on n.id = d.notification_id
+       inner join notification_devices nd on nd.user_id = d.user_id and nd.device_id = d.device_id
+      where d.status = 'pending'
+         or (d.status = 'processing' and coalesce(d.last_attempt_at, d.updated_at, d.created_at) < $1)
+      order by coalesce(d.last_attempt_at, d.updated_at, d.created_at) asc, d.created_at asc
+      limit $2`,
+      [leaseCutoff, limit],
+    );
+
+    const claims: NotificationDeliveryClaim[] = [];
+    for (const row of candidates.rows) {
+      const claimedAt = nowIso();
+      const updated = await this.db.query<{
+        id: string;
+        notification_id: string;
+        workspace_id: string;
+        user_id: string;
+        device_id: string;
+        status: NotificationDeliveryStatus;
+        attempt_count: number;
+        last_attempt_at: string | null;
+        delivered_at: string | null;
+        skipped_at: string | null;
+        last_error: string | null;
+        last_response: unknown;
+        created_at: string;
+        updated_at: string;
+      }>(
+        `update notification_deliveries
+            set status = 'processing',
+                attempt_count = attempt_count + 1,
+                last_attempt_at = $2,
+                updated_at = $2
+          where id = $1
+            and (
+              status = 'pending'
+              or (status = 'processing' and coalesce(last_attempt_at, updated_at, created_at) < $3)
+            )
+        returning *`,
+        [row.delivery_id, claimedAt, leaseCutoff],
+      );
+      const deliveryRow = updated.rows[0];
+      if (!deliveryRow) {
+        continue;
+      }
+
+      claims.push(
+        this.mapNotificationDeliveryClaim({
+          delivery: deliveryRow,
+          notification: row,
+          device: row,
+        }),
+      );
+    }
+
+    return claims;
+  }
+
+  async startNotificationDeliveryAttempt(input: {
+    claim: NotificationDeliveryClaim;
+    provider: "expo" | "unsupported";
+  }) {
+    const startedAt = nowIso();
+    const attempt: NotificationDeliveryAttempt = {
+      id: `notification_delivery_attempt_${randomUUID()}`,
+      deliveryId: input.claim.delivery.id,
+      notificationId: input.claim.notification.id,
+      workspaceId: input.claim.notification.workspaceId,
+      userId: input.claim.notification.userId,
+      deviceId: input.claim.device.deviceId,
+      provider: input.provider,
+      outcome: "started",
+      requestId: null,
+      response: {},
+      errorMessage: null,
+      startedAt,
+      finishedAt: null,
+    };
+
+    await this.db.query(
+      `insert into notification_delivery_attempts (
+        id, delivery_id, notification_id, workspace_id, user_id, device_id,
+        provider, outcome, request_id, response, error_message, started_at, finished_at
+      ) values (
+        $1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10::jsonb, $11, $12, $13
+      )`,
+      [
+        attempt.id,
+        attempt.deliveryId,
+        attempt.notificationId,
+        attempt.workspaceId,
+        attempt.userId,
+        attempt.deviceId,
+        attempt.provider,
+        attempt.outcome,
+        attempt.requestId,
+        stringifyJson(attempt.response),
+        attempt.errorMessage,
+        attempt.startedAt,
+        attempt.finishedAt,
+      ],
+    );
+
+    return attempt;
+  }
+
+  async finishNotificationDeliveryAttempt(input: {
+    attemptId: string;
+    deliveryId: string;
+    deliveryAttemptCount: number;
+    errorMessage?: string | null;
+    outcome: Exclude<NotificationDeliveryAttemptStatus, "started">;
+    requestId?: string | null;
+    response?: JsonRecord;
+  }) {
+    const finishedAt = nowIso();
+    const response = input.response ?? {};
+
+    await this.db.query(
+      `update notification_delivery_attempts
+         set outcome = $2,
+             request_id = $3,
+             response = $4::jsonb,
+             error_message = $5,
+             finished_at = $6
+       where id = $1`,
+      [
+        input.attemptId,
+        input.outcome,
+        input.requestId ?? null,
+        stringifyJson(response),
+        input.errorMessage ?? null,
+        finishedAt,
+      ],
+    );
+
+    const deliveryUpdate = await this.db.query<{
+      id: string;
+      notification_id: string;
+      workspace_id: string;
+      user_id: string;
+      device_id: string;
+      status: NotificationDeliveryStatus;
+      attempt_count: number;
+      last_attempt_at: string | null;
+      delivered_at: string | null;
+      skipped_at: string | null;
+      last_error: string | null;
+      last_response: unknown;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `update notification_deliveries
+         set status = $3,
+             delivered_at = case when $3 = 'delivered' then $5 else delivered_at end,
+             skipped_at = case when $3 = 'skipped' then $5 else skipped_at end,
+             last_error = $4,
+             last_response = $6::jsonb,
+             updated_at = $5
+       where id = $1
+         and attempt_count = $2
+         and status = 'processing'
+       returning *`,
+      [
+        input.deliveryId,
+        input.deliveryAttemptCount,
+        input.outcome,
+        input.errorMessage ?? null,
+        finishedAt,
+        stringifyJson(response),
+      ],
+    );
+
+    return deliveryUpdate.rows[0] ? this.mapNotificationDelivery(deliveryUpdate.rows[0]) : null;
   }
 
   async createRiskEvent(input: CreateRiskEventInput) {
@@ -2264,6 +2623,117 @@ export class FlaudeStore {
       updatedAt: row.updated_at,
       lastSeenAt: row.last_seen_at,
       revokedAt: row.revoked_at,
+    };
+  }
+
+  private mapNotificationDelivery(row: {
+    id: string;
+    notification_id: string;
+    workspace_id: string;
+    user_id: string;
+    device_id: string;
+    status: NotificationDeliveryStatus;
+    attempt_count: number;
+    last_attempt_at: string | null;
+    delivered_at: string | null;
+    skipped_at: string | null;
+    last_error: string | null;
+    last_response: unknown;
+    created_at: string;
+    updated_at: string;
+  }): NotificationDelivery {
+    return {
+      id: row.id,
+      notificationId: row.notification_id,
+      workspaceId: row.workspace_id,
+      userId: row.user_id,
+      deviceId: row.device_id,
+      status: row.status,
+      attemptCount: row.attempt_count,
+      lastAttemptAt: row.last_attempt_at,
+      deliveredAt: row.delivered_at,
+      skippedAt: row.skipped_at,
+      lastError: row.last_error,
+      lastResponse: parseJson(row.last_response, {}),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private mapNotificationDeliveryClaim(row: {
+    delivery: {
+      id: string;
+      notification_id: string;
+      workspace_id: string;
+      user_id: string;
+      device_id: string;
+      status: NotificationDeliveryStatus;
+      attempt_count: number;
+      last_attempt_at: string | null;
+      delivered_at: string | null;
+      skipped_at: string | null;
+      last_error: string | null;
+      last_response: unknown;
+      created_at: string;
+      updated_at: string;
+    };
+    notification: {
+      notification_id: string;
+      title: string;
+      body: string;
+      kind: Notification["kind"];
+      entity_type: Notification["entityType"];
+      entity_id: string;
+      read_at: string | null;
+      notification_created_at: string;
+      notification_payload: unknown;
+    };
+    device: {
+      device_row_id: string;
+      user_id: string;
+      device_id: string;
+      device_workspace_id: string | null;
+      platform: NotificationDevice["platform"];
+      push_token_ciphertext: string;
+      push_token_hint: string;
+      app_version: string | null;
+      locale: string | null;
+      device_created_at: string;
+      device_updated_at: string;
+      last_seen_at: string;
+      revoked_at: string | null;
+    };
+  }): NotificationDeliveryClaim {
+    return {
+      delivery: this.mapNotificationDelivery(row.delivery),
+      notification: {
+        id: row.notification.notification_id,
+        workspaceId: row.delivery.workspace_id,
+        userId: row.delivery.user_id,
+        title: row.notification.title,
+        body: row.notification.body,
+        kind: row.notification.kind,
+        entityType: row.notification.entity_type,
+        entityId: row.notification.entity_id,
+        readAt: row.notification.read_at,
+        createdAt: row.notification.notification_created_at,
+        payload: parseJson(row.notification.notification_payload, {}),
+      },
+      device: {
+        id: row.device.device_row_id,
+        userId: row.device.user_id,
+        deviceId: row.device.device_id,
+        workspaceId: row.device.device_workspace_id,
+        platform: row.device.platform,
+        pushTokenCiphertext: row.device.push_token_ciphertext,
+        pushTokenHint: row.device.push_token_hint,
+        appVersion: row.device.app_version,
+        locale: row.device.locale,
+        createdAt: row.device.device_created_at,
+        updatedAt: row.device.device_updated_at,
+        lastSeenAt: row.device.last_seen_at,
+        revokedAt: row.device.revoked_at,
+      },
     };
   }
 }

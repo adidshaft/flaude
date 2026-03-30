@@ -233,6 +233,57 @@ export const notificationDeviceSchema = z.object({
 });
 export type NotificationDevice = z.infer<typeof notificationDeviceSchema>;
 
+export const notificationDeliveryStatusSchema = z.enum(["pending", "processing", "delivered", "skipped", "failed"]);
+export type NotificationDeliveryStatus = z.infer<typeof notificationDeliveryStatusSchema>;
+
+export const notificationDeliverySchema = z.object({
+  id: z.string(),
+  notificationId: z.string(),
+  workspaceId: z.string(),
+  userId: z.string(),
+  deviceId: z.string(),
+  status: notificationDeliveryStatusSchema,
+  attemptCount: z.number().int().nonnegative(),
+  lastAttemptAt: z.string().nullable(),
+  deliveredAt: z.string().nullable(),
+  skippedAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+  lastResponse: z.record(z.string(), z.any()).default({}),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type NotificationDelivery = z.infer<typeof notificationDeliverySchema>;
+
+export const notificationDeliveryAttemptStatusSchema = z.enum(["started", "delivered", "skipped", "failed"]);
+export type NotificationDeliveryAttemptStatus = z.infer<typeof notificationDeliveryAttemptStatusSchema>;
+
+export const notificationDeliveryAttemptSchema = z.object({
+  id: z.string(),
+  deliveryId: z.string(),
+  notificationId: z.string(),
+  workspaceId: z.string(),
+  userId: z.string(),
+  deviceId: z.string(),
+  provider: z.enum(["expo", "unsupported"]),
+  outcome: notificationDeliveryAttemptStatusSchema,
+  requestId: z.string().nullable(),
+  response: z.record(z.string(), z.any()).default({}),
+  errorMessage: z.string().nullable(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type NotificationDeliveryAttempt = z.infer<typeof notificationDeliveryAttemptSchema>;
+
+export const notificationDeliveryClaimSchema = z.object({
+  delivery: notificationDeliverySchema,
+  notification: notificationSchema,
+  device: notificationDeviceSchema.extend({
+    pushTokenCiphertext: z.string(),
+  }),
+  attempt: notificationDeliveryAttemptSchema.optional(),
+});
+export type NotificationDeliveryClaim = z.infer<typeof notificationDeliveryClaimSchema>;
+
 export const riskEventSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
