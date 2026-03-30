@@ -36,4 +36,11 @@ export default defineWorkspace([
       root: ".",
     },
   },
+  {
+    test: {
+      include: ["packages/storage/src/**/*.test.ts"],
+      name: "storage",
+      root: ".",
+    },
+  },
 ]);

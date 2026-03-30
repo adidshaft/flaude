@@ -1,13 +1,21 @@
+import { createServer } from "node:http";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { createArtifactStore, type ArtifactStoreConfig } from "@flaude/storage";
 import { z } from "zod";
 import { FlaudeStore } from "@flaude/db";
 import { startWorkerLoop } from "@flaude/orchestrator";
 
 const envSchema = z.object({
+  PORT: z.coerce.number().int().positive().default(8080),
+  HOST: z.string().default("0.0.0.0"),
   FLAUDE_DB_URL: z.string().default("./data/flaude-db"),
   FLAUDE_JWT_SECRET: z.string().min(16).default("change-me-change-me"),
   FLAUDE_STORAGE_ROOT: z.string().default("./data/storage"),
+  FLAUDE_ARTIFACT_STORE: z.enum(["local", "gcs"]).default("local"),
+  FLAUDE_GCS_BUCKET: z.string().optional(),
+  FLAUDE_GCS_PREFIX: z.string().optional(),
+  FLAUDE_GCP_PROJECT_ID: z.string().optional(),
   FLAUDE_PROVIDER_MODE: z.enum(["mock", "live"]).default("mock"),
   FLAUDE_OPENAI_API_KEY: z.string().optional(),
   FLAUDE_ANTHROPIC_API_KEY: z.string().optional(),
@@ -15,13 +23,33 @@ const envSchema = z.object({
 });
 
 const env = envSchema.parse(process.env);
-const store = await FlaudeStore.create(resolve(env.FLAUDE_DB_URL.replace(/^file:/, "")));
-await mkdir(resolve(env.FLAUDE_STORAGE_ROOT), { recursive: true });
+const storageRoot = resolve(env.FLAUDE_STORAGE_ROOT);
+const artifactStoreConfig: ArtifactStoreConfig =
+  env.FLAUDE_ARTIFACT_STORE === "gcs"
+    ? {
+        bucket: env.FLAUDE_GCS_BUCKET ?? "",
+        mode: "gcs",
+        prefix: env.FLAUDE_GCS_PREFIX,
+        projectId: env.FLAUDE_GCP_PROJECT_ID,
+      }
+    : {
+        localRoot: resolve(storageRoot, "artifacts-store"),
+        mode: "local",
+      };
 
-startWorkerLoop({
+if (artifactStoreConfig.mode === "gcs" && !artifactStoreConfig.bucket) {
+  throw new Error("FLAUDE_GCS_BUCKET is required when FLAUDE_ARTIFACT_STORE=gcs.");
+}
+
+const store = await FlaudeStore.create(env.FLAUDE_DB_URL);
+await mkdir(storageRoot, { recursive: true });
+const artifactStore = createArtifactStore(artifactStoreConfig);
+
+const worker = startWorkerLoop({
+  artifactStore,
   encryptionSecret: env.FLAUDE_JWT_SECRET,
   executionConfig: {
-    storageRoot: resolve(env.FLAUDE_STORAGE_ROOT),
+    storageRoot,
   },
   previewBasePath: "/v1",
   runtimeConfig: {
@@ -33,4 +61,46 @@ startWorkerLoop({
   store,
 });
 
-console.log("Flaude worker loop started.");
+const server = createServer((request, response) => {
+  if (request.url === "/healthz" || request.url === "/") {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ok: true, service: "worker" }));
+    return;
+  }
+
+  response.writeHead(404, { "content-type": "application/json" });
+  response.end(JSON.stringify({ error: "not_found" }));
+});
+
+await new Promise<void>((resolvePromise, reject) => {
+  server.once("error", reject);
+  server.listen(env.PORT, env.HOST, () => {
+    resolvePromise();
+  });
+});
+
+let shuttingDown = false;
+
+const shutdown = async (signal: string) => {
+  if (shuttingDown) {
+    return;
+  }
+
+  shuttingDown = true;
+  console.log(`Flaude worker shutting down after ${signal}.`);
+  worker.stop();
+  await new Promise<void>((resolvePromise) => {
+    server.close(() => resolvePromise());
+  });
+  await store.close();
+};
+
+process.on("SIGINT", () => {
+  void shutdown("SIGINT").finally(() => process.exit(0));
+});
+
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM").finally(() => process.exit(0));
+});
+
+console.log(`Flaude worker loop started on ${env.HOST}:${env.PORT}.`);

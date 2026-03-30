@@ -17,6 +17,8 @@
 - notification delivery failures
 - execution manifest path and artifact manifest path
 - workspace cleanup failures and retained run roots
+- worker health endpoint and minimum-instance status
+- artifact store mode and storage bucket/prefix
 
 ## Core Runbooks
 
@@ -55,7 +57,17 @@
 2. Verify workspace suspension blocks the dashboard, deploys, and provider-key operations.
 3. Confirm notification-device registration, revocation, and deep-link routing still behave correctly after auth refresh or app reinstall.
 4. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
-5. Review the current release constraints before any store submission or billing change.
+5. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm.
+6. Review the current release constraints before any store submission or billing change.
+
+### Cloud Run Deployment Notes
+
+1. Run the API and worker as separate services.
+2. Keep `FLAUDE_ENABLE_EMBEDDED_WORKER=false` in production.
+3. Point `FLAUDE_DB_URL` at PostgreSQL, not a local file path.
+4. Use `FLAUDE_ARTIFACT_STORE=gcs` with a dedicated bucket and prefix so artifact access does not depend on instance-local disk.
+5. Treat `FLAUDE_STORAGE_ROOT` as scratch space only when running on Cloud Run.
+6. Set a minimum worker instance count so queued jobs do not stall during scale-to-zero gaps.
 
 ## Retention Notes
 
@@ -68,4 +80,5 @@
 - The launch-readiness integration coverage lives in `apps/api/src/server.test.ts` and `apps/api/src/server.launch.test.ts`.
 - Shared API test setup lives in `apps/api/src/test-helpers.ts`.
 - Mobile notification routing and registration helpers live in `apps/mobile/src/lib/notifications.ts`, `apps/mobile/src/lib/notification-device.ts`, and their tests.
+- Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.
 - Treat these tests as the minimum evidence set before shipping a new control-plane change.

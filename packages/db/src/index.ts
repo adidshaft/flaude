@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
+import { Pool } from "pg";
 import type {
   ApprovalState,
   ChatMessage,
@@ -26,6 +27,16 @@ import type {
 import { defaultWorkspaceLimits, hashToken } from "@flaude/security";
 
 type JsonRecord = Record<string, unknown>;
+type QueryResult<Row> = { rows: Row[] };
+
+type DatabaseAdapter = {
+  close: () => Promise<void>;
+  exec: (sql: string) => Promise<void>;
+  query: <Row extends Record<string, unknown> = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ) => Promise<QueryResult<Row>>;
+};
 
 type SessionRecord = {
   id: string;
@@ -215,14 +226,59 @@ function stringifyJson(value: unknown) {
   return JSON.stringify(value ?? {});
 }
 
-export class FlaudeStore {
-  private constructor(private readonly db: PGlite) {}
+export function isPostgresDatabaseUrl(value: string) {
+  return value.startsWith("postgres://") || value.startsWith("postgresql://");
+}
 
-  static async create(dataDir: string) {
-    const resolved = resolve(dataDir);
-    await mkdir(dirname(resolved), { recursive: true });
-    const db = new PGlite(resolved);
-    const store = new FlaudeStore(db);
+export function normalizeDatabaseUrl(value: string) {
+  return isPostgresDatabaseUrl(value) ? value : resolve(value.replace(/^file:/, ""));
+}
+
+class PGliteAdapter implements DatabaseAdapter {
+  constructor(private readonly db: PGlite) {}
+
+  async close() {
+    await this.db.close();
+  }
+
+  async exec(sql: string) {
+    await this.db.exec(sql);
+  }
+
+  async query<Row extends Record<string, unknown> = Record<string, unknown>>(sql: string, params: unknown[] = []) {
+    return this.db.query<Row>(sql, params);
+  }
+}
+
+class PostgresAdapter implements DatabaseAdapter {
+  constructor(private readonly pool: Pool) {}
+
+  async close() {
+    await this.pool.end();
+  }
+
+  async exec(sql: string) {
+    await this.pool.query(sql);
+  }
+
+  async query<Row extends Record<string, unknown> = Record<string, unknown>>(sql: string, params: unknown[] = []) {
+    const result = await this.pool.query<Row>(sql, params);
+    return { rows: result.rows };
+  }
+}
+
+export class FlaudeStore {
+  private constructor(private readonly db: DatabaseAdapter) {}
+
+  static async create(connection: string) {
+    const normalizedConnection = normalizeDatabaseUrl(connection);
+    const adapter = isPostgresDatabaseUrl(normalizedConnection)
+      ? new PostgresAdapter(new Pool({ connectionString: normalizedConnection, max: 10 }))
+      : await (async () => {
+          await mkdir(dirname(normalizedConnection), { recursive: true });
+          return new PGliteAdapter(new PGlite(normalizedConnection));
+        })();
+    const store = new FlaudeStore(adapter);
     await store.init();
     return store;
   }
@@ -1113,21 +1169,27 @@ export class FlaudeStore {
   }
 
   async claimNextQueuedJob() {
-    const candidate = await this.db.query<{ id: string }>(
-      `select id from jobs where status = 'queued' order by created_at asc limit 1`,
+    const startedAt = nowIso();
+    const claimed = await this.db.query<{ id: string }>(
+      `update jobs
+          set status = 'running',
+              started_at = $1,
+              updated_at = $1
+        where id = (
+          select id
+            from jobs
+           where status = 'queued'
+           order by created_at asc
+           limit 1
+        )
+          and status = 'queued'
+      returning id`,
+      [startedAt],
     );
-    const id = candidate.rows[0]?.id;
+    const id = claimed.rows[0]?.id;
     if (!id) {
       return null;
     }
-
-    const startedAt = nowIso();
-    await this.db.query(
-      `update jobs
-         set status = 'running', started_at = $2, updated_at = $2
-       where id = $1 and status = 'queued'`,
-      [id, startedAt],
-    );
 
     return this.getJob(id);
   }

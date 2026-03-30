@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
-import { buildServer } from "./server";
+import { buildServer } from "./server.js";
 
 export type TestServer = Awaited<ReturnType<typeof buildServer>>;
 
@@ -16,7 +16,11 @@ export async function createTestServer() {
   const dbPath = await mkdtemp(join(tmpdir(), "flaude-db-"));
   const storageRoot = await mkdtemp(join(tmpdir(), "flaude-storage-"));
   const app = await buildServer({
-    dbPath,
+    artifactStoreConfig: {
+      localRoot: join(storageRoot, "artifacts-store"),
+      mode: "local",
+    },
+    dbUrl: dbPath,
     enableEmbeddedWorker: true,
     host: "127.0.0.1",
     jwtSecret: "test-secret-123456789",

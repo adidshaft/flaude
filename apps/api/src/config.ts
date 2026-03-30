@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import type { ArtifactStoreConfig } from "@flaude/storage";
 import { z } from "zod";
 
 const envSchema = z.object({
@@ -8,6 +9,10 @@ const envSchema = z.object({
   FLAUDE_DB_URL: z.string().default("./data/flaude-db"),
   FLAUDE_JWT_SECRET: z.string().min(16).default("change-me-change-me"),
   FLAUDE_STORAGE_ROOT: z.string().default("./data/storage"),
+  FLAUDE_ARTIFACT_STORE: z.enum(["local", "gcs"]).default("local"),
+  FLAUDE_GCS_BUCKET: z.string().optional(),
+  FLAUDE_GCS_PREFIX: z.string().optional(),
+  FLAUDE_GCP_PROJECT_ID: z.string().optional(),
   FLAUDE_PROVIDER_MODE: z.enum(["mock", "live"]).default("mock"),
   FLAUDE_OPENAI_API_KEY: z.string().optional(),
   FLAUDE_ANTHROPIC_API_KEY: z.string().optional(),
@@ -19,8 +24,27 @@ export type AppConfig = ReturnType<typeof loadConfig>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = envSchema.parse(env);
+  const storageRoot = resolve(parsed.FLAUDE_STORAGE_ROOT);
+  const artifactStoreConfig: ArtifactStoreConfig =
+    parsed.FLAUDE_ARTIFACT_STORE === "gcs"
+      ? {
+          bucket: parsed.FLAUDE_GCS_BUCKET ?? "",
+          mode: "gcs",
+          prefix: parsed.FLAUDE_GCS_PREFIX,
+          projectId: parsed.FLAUDE_GCP_PROJECT_ID,
+        }
+      : {
+          localRoot: resolve(storageRoot, "artifacts-store"),
+          mode: "local",
+        };
+
+  if (artifactStoreConfig.mode === "gcs" && !artifactStoreConfig.bucket) {
+    throw new Error("FLAUDE_GCS_BUCKET is required when FLAUDE_ARTIFACT_STORE=gcs.");
+  }
+
   return {
-    dbPath: resolve(parsed.FLAUDE_DB_URL.replace(/^file:/, "")),
+    artifactStoreConfig,
+    dbUrl: parsed.FLAUDE_DB_URL,
     enableEmbeddedWorker: parsed.FLAUDE_ENABLE_EMBEDDED_WORKER === "true",
     host: parsed.HOST,
     jwtSecret: parsed.FLAUDE_JWT_SECRET,
@@ -32,6 +56,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       googleApiKey: parsed.FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY,
       openaiApiKey: parsed.FLAUDE_OPENAI_API_KEY,
     },
-    storageRoot: resolve(parsed.FLAUDE_STORAGE_ROOT),
+    storageRoot,
   };
 }

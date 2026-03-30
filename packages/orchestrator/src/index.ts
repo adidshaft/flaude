@@ -7,8 +7,10 @@ import {
 } from "@flaude/execution";
 import { streamChatResponse, type RuntimeProviderConfig } from "@flaude/runtime";
 import { decryptSecret } from "@flaude/security";
+import type { ArtifactStore } from "@flaude/storage";
 
 type OrchestratorConfig = {
+  artifactStore: ArtifactStore;
   store: FlaudeStore;
   runtimeConfig: RuntimeProviderConfig;
   executionConfig: ExecutionConfig;
@@ -377,40 +379,68 @@ async function handleBuildJob(
           build.buildDirectory,
           project,
         );
+        const buildManifest = await config.artifactStore.putFile(
+          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/build/artifact-manifest.json`,
+          build.manifestPath,
+          "application/json",
+        );
+        const deployManifest = await config.artifactStore.putFile(
+          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/deploy/artifact-manifest.json`,
+          deployed.manifestPath,
+          "application/json",
+        );
+        const deployedArtifact = await config.artifactStore.putFile(
+          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/deploy/index.html`,
+          deployed.absolutePath,
+          "text/html",
+        );
         return config.store.createArtifact({
           workspaceId: job.workspaceId,
           projectId: project.id,
           jobId: job.id,
           kind: "deploy",
-          path: deployed.absolutePath,
+          path: deployedArtifact.locator,
           contentType: "text/html",
-          sizeBytes: build.bytes,
+          sizeBytes: deployedArtifact.sizeBytes,
           expiresAt: null,
           metadata: {
-            buildManifestPath: build.manifestPath,
-            deployManifestPath: deployed.manifestPath,
+            artifactKey: deployedArtifact.key,
+            buildManifestPath: buildManifest.locator,
+            deployManifestPath: deployManifest.locator,
             fileCount: build.fileCount,
             relativePath: deployed.relativePath,
             sourceDigest: build.sourceDigest,
           },
         });
       })()
-    : await config.store.createArtifact({
-        workspaceId: job.workspaceId,
-        projectId: project.id,
-        jobId: job.id,
-        kind: "preview",
-        path: build.entryFile,
-        contentType: "text/html",
-        sizeBytes: build.bytes,
-        expiresAt: null,
-        metadata: {
-          buildDirectory: build.buildDirectory,
-          buildManifestPath: build.manifestPath,
-          fileCount: build.fileCount,
-          sourceDigest: build.sourceDigest,
-        },
-      });
+    : await (async () => {
+        const buildManifest = await config.artifactStore.putFile(
+          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/preview/artifact-manifest.json`,
+          build.manifestPath,
+          "application/json",
+        );
+        const previewArtifact = await config.artifactStore.putFile(
+          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/preview/index.html`,
+          build.entryFile,
+          "text/html",
+        );
+        return config.store.createArtifact({
+          workspaceId: job.workspaceId,
+          projectId: project.id,
+          jobId: job.id,
+          kind: "preview",
+          path: previewArtifact.locator,
+          contentType: "text/html",
+          sizeBytes: previewArtifact.sizeBytes,
+          expiresAt: null,
+          metadata: {
+            artifactKey: previewArtifact.key,
+            buildManifestPath: buildManifest.locator,
+            fileCount: build.fileCount,
+            sourceDigest: build.sourceDigest,
+          },
+        });
+      })();
 
   const previewUrl = `${config.previewBasePath ?? "/v1"}/artifacts/${artifact.id}/content`;
   const artifactManifestPath = deploy

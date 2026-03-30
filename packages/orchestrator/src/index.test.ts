@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FlaudeStore } from "@flaude/db";
+import { createArtifactStore } from "@flaude/storage";
 import { processNextJob } from "./index";
 
 describe("@flaude/orchestrator", () => {
@@ -85,6 +86,10 @@ describe("@flaude/orchestrator", () => {
       } as unknown as FlaudeStore;
 
       const processed = await processNextJob({
+        artifactStore: createArtifactStore({
+          localRoot: join(root, "objects"),
+          mode: "local",
+        }),
         encryptionSecret: "test-secret-123456789",
         executionConfig: { storageRoot: root },
         previewBasePath: "/v1",

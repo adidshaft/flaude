@@ -16,11 +16,13 @@ repository="${REPOSITORY:-flaude}"
 api_service="${API_SERVICE:-flaude-api}"
 worker_service="${WORKER_SERVICE:-flaude-worker}"
 artifact_bucket="${ARTIFACT_BUCKET:-${project_id}-flaude-artifacts}"
-jwt_secret_name="${JWT_SECRET_NAME:-flauDE-jwt-secret}"
-db_url_secret_name="${DB_URL_SECRET_NAME:-flauDE-db-url}"
-openai_api_key_secret_name="${OPENAI_API_KEY_SECRET_NAME:-flauDE-openai-key}"
-anthropic_api_key_secret_name="${ANTHROPIC_API_KEY_SECRET_NAME:-flauDE-anthropic-key}"
-google_api_key_secret_name="${GOOGLE_API_KEY_SECRET_NAME:-flauDE-gemini-key}"
+gcs_prefix="${GCS_PREFIX:-prod}"
+provider_mode="${PROVIDER_MODE:-live}"
+jwt_secret_name="${JWT_SECRET_NAME:-flaude-jwt-secret}"
+db_url_secret_name="${DB_URL_SECRET_NAME:-flaude-db-url}"
+openai_api_key_secret_name="${OPENAI_API_KEY_SECRET_NAME:-flaude-openai-key}"
+anthropic_api_key_secret_name="${ANTHROPIC_API_KEY_SECRET_NAME:-flaude-anthropic-key}"
+google_api_key_secret_name="${GOOGLE_API_KEY_SECRET_NAME:-flaude-gemini-key}"
 api_image="${API_IMAGE:-${region}-docker.pkg.dev/${project_id}/${repository}/api}"
 worker_image="${WORKER_IMAGE:-${region}-docker.pkg.dev/${project_id}/${repository}/worker}"
 
@@ -38,7 +40,6 @@ require_command() {
 
 ensure_logged_in() {
   require_command gcloud
-  require_command docker
 }
 
 build_tag() {
@@ -53,6 +54,8 @@ REPOSITORY=${repository}
 API_SERVICE=${api_service}
 WORKER_SERVICE=${worker_service}
 ARTIFACT_BUCKET=${artifact_bucket}
+GCS_PREFIX=${gcs_prefix}
+PROVIDER_MODE=${provider_mode}
 JWT_SECRET_NAME=${jwt_secret_name}
 DB_URL_SECRET_NAME=${db_url_secret_name}
 OPENAI_API_KEY_SECRET_NAME=${openai_api_key_secret_name}

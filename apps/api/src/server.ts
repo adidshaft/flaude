@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -20,6 +20,7 @@ import {
   redactSensitiveText,
   verifyPassword,
 } from "@flaude/security";
+import { createArtifactStore } from "@flaude/storage";
 import { loadConfig, type AppConfig } from "./config.js";
 
 type SessionLike = NonNullable<Awaited<ReturnType<FlaudeStore["getSessionById"]>>>;
@@ -39,7 +40,8 @@ export async function buildServer(configInput?: AppConfig) {
   const config = configInput ?? loadConfig();
   await mkdir(config.storageRoot, { recursive: true });
 
-  const store = await FlaudeStore.create(config.dbPath);
+  const artifactStore = createArtifactStore(config.artifactStoreConfig);
+  const store = await FlaudeStore.create(config.dbUrl);
   const app = Fastify({
     logger: {
       level: config.nodeEnv === "production" ? "info" : "debug",
@@ -59,6 +61,7 @@ export async function buildServer(configInput?: AppConfig) {
   const jwtSecret = encoder.encode(config.jwtSecret);
   const worker = config.enableEmbeddedWorker
     ? startWorkerLoop({
+        artifactStore,
         encryptionSecret: config.jwtSecret,
         executionConfig: {
           storageRoot: config.storageRoot,
@@ -1000,7 +1003,7 @@ export async function buildServer(configInput?: AppConfig) {
       throwApiError(request, 404, "artifact_not_found", "Artifact does not exist.");
     }
     await requireWorkspace(request, artifact.workspaceId);
-    const content = await readFile(artifact.path);
+    const content = await artifactStore.read(artifact.path);
     reply.header("Cache-Control", "no-store");
     reply.type(artifact.contentType);
     return reply.send(content);

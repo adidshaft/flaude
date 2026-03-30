@@ -2,7 +2,7 @@
 
 ## Reality Check
 
-The repository started empty. The implementation is therefore greenfield, with architecture optimized for delivery speed, explicit trust boundaries, and launch-safe scope. Production assumptions use Postgres, Redis-equivalent job delivery, and S3-compatible artifact storage. Local development uses file-backed adapters where necessary, but preserves the same control-plane and execution-plane boundaries.
+The repository started empty. The implementation is therefore greenfield, with architecture optimized for delivery speed, explicit trust boundaries, and launch-safe scope. Production assumptions use Postgres, Redis-equivalent job delivery, and object storage for artifacts. Local development uses file-backed adapters where necessary, but preserves the same control-plane and execution-plane boundaries.
 
 ## Topology
 
@@ -49,12 +49,14 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - `packages/runtime`: provider abstraction, context engine, memory policies, usage reconciliation.
 - `packages/execution`: sandbox/build/deploy adapters and run lifecycle orchestration.
 - `packages/security`: quotas, idempotency, risk scoring, redaction, and policy helpers.
+- `packages/storage`: artifact storage adapters for local disk and Google Cloud Storage.
 
 ## Current Repo Implementation
 
 - The control plane is implemented in `apps/api` with Fastify routes for auth, workspaces, projects, chat, runs, builds, deploys, usage, notifications, provider keys, artifacts, and operator actions.
-- The execution plane is implemented as shared orchestration plus a worker entrypoint in `apps/worker`. Local development defaults to an embedded worker loop inside the API for simplicity; the dedicated worker process can run separately when needed.
-- Local durable storage uses file-backed PGlite as a practical development stand-in for production Postgres. This is an explicit MVP tradeoff, not a claim that the local adapter matches production concurrency guarantees.
+- The execution plane is implemented as shared orchestration plus a worker entrypoint in `apps/worker`. Local development defaults to an embedded worker loop inside the API for simplicity; production can run the worker as a separate Cloud Run service with its own health endpoint and minimum instance floor.
+- Durable data now supports both file-backed PGlite for local development and PostgreSQL DSNs for production control-plane deployment.
+- Artifact storage now supports both local disk and Google Cloud Storage. Execution still uses local scratch space for short-lived workspaces, but completed previews and deploy artifacts can be promoted into shared object storage so API and worker do not need the same filesystem.
 - The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
 - Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the local runner later.
 
@@ -108,9 +110,10 @@ All long-running operations append structured events with sequence numbers befor
 
 Recommended production stack:
 
-- Postgres: Neon/Supabase or equivalent
+- Postgres: Cloud SQL, Neon/Supabase, or equivalent
 - Queue/durable workflow: BullMQ plus Postgres job state, or equivalent managed workflow
-- Artifact storage: S3-compatible provider
+- Artifact storage: Google Cloud Storage or S3-compatible provider
+- API and worker runtime: Cloud Run services with the worker kept warm via `min-instances`
 - WAF/rate limiting: Cloudflare or equivalent
 - Sandbox provider: E2B or Daytona behind an adapter boundary
 

@@ -31,6 +31,7 @@ Flaude should not launch without:
 - notification-device registration and revocation
 - build and deploy artifact manifest creation
 - job.updated lifecycle audit events
+- artifact store promotion and authenticated artifact reads
 
 ### Contract
 
@@ -69,7 +70,7 @@ Flaude should not launch without:
 ## Current Repo Evidence
 
 - Unit tests cover security helpers and runtime budgeting.
-- Unit tests also cover mobile notification routing plus token/platform normalization helpers.
+- Unit tests also cover mobile notification routing, token/platform normalization helpers, and local artifact-store behavior.
 - Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, and workspace suspension through the Fastify API and embedded worker loop.
 - Test helpers in `apps/api/src/test-helpers.ts` keep server lifecycle, auth headers, and retry-wait logic consistent across API suites.
 - Workspace-wide `typecheck`, `test`, and `build` are currently passing on the branch after the runtime, execution, mobile, and control-plane integration commits landed together.
