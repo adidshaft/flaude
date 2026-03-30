@@ -1,16 +1,17 @@
-import { useMemo } from "react";
-import { Text } from "react-native";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ActionButton,
   Card,
-  Divider,
+  HeadingText,
   InlineRow,
+  ListRow,
   MetricCard,
   MetricGrid,
   Muted,
   Pill,
   ProgressBar,
-  Screen,
+  ScreenList,
   SectionTitle,
 } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
@@ -24,13 +25,17 @@ import {
 } from "../../src/lib/usage";
 import { useSessionStore } from "../../src/state/session";
 
+type UsageView = "breakdown" | "ledger";
+type UsageListItem = (ReturnType<typeof sortBreakdownRows>[number]) | (Awaited<ReturnType<typeof api.fetchUsage>>["entries"][number]);
+
 export default function UsageScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const [usageView, setUsageView] = useState<UsageView>("breakdown");
   const { data } = useQuery({
     enabled: Boolean(workspaceId),
     queryFn: () => api.fetchUsage(workspaceId!),
     queryKey: ["usage", workspaceId],
-    refetchInterval: 6_000,
+    refetchInterval: 8_000,
   });
 
   const progress = useMemo(() => calculateUsageProgress(data?.summary ?? null), [data?.summary]);
@@ -40,122 +45,137 @@ export default function UsageScreen() {
     [data?.entries],
   );
   const usageHeadline = buildUsageHeadline(data?.summary ?? null, data?.thresholds ?? null);
+  const listData: UsageListItem[] = usageView === "breakdown" ? breakdown : recentEntries.slice(0, 20);
 
   return (
-    <Screen>
-      <SectionTitle
-        eyebrow="Usage"
-        title="Budget and token burn"
-        detail="Estimated, pending, and settled usage stay visible together so the workspace can stop before costs get ambiguous."
-      />
+    <ScreenList<UsageListItem>
+      data={listData}
+      keyExtractor={(item, index) => ("pendingCount" in item ? item.category : item.id ?? String(index))}
+      ListEmptyComponent={
+        <Card>
+          <Muted>{usageView === "breakdown" ? "No usage categories yet." : "No settled or pending usage entries yet."}</Muted>
+        </Card>
+      }
+      ListHeaderComponent={
+        <>
+          <SectionTitle
+            eyebrow="Usage"
+            title="Budget and token burn"
+            detail="Estimated, pending, and settled usage stay visible together so the workspace can stop before costs get ambiguous."
+          />
 
-      <Card>
-        <InlineRow>
-          <Pill tone={getThresholdTone(data?.thresholds?.budgetState ?? "healthy")}>
-            Budget {data?.thresholds?.budgetState ?? "healthy"}
-          </Pill>
-          <Pill tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}>
-            Tokens {data?.thresholds?.tokenState ?? "healthy"}
-          </Pill>
-        </InlineRow>
-        <Text style={{ color: "#1f1a17", fontSize: 26, fontWeight: "700" }}>
-          {formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} settled today
-        </Text>
-        <Muted>{usageHeadline}</Muted>
-        <MetricGrid>
-          <MetricCard
-            detail={`${formatCompactNumber(data?.summary?.estimatedTokens ?? 0)} estimated tokens`}
-            label="Settled tokens"
-            tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}
-            value={formatCompactNumber(data?.summary?.settledTokens ?? 0)}
-          />
-          <MetricCard
-            detail={`${formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} pending entries`}
-            label="Cost drift"
-            tone={(data?.reconciliation.costDriftCents ?? 0) > 0 ? "warning" : "success"}
-            value={formatCurrencyCents(data?.reconciliation.costDriftCents ?? 0)}
-          />
-          <MetricCard
-            detail={`${formatCompactNumber(data?.reconciliation.pendingEstimatedTokens ?? 0)} pending tokens`}
-            label="Pending spend"
-            tone={(data?.reconciliation.pendingEstimatedCostCents ?? 0) > 0 ? "primary" : "neutral"}
-            value={formatCurrencyCents(data?.reconciliation.pendingEstimatedCostCents ?? 0)}
-          />
-        </MetricGrid>
-        <ProgressBar
-          detail={`${formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} of ${formatCurrencyCents(data?.summary?.dailyBudgetCents ?? 0)} settled`}
-          label="Budget"
-          tone={getThresholdTone(data?.thresholds?.budgetState ?? "healthy")}
-          value={progress.budgetRatio}
-        />
-        <ProgressBar
-          detail={`${formatCompactNumber(data?.summary?.settledTokens ?? 0)} of ${formatCompactNumber(data?.summary?.dailyTokenLimit ?? 0)} settled`}
-          label="Tokens"
-          tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}
-          value={progress.tokenRatio}
-        />
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Reconciliation</Text>
-        <Muted>Pending estimates and settled entries are tracked separately so retries and late provider settlement stay visible.</Muted>
-        <Divider />
-        <MetricGrid>
-          <MetricCard label="Settled entries" tone="success" value={formatCompactNumber(data?.reconciliation.settledEntries ?? 0)} />
-          <MetricCard label="Pending entries" tone="warning" value={formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} />
-          <MetricCard
-            detail="Estimated minus settled tokens"
-            label="Token drift"
-            tone={(data?.reconciliation.tokenDrift ?? 0) > 0 ? "warning" : "neutral"}
-            value={formatCompactNumber(data?.reconciliation.tokenDrift ?? 0)}
-          />
-        </MetricGrid>
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Category breakdown</Text>
-        <Muted>See which workflows are burning budget, and whether that spend is already settled or still in flight.</Muted>
-        <Divider />
-        {breakdown.map((row) => (
-          <Card key={row.category}>
+          <Card variant="raised">
             <InlineRow>
-              <Pill tone="primary">{row.category}</Pill>
-              <Pill tone={row.pendingCount > 0 ? "warning" : "success"}>
-                {row.pendingCount > 0 ? `${row.pendingCount} pending` : `${row.settledCount} settled`}
+              <Pill tone={getThresholdTone(data?.thresholds?.budgetState ?? "healthy")}>
+                Budget {data?.thresholds?.budgetState ?? "healthy"}
+              </Pill>
+              <Pill tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}>
+                Tokens {data?.thresholds?.tokenState ?? "healthy"}
               </Pill>
             </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{formatCurrencyCents(row.actualCostCents)}</Text>
-            <Muted>
-              {formatCompactNumber(row.actualTokens)} settled tokens · {formatCurrencyCents(row.estimateCostCents)} estimated
-            </Muted>
+            <HeadingText>{formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} settled today</HeadingText>
+            <Muted>{usageHeadline}</Muted>
+            <MetricGrid>
+              <MetricCard
+                detail={`${formatCompactNumber(data?.summary?.estimatedTokens ?? 0)} estimated tokens`}
+                label="Settled tokens"
+                tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}
+                value={formatCompactNumber(data?.summary?.settledTokens ?? 0)}
+              />
+              <MetricCard
+                detail={`${formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} pending entries`}
+                label="Cost drift"
+                tone={(data?.reconciliation.costDriftCents ?? 0) > 0 ? "warning" : "success"}
+                value={formatCurrencyCents(data?.reconciliation.costDriftCents ?? 0)}
+              />
+              <MetricCard
+                detail={`${formatCompactNumber(data?.reconciliation.pendingEstimatedTokens ?? 0)} pending tokens`}
+                label="Pending spend"
+                tone={(data?.reconciliation.pendingEstimatedCostCents ?? 0) > 0 ? "primary" : "neutral"}
+                value={formatCurrencyCents(data?.reconciliation.pendingEstimatedCostCents ?? 0)}
+              />
+            </MetricGrid>
+            <ProgressBar
+              detail={`${formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} of ${formatCurrencyCents(data?.summary?.dailyBudgetCents ?? 0)} settled`}
+              label="Budget"
+              tone={getThresholdTone(data?.thresholds?.budgetState ?? "healthy")}
+              value={progress.budgetRatio}
+            />
+            <ProgressBar
+              detail={`${formatCompactNumber(data?.summary?.settledTokens ?? 0)} of ${formatCompactNumber(data?.summary?.dailyTokenLimit ?? 0)} settled`}
+              label="Tokens"
+              tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}
+              value={progress.tokenRatio}
+            />
           </Card>
-        ))}
-        {!breakdown.length ? <Muted>No usage categories yet.</Muted> : null}
-      </Card>
 
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Ledger entries</Text>
-        <Muted>The last few entries include provider/source hints so reconciliation issues are easier to diagnose from the phone.</Muted>
-        <Divider />
-        {recentEntries.slice(0, 12).map((entry) => (
-          <Card key={entry.id}>
-            <InlineRow>
-              <Pill tone={entry.status === "settled" ? "success" : entry.status === "estimated" ? "warning" : "neutral"}>
-                {entry.status}
-              </Pill>
-              <Pill tone="neutral">{entry.category}</Pill>
-            </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>
-              {formatCurrencyCents(entry.actualCostCents)} actual · {formatCurrencyCents(entry.estimateCostCents)} estimated
-            </Text>
-            <Muted>
-              {entry.providerId ?? "internal"} · {String(entry.metadata.settlementSource ?? "pending")}
-            </Muted>
-            <Muted>{formatRelativeTime(entry.createdAt)}</Muted>
+          <Card>
+            <HeadingText muted>Reconciliation</HeadingText>
+            <Muted>Pending estimates and settled entries stay separate so retries and late provider settlement remain visible.</Muted>
+            <MetricGrid>
+              <MetricCard label="Settled entries" tone="success" value={formatCompactNumber(data?.reconciliation.settledEntries ?? 0)} />
+              <MetricCard label="Pending entries" tone="warning" value={formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} />
+              <MetricCard
+                detail="Estimated minus settled tokens"
+                label="Token drift"
+                tone={(data?.reconciliation.tokenDrift ?? 0) > 0 ? "warning" : "neutral"}
+                value={formatCompactNumber(data?.reconciliation.tokenDrift ?? 0)}
+              />
+            </MetricGrid>
           </Card>
-        ))}
-        {!recentEntries.length ? <Muted>No settled or pending usage entries yet.</Muted> : null}
-      </Card>
-    </Screen>
+
+          <Card>
+            <InlineRow>
+              <HeadingText muted>Detail lane</HeadingText>
+              <Pill tone={usageView === "breakdown" ? "primary" : "neutral"}>
+                {usageView === "breakdown" ? `${breakdown.length} categories` : `${recentEntries.length} entries`}
+              </Pill>
+            </InlineRow>
+            <Muted>Swap between category hotspots and raw ledger entries instead of stacking both big lists on one screen.</Muted>
+            <InlineRow>
+              <ActionButton onPress={() => setUsageView("breakdown")} size="compact" tone={usageView === "breakdown" ? "primary" : "secondary"}>
+                Category breakdown
+              </ActionButton>
+              <ActionButton onPress={() => setUsageView("ledger")} size="compact" tone={usageView === "ledger" ? "primary" : "secondary"}>
+                Ledger entries
+              </ActionButton>
+            </InlineRow>
+          </Card>
+        </>
+      }
+      renderItem={({ item }) =>
+        usageView === "breakdown" && "pendingCount" in item ? (
+          <Card dense variant="muted">
+            <ListRow
+              detail={`${formatCompactNumber(item.actualTokens)} settled tokens · ${formatCurrencyCents(item.estimateCostCents)} estimated`}
+              leading={
+                <InlineRow>
+                  <Pill tone="primary">{item.category}</Pill>
+                  <Pill tone={item.pendingCount > 0 ? "warning" : "success"}>
+                    {item.pendingCount > 0 ? `${item.pendingCount} pending` : `${item.settledCount} settled`}
+                  </Pill>
+                </InlineRow>
+              }
+              title={formatCurrencyCents(item.actualCostCents)}
+            />
+          </Card>
+        ) : "id" in item ? (
+          <Card dense variant="muted">
+            <ListRow
+              detail={`${item.providerId ?? "internal"} · ${String(item.metadata.settlementSource ?? "pending")} · ${formatRelativeTime(item.createdAt)}`}
+              leading={
+                <InlineRow>
+                  <Pill tone={item.status === "settled" ? "success" : item.status === "estimated" ? "warning" : "neutral"}>
+                    {item.status}
+                  </Pill>
+                  <Pill tone="neutral">{item.category}</Pill>
+                </InlineRow>
+              }
+              title={`${formatCurrencyCents(item.actualCostCents)} actual · ${formatCurrencyCents(item.estimateCostCents)} estimated`}
+            />
+          </Card>
+        ) : null
+      }
+    />
   );
 }

@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Text } from "react-native";
 import {
   ActionButton,
   Card,
   Divider,
   Field,
+  Heading,
   InlineRow,
+  ListRow,
   MetricCard,
   MetricGrid,
   Muted,
@@ -64,22 +65,26 @@ export default function RunsScreen() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [canceling, setCanceling] = useState(false);
+  const [showAllEvents, setShowAllEvents] = useState(false);
+  const [showAllJobs, setShowAllJobs] = useState(false);
 
   const overviewQuery = useQuery({
     enabled: Boolean(workspaceId),
     queryFn: () => api.fetchOverview(workspaceId!),
     queryKey: ["overview", workspaceId],
+    staleTime: 30_000,
   });
   const jobsQuery = useQuery({
     enabled: Boolean(workspaceId),
     queryFn: () => api.fetchJobs(workspaceId!, { limit: 25 }),
     queryKey: ["jobs", workspaceId],
-    refetchInterval: 5_000,
+    refetchInterval: 8_000,
   });
   const healthQuery = useQuery({
     queryFn: () => api.fetchHealth(),
     queryKey: ["health"],
     retry: false,
+    staleTime: 30_000,
   });
   const activeJobQuery = useQuery({
     enabled: Boolean(activeJobId),
@@ -144,6 +149,9 @@ export default function RunsScreen() {
       .slice(-40);
   }, [jobEventsQuery.data?.events, realtime.events]);
 
+  const visibleEvents = showAllEvents ? mergedEvents : mergedEvents.slice(-6);
+  const visibleJobs = showAllJobs ? jobsQuery.data?.jobs ?? [] : (jobsQuery.data?.jobs ?? []).slice(0, 6);
+
   async function submitRun() {
     if (submitting || !workspaceId || !selectedProject?.id) {
       return;
@@ -182,13 +190,9 @@ export default function RunsScreen() {
 
   return (
     <Screen>
-      <SectionTitle
-        eyebrow="Runs"
-        title={getRunScreenTitle(health)}
-        detail={getExecutionRuntimeDescription(health)}
-      />
+      <SectionTitle eyebrow="Runs" title={getRunScreenTitle(health)} detail={getExecutionRuntimeDescription(health)} />
 
-      <Card>
+      <Card variant="subtle">
         <InlineRow>
           <Pill tone={activeJob ? getJobStatusTone(activeJob.status) : "neutral"}>
             {activeJob ? getJobStatusLabel(activeJob.status) : "no run selected"}
@@ -197,9 +201,7 @@ export default function RunsScreen() {
           <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
           <Pill tone="primary">{formatCompactNumber(jobsQuery.data?.jobs.length ?? 0)} recent</Pill>
         </InlineRow>
-        <Text style={{ color: "#1f1a17", fontSize: 22, fontWeight: "700" }}>
-          {activeJob ? buildJobSummary(activeJob) : "No active run selected"}
-        </Text>
+        <Heading level={1}>{activeJob ? buildJobSummary(activeJob) : "No active run selected"}</Heading>
         <Muted>
           {activeJob
             ? `Created ${formatRelativeTime(activeJob.createdAt)}${activeJob.finishedAt ? ` · finished ${formatRelativeTime(activeJob.finishedAt)}` : ""}`
@@ -232,16 +234,20 @@ export default function RunsScreen() {
               ? `${selectedJobErrorLabel}${activeJob?.errorMessage ? ` · ${activeJob.errorMessage}` : ""}`
               : activeJob?.errorMessage
                 ? activeJob.errorMessage
-              : activeJob?.payload.previewUrl
-                ? String(activeJob.payload.previewUrl)
-                : "Queued, running, and completed states stream from the job record."
+                : activeJob?.payload.previewUrl
+                  ? String(activeJob.payload.previewUrl)
+                  : "Queued, running, and completed states stream from the job record."
           }
           label="Selected job"
           tone={activeJob ? getJobStatusTone(activeJob.status) : "neutral"}
           value={getRunProgress(activeJob?.status ?? null)}
         />
         <InlineRow>
-          <ActionButton disabled={canceling || !activeJob || isTerminalJobStatus(activeJob.status)} onPress={() => void cancelActiveJob()} tone="danger">
+          <ActionButton
+            disabled={canceling || !activeJob || isTerminalJobStatus(activeJob.status)}
+            onPress={() => void cancelActiveJob()}
+            tone="danger"
+          >
             {canceling ? "Canceling..." : "Cancel run"}
           </ActionButton>
           <ActionButton
@@ -262,8 +268,11 @@ export default function RunsScreen() {
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Project target</Text>
-        <Muted>Choose the project intentionally so command scope, logs, and artifacts stay attached to the right repo.</Muted>
+        <Heading>Command composer</Heading>
+        <Muted>
+          Short, auditable commands only. Current posture: {getExecutionPostureLabel(health?.execution)}. Heavy or destructive
+          workflows should move into builds, deploys, or a stronger isolated sandbox tier.
+        </Muted>
         <Divider />
         <InlineRow>
           {overviewQuery.data?.projects.map((project) => (
@@ -277,14 +286,6 @@ export default function RunsScreen() {
           ))}
         </InlineRow>
         {!overviewQuery.data?.projects.length ? <Muted>No projects available yet.</Muted> : null}
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Command composer</Text>
-        <Muted>
-          Short, auditable commands only. Current posture: {getExecutionPostureLabel(health?.execution)}. Heavy or destructive workflows should move into builds, deploys, or a stronger isolated sandbox tier.
-        </Muted>
-        <Divider />
         <Field autoCapitalize="none" onChangeText={setCommand} value={command} />
         <InlineRow>
           {runPresets.map((preset) => (
@@ -299,45 +300,59 @@ export default function RunsScreen() {
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Event history</Text>
-        <Muted>Historical events load from the backend first, then realtime deltas keep the tail current while the app stays open.</Muted>
-        <Divider />
         <InlineRow>
+          <Heading>Event history</Heading>
           <Pill tone={jobEventsQuery.isFetching ? "warning" : "success"}>{jobEventsQuery.isFetching ? "syncing" : "synced"}</Pill>
-          <Pill tone={mergedEvents.length ? "primary" : "neutral"}>{mergedEvents.length} events</Pill>
           <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
         </InlineRow>
-        {mergedEvents.map((event) => (
-          <Card key={`${event.entityType}:${event.entityId}:${event.seq}`}>
-            <InlineRow>
-              <Pill tone={event.eventType === "run.log" ? "neutral" : "primary"}>{event.eventType}</Pill>
-              <Muted>{formatRelativeTime(event.createdAt)}</Muted>
-            </InlineRow>
-            <Muted>{summarizeJobEvent(event)}</Muted>
-          </Card>
+        <Muted>Historical events load from the backend first, then realtime deltas keep the tail current while the app stays open.</Muted>
+        <Divider />
+        {visibleEvents.map((event) => (
+          <ListRow
+            accessory={
+              <InlineRow>
+                <Pill tone={event.eventType === "run.log" ? "neutral" : "primary"}>{event.eventType}</Pill>
+                <Pill tone="neutral">{formatRelativeTime(event.createdAt)}</Pill>
+              </InlineRow>
+            }
+            detail={summarizeJobEvent(event)}
+            key={`${event.entityType}:${event.entityId}:${event.seq}`}
+            title={`Event ${event.seq}`}
+          />
         ))}
+        {mergedEvents.length > 6 ? (
+          <ActionButton onPress={() => setShowAllEvents((current) => !current)} tone="secondary">
+            {showAllEvents ? "Show fewer events" : `Show all ${mergedEvents.length} events`}
+          </ActionButton>
+        ) : null}
         {!mergedEvents.length ? <Muted>No event history yet for the selected job.</Muted> : null}
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Recent jobs</Text>
+        <Heading>Recent jobs</Heading>
         <Muted>Resume any job from durable state instead of depending on whatever the app still has in memory.</Muted>
         <Divider />
-        {(jobsQuery.data?.jobs ?? []).map((job) => (
-          <Card key={job.id}>
-            <InlineRow>
-              <Pill tone={getJobStatusTone(job.status)}>{getJobStatusLabel(job.status)}</Pill>
-              <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>
-                {job.type.replaceAll("_", " ")}
-              </Pill>
-            </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{buildJobSummary(job)}</Text>
-            <Muted>{formatRelativeTime(job.createdAt)}</Muted>
-            <ActionButton onPress={() => setActiveJobId(job.id)} tone={activeJob?.id === job.id ? "primary" : "secondary"}>
-              {activeJob?.id === job.id ? "Watching" : "Watch job"}
-            </ActionButton>
-          </Card>
+        {visibleJobs.map((job) => (
+          <ListRow
+            accessory={
+              <InlineRow>
+                <Pill tone={getJobStatusTone(job.status)}>{getJobStatusLabel(job.status)}</Pill>
+                <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>
+                  {job.type.replaceAll("_", " ")}
+                </Pill>
+              </InlineRow>
+            }
+            detail={formatRelativeTime(job.createdAt)}
+            key={job.id}
+            onPress={() => setActiveJobId(job.id)}
+            title={activeJob?.id === job.id ? `${buildJobSummary(job)} · watching` : buildJobSummary(job)}
+          />
         ))}
+        {(jobsQuery.data?.jobs.length ?? 0) > 6 ? (
+          <ActionButton onPress={() => setShowAllJobs((current) => !current)} tone="secondary">
+            {showAllJobs ? "Show fewer jobs" : `Show all ${jobsQuery.data?.jobs.length ?? 0} jobs`}
+          </ActionButton>
+        ) : null}
         {!jobsQuery.data?.jobs.length ? <Muted>No queued or recent jobs.</Muted> : null}
       </Card>
     </Screen>

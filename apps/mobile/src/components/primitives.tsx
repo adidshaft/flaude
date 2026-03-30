@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import {
   type DimensionValue,
+  FlatList,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -9,20 +10,69 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { fontFamilies } from "../theme/typography";
+
+type CardVariant = "default" | "muted" | "raised" | "subtle";
+type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 
 export function Screen({ children }: PropsWithChildren) {
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scroll}>{children}</ScrollView>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {children}
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-export function Card({ children }: PropsWithChildren) {
-  return <View style={styles.card}>{children}</View>;
+export function ScreenList<ItemT>({
+  data,
+  keyExtractor,
+  ListEmptyComponent,
+  ListHeaderComponent,
+  renderItem,
+}: {
+  data: readonly ItemT[];
+  keyExtractor: (item: ItemT, index: number) => string;
+  ListEmptyComponent?: ReactNode;
+  ListHeaderComponent?: ReactNode;
+  renderItem: ({ item, index }: { index: number; item: ItemT }) => ReactNode;
+}) {
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <FlatList
+        contentContainerStyle={styles.scroll}
+        data={data as ItemT[]}
+        keyExtractor={keyExtractor}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={ListEmptyComponent ? <>{ListEmptyComponent}</> : null}
+        ListHeaderComponent={ListHeaderComponent ? <>{ListHeaderComponent}</> : null}
+        renderItem={({ index, item }) => <>{renderItem({ index, item })}</>}
+        showsVerticalScrollIndicator={false}
+      />
+    </SafeAreaView>
+  );
 }
 
-type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
+export function Card({
+  children,
+  compact = false,
+  dense = false,
+  variant = "default",
+}: PropsWithChildren<{ compact?: boolean; dense?: boolean; variant?: CardVariant }>) {
+  return (
+    <View
+      style={[
+        styles.card,
+        (variant === "subtle" || variant === "muted") ? styles.cardSubtle : null,
+        variant === "raised" ? styles.cardRaised : null,
+        compact || dense ? styles.cardCompact : null,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
 
 export function SectionTitle({ eyebrow, title, detail }: { detail?: string; eyebrow?: string; title: string }) {
   return (
@@ -32,6 +82,20 @@ export function SectionTitle({ eyebrow, title, detail }: { detail?: string; eyeb
       {detail ? <Text style={styles.detail}>{detail}</Text> : null}
     </View>
   );
+}
+
+export function Heading({
+  children,
+  level = 2,
+}: PropsWithChildren<{ level?: 1 | 2 | 3 }>) {
+  return <Text style={level === 1 ? textStyles.headingLg : level === 2 ? textStyles.headingMd : textStyles.headingSm}>{children}</Text>;
+}
+
+export function HeadingText({
+  children,
+  muted = false,
+}: PropsWithChildren<{ muted?: boolean }>) {
+  return <Text style={muted ? textStyles.headingSmMuted : textStyles.headingMd}>{children}</Text>;
 }
 
 export function Label({ children }: PropsWithChildren) {
@@ -46,8 +110,14 @@ export function ActionButton({
   children,
   disabled,
   onPress,
+  size = "default",
   tone = "primary",
-}: PropsWithChildren<{ disabled?: boolean; onPress?: () => void; tone?: "primary" | "secondary" | "danger" }>) {
+}: PropsWithChildren<{
+  disabled?: boolean;
+  onPress?: () => void;
+  size?: "compact" | "default";
+  tone?: "primary" | "secondary" | "danger";
+}>) {
   return (
     <Pressable
       accessibilityState={{ disabled }}
@@ -55,13 +125,14 @@ export function ActionButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        size === "compact" ? styles.buttonCompact : null,
         tone === "secondary" ? styles.buttonSecondary : null,
         tone === "danger" ? styles.buttonDanger : null,
-        pressed && !disabled ? { opacity: 0.8 } : null,
+        pressed && !disabled ? styles.buttonPressed : null,
         disabled ? styles.buttonDisabled : null,
       ]}
     >
-      <Text style={styles.buttonText}>{children}</Text>
+      <Text style={[styles.buttonText, tone === "secondary" ? styles.buttonTextSecondary : null]}>{children}</Text>
     </Pressable>
   );
 }
@@ -134,143 +205,282 @@ export function InlineRow({ children }: PropsWithChildren) {
   return <View style={styles.inlineRow}>{children}</View>;
 }
 
-export function Muted({ children }: PropsWithChildren) {
-  return <Text style={styles.detail}>{children}</Text>;
+export function Muted({ children, mono = false }: PropsWithChildren<{ mono?: boolean }>) {
+  return <Text style={[styles.detail, mono ? textStyles.mono : null]}>{children}</Text>;
 }
+
+export function MonoText({ children }: PropsWithChildren) {
+  return <Text style={textStyles.mono}>{children}</Text>;
+}
+
+export function ListRow({
+  accessory,
+  detail,
+  leading,
+  onPress,
+  trailing,
+  title,
+  titleMono = false,
+}: {
+  accessory?: ReactNode;
+  detail?: ReactNode;
+  leading?: ReactNode;
+  onPress?: () => void;
+  trailing?: ReactNode;
+  title: ReactNode;
+  titleMono?: boolean;
+}) {
+  const endSlot = trailing ?? accessory;
+  const content = (
+    <>
+      <View style={styles.listRowCopy}>
+        {leading ? <View style={styles.listRowLeading}>{leading}</View> : null}
+        <Text style={[textStyles.headingSm, titleMono ? textStyles.monoStrong : null]}>{title}</Text>
+        {detail ? <Text style={textStyles.body}>{detail}</Text> : null}
+      </View>
+      {endSlot ? <View style={styles.listRowAccessory}>{endSlot}</View> : null}
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable onPress={onPress} style={({ pressed }) => [styles.listRow, styles.listRowPressable, pressed ? styles.listRowPressed : null]}>
+        {content}
+      </Pressable>
+    );
+  }
+
+  return <View style={styles.listRow}>{content}</View>;
+}
+
+export const textStyles = StyleSheet.create({
+  body: {
+    color: "#655b52",
+    fontFamily: fontFamilies.body,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  bodyStrong: {
+    color: "#2b241f",
+    fontFamily: fontFamilies.semibold,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  headingLg: {
+    color: "#1e1915",
+    fontFamily: fontFamilies.bold,
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  headingMd: {
+    color: "#1e1915",
+    fontFamily: fontFamilies.bold,
+    fontSize: 18,
+    lineHeight: 22,
+  },
+  headingSm: {
+    color: "#28211d",
+    fontFamily: fontFamilies.semibold,
+    fontSize: 16,
+    lineHeight: 20,
+  },
+  headingSmMuted: {
+    color: "#4c4038",
+    fontFamily: fontFamilies.semibold,
+    fontSize: 16,
+    lineHeight: 20,
+  },
+  link: {
+    color: "#a14a2b",
+    fontFamily: fontFamilies.semibold,
+    fontSize: 16,
+    lineHeight: 20,
+  },
+  mono: {
+    color: "#5a524b",
+    fontFamily: fontFamilies.mono,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  monoStrong: {
+    color: "#302924",
+    fontFamily: fontFamilies.monoStrong,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+});
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f5efea",
+    backgroundColor: "#f6f1eb",
   },
   scroll: {
-    gap: 16,
-    padding: 18,
-    paddingBottom: 40,
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 36,
   },
   card: {
-    backgroundColor: "#fffaf5",
-    borderColor: "#ead8ca",
-    borderRadius: 24,
-    borderWidth: 1,
-    gap: 12,
-    padding: 16,
+    backgroundColor: "#fffdf9",
+    borderColor: "#ecdfd4",
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+    padding: 14,
+  },
+  cardCompact: {
+    gap: 8,
+    padding: 12,
+  },
+  cardSubtle: {
+    backgroundColor: "#fbf6f0",
+    borderColor: "#efe4db",
+  },
+  cardRaised: {
+    backgroundColor: "#fff8f1",
+    borderColor: "#e6d0c0",
   },
   section: {
-    gap: 6,
+    gap: 4,
   },
   eyebrow: {
-    color: "#8b5a3c",
-    fontSize: 12,
-    letterSpacing: 1,
+    color: "#8d5a41",
+    fontFamily: fontFamilies.semibold,
+    fontSize: 11,
+    letterSpacing: 0.9,
     textTransform: "uppercase",
   },
   title: {
-    color: "#1f1a17",
-    fontSize: 28,
-    fontWeight: "700",
+    color: "#1e1915",
+    fontFamily: fontFamilies.bold,
+    fontSize: 24,
+    lineHeight: 28,
   },
   detail: {
-    color: "#63584d",
+    color: "#655b52",
+    fontFamily: fontFamilies.body,
     fontSize: 15,
-    lineHeight: 22,
+    lineHeight: 21,
   },
   label: {
-    color: "#3d322a",
+    color: "#473b33",
+    fontFamily: fontFamilies.semibold,
     fontSize: 13,
-    fontWeight: "600",
+    lineHeight: 16,
   },
   input: {
     backgroundColor: "#fff",
-    borderColor: "#d6b7a0",
-    borderRadius: 16,
+    borderColor: "#dac3b3",
+    borderRadius: 14,
     borderWidth: 1,
     color: "#201714",
+    fontFamily: fontFamilies.body,
     fontSize: 16,
+    minHeight: 48,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 11,
   },
   button: {
     alignItems: "center",
     backgroundColor: "#b0522f",
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    borderRadius: 14,
+    minHeight: 44,
+    paddingHorizontal: 15,
+    paddingVertical: 11,
   },
   buttonSecondary: {
-    backgroundColor: "#8a7867",
+    backgroundColor: "#8d7e71",
   },
   buttonDanger: {
     backgroundColor: "#8c2f2f",
   },
+  buttonCompact: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  buttonPressed: {
+    opacity: 0.84,
+  },
   buttonText: {
     color: "#fff9f4",
+    fontFamily: fontFamilies.bold,
     fontSize: 15,
-    fontWeight: "700",
+    lineHeight: 18,
+  },
+  buttonTextSecondary: {
+    color: "#4f4036",
   },
   buttonDisabled: {
     opacity: 0.45,
   },
   pill: {
     alignSelf: "flex-start",
-    borderColor: "#dac8ba",
+    borderColor: "#e1d1c5",
     borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
   pillText: {
+    fontFamily: fontFamilies.semibold,
     fontSize: 12,
-    fontWeight: "600",
+    lineHeight: 15,
   },
   metricGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12,
+    gap: 10,
   },
   metricCard: {
-    borderRadius: 18,
-    borderWidth: 1,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexBasis: 120,
     flexGrow: 1,
-    flexBasis: 140,
-    gap: 6,
-    minWidth: 140,
-    padding: 14,
+    gap: 4,
+    minWidth: 120,
+    padding: 12,
   },
   metricLabel: {
-    fontSize: 12,
-    fontWeight: "700",
+    fontFamily: fontFamilies.semibold,
+    fontSize: 11,
     letterSpacing: 0.4,
     textTransform: "uppercase",
   },
   metricValue: {
     color: "#1f1a17",
-    fontSize: 22,
-    fontWeight: "700",
+    fontFamily: fontFamilies.bold,
+    fontSize: 20,
+    lineHeight: 24,
   },
   metricDetail: {
-    color: "#63584d",
-    fontSize: 13,
-    lineHeight: 19,
+    color: "#655b52",
+    fontFamily: fontFamilies.body,
+    fontSize: 12,
+    lineHeight: 16,
   },
   progressBlock: {
-    gap: 8,
+    gap: 6,
   },
   progressHeader: {
     alignItems: "flex-start",
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
     gap: 8,
+    justifyContent: "space-between",
   },
   progressLabel: {
-    color: "#3d322a",
+    color: "#473b33",
+    fontFamily: fontFamilies.semibold,
     fontSize: 13,
-    fontWeight: "700",
+    lineHeight: 16,
   },
   progressDetail: {
-    color: "#63584d",
+    color: "#655b52",
+    fontFamily: fontFamilies.body,
     fontSize: 12,
+    lineHeight: 15,
   },
   progressTrack: {
     backgroundColor: "#f1e4d8",
@@ -292,6 +502,40 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
+  },
+  listRow: {
+    alignItems: "center",
+    backgroundColor: "#fbf7f2",
+    borderColor: "#ede1d7",
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    gap: 10,
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  listRowAccessory: {
+    alignItems: "flex-end",
+    flexShrink: 0,
+    gap: 4,
+    marginLeft: 10,
+  },
+  listRowCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  listRowLeading: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 2,
+  },
+  listRowPressable: {
+    width: "100%",
+  },
+  listRowPressed: {
+    opacity: 0.84,
   },
 });
 

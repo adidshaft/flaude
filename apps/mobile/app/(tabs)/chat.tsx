@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import { Text } from "react-native";
 import {
   ActionButton,
   Card,
   Field,
+  Heading,
   InlineRow,
+  ListRow,
   MetricCard,
   MetricGrid,
   Muted,
@@ -28,6 +30,7 @@ import {
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
+import { fontFamilies } from "../../src/theme/typography";
 import { useSessionStore } from "../../src/state/session";
 
 export default function ChatScreen() {
@@ -38,29 +41,24 @@ export default function ChatScreen() {
     enabled: Boolean(workspaceId),
     queryFn: () => api.fetchOverview(workspaceId!),
     queryKey: ["overview", workspaceId],
+    staleTime: 45_000,
   });
   const providersQuery = useQuery({
     queryFn: () => api.fetchProviderCatalog(workspaceId),
     queryKey: ["providerCatalog", workspaceId],
+    staleTime: 45_000,
   });
   const usageQuery = useQuery({
     enabled: Boolean(workspaceId),
     queryFn: () => api.fetchUsage(workspaceId!),
     queryKey: ["usage", workspaceId],
-    refetchInterval: 10_000,
+    refetchInterval: 12_000,
   });
 
   const [draft, setDraft] = useState("Design a safe mobile-first coding flow for this workspace.");
   const [selectedProviderModel, setSelectedProviderModel] = useState<string | null>(null);
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [streamingText, setStreamingText] = useState("");
-  const chatSessionQuery = useQuery({
-    enabled: Boolean(chatSessionId),
-    queryFn: () => api.fetchChatSession(chatSessionId!),
-    queryKey: ["chatSession", chatSessionId],
-  });
-  const realtime = useRealtimeSubscription("chat_session", chatSessionId);
 
   useEffect(() => {
     if (typeof params.chatSessionId === "string" && params.chatSessionId) {
@@ -82,20 +80,6 @@ export default function ChatScreen() {
       }
     }
   }, [providersQuery.data?.providers, selectedProviderModel]);
-
-  useEffect(() => {
-    const latest = realtime.latest;
-    if (!latest) {
-      return;
-    }
-    if (latest.eventType === "chat.delta") {
-      setStreamingText((current) => `${current}${String(latest.payload.delta ?? "")}`);
-    }
-    if (latest.eventType === "chat.completed") {
-      void queryClient.invalidateQueries({ queryKey: ["chatSession", chatSessionId] });
-      setStreamingText("");
-    }
-  }, [chatSessionId, queryClient, realtime.latest]);
 
   const availableModels = providersQuery.data?.providers ?? [];
   const selectedModel = useMemo(() => {
@@ -146,10 +130,12 @@ export default function ChatScreen() {
     }
     setSending(true);
     try {
-      setStreamingText("");
       await api.sendChatMessage(ensuredChatSessionId, draft, createNonce("chat"));
       setDraft("");
-      void queryClient.invalidateQueries({ queryKey: ["chatSession", ensuredChatSessionId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["chatSession", ensuredChatSessionId] }),
+        queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
+      ]);
     } finally {
       setSending(false);
     }
@@ -160,11 +146,10 @@ export default function ChatScreen() {
       <SectionTitle
         eyebrow="Chat"
         title="Model-aware mobile composer"
-        detail="Pick a provider intentionally, send a durable turn, and let the backend stream the answer back into the same session."
+        detail="Pick the provider intentionally, keep budget context visible, and let the durable chat session survive app suspension."
       />
 
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Provider / model</Text>
+      <Card variant="subtle">
         <InlineRow>
           <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
             {providersQuery.isLoading
@@ -178,12 +163,13 @@ export default function ChatScreen() {
               {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
             </Pill>
           ) : null}
-          {selectedCatalogEntry ? (
-            <Pill tone={getProviderStatusTone(selectedCatalogEntry.status)}>
-              {getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)}
-            </Pill>
-          ) : null}
         </InlineRow>
+        <Heading level={1}>{selectedCatalogEntry?.label ?? "Choose a provider and model"}</Heading>
+        <Muted>
+          {selectedCatalogEntry
+            ? `${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderCostLabel(selectedCatalogEntry.costTier)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)}`
+            : "Select a ready provider before you send the first turn."}
+        </Muted>
         <InlineRow>
           {availableModels.map((provider) => (
             <ActionButton
@@ -201,17 +187,8 @@ export default function ChatScreen() {
             </ActionButton>
           ))}
         </InlineRow>
-        {selectedCatalogEntry ? (
-          <>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{selectedCatalogEntry.label}</Text>
-            <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted>
-            <Muted>
-              {getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · {getProviderCostLabel(selectedCatalogEntry.costTier)} ·{" "}
-              {formatCompactNumber(selectedCatalogEntry.capabilities.maxInputTokens)} input tokens max
-            </Muted>
-          </>
-        ) : null}
-        {providersQuery.isError ? <Muted>Provider readiness could not be refreshed. Retry from the controls screen before sending.</Muted> : null}
+        {selectedCatalogEntry ? <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted> : null}
+        {providersQuery.isError ? <Muted>Provider readiness could not be refreshed. Retry from controls before sending.</Muted> : null}
         <MetricGrid>
           <MetricCard
             detail={usageQuery.isLoading ? "Refreshing workspace spend" : `${formatMoney(Math.max(pendingSpendCents, 0))} still pending`}
@@ -225,40 +202,13 @@ export default function ChatScreen() {
             tone={tokensRemaining <= 0 ? "danger" : tokensRemaining < 20_000 ? "warning" : "success"}
             value={formatCompactNumber(Math.max(tokensRemaining, 0))}
           />
-          <MetricCard
-            detail={selectedCatalogEntry ? selectedCatalogEntry.providerId : "Select a provider"}
-            label="Cost posture"
-            tone={
-              selectedCatalogEntry?.costTier === "high"
-                ? "warning"
-                : selectedCatalogEntry?.costTier === "medium"
-                  ? "primary"
-                  : "success"
-            }
-            value={selectedCatalogEntry ? getProviderCostLabel(selectedCatalogEntry.costTier) : "Waiting"}
-          />
         </MetricGrid>
       </Card>
 
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Conversation</Text>
-        {(chatSessionQuery.data?.messages ?? []).map((message) => (
-          <Muted key={message.id}>
-            {message.role}: {message.content}
-          </Muted>
-        ))}
-        {streamingText ? (
-          <>
-            <Pill>{realtime.status}</Pill>
-            <Muted>assistant: {streamingText}</Muted>
-          </>
-        ) : null}
-        {!chatSessionQuery.data?.messages.length && !streamingText ? (
-          <Muted>No messages yet. Send the first prompt from the phone.</Muted>
-        ) : null}
-      </Card>
+      <ChatTranscript chatSessionId={chatSessionId} />
 
       <Card>
+        <Heading>Send a turn</Heading>
         <Field multiline onChangeText={setDraft} value={draft} />
         {!selectedCatalogEntry ? <Muted>Select a provider before sending.</Muted> : null}
         {selectedCatalogEntry && !selectedCatalogEntry.readiness.available ? (
@@ -271,3 +221,90 @@ export default function ChatScreen() {
     </Screen>
   );
 }
+
+function ChatTranscript({ chatSessionId }: { chatSessionId: string | null }) {
+  const queryClient = useQueryClient();
+  const [streamingText, setStreamingText] = useState("");
+  const chatSessionQuery = useQuery({
+    enabled: Boolean(chatSessionId),
+    queryFn: () => api.fetchChatSession(chatSessionId!),
+    queryKey: ["chatSession", chatSessionId],
+  });
+  const realtime = useRealtimeSubscription("chat_session", chatSessionId);
+
+  useEffect(() => {
+    const latest = realtime.latest;
+    if (!latest) {
+      return;
+    }
+    if (latest.eventType === "chat.delta") {
+      setStreamingText((current) => `${current}${String(latest.payload.delta ?? "")}`);
+      return;
+    }
+    if (latest.eventType === "chat.completed") {
+      void queryClient.invalidateQueries({ queryKey: ["chatSession", chatSessionId] });
+      setStreamingText("");
+    }
+  }, [chatSessionId, queryClient, realtime.latest]);
+
+  const messages = chatSessionQuery.data?.messages ?? [];
+
+  return (
+    <Card>
+      <InlineRow>
+        <Heading>Conversation</Heading>
+        {streamingText ? <Pill tone="primary">{realtime.status}</Pill> : null}
+      </InlineRow>
+      {!messages.length && !streamingText ? <Muted>No messages yet. Send the first prompt from the phone.</Muted> : null}
+      {messages.map((message) => (
+        <View key={message.id} style={[styles.messageBubble, message.role === "assistant" ? styles.assistantBubble : styles.userBubble]}>
+          <Text style={styles.messageRole}>{message.role === "assistant" ? "Assistant" : "You"}</Text>
+          <Text style={styles.messageText}>{message.content}</Text>
+        </View>
+      ))}
+      {streamingText ? (
+        <View style={[styles.messageBubble, styles.assistantBubble]}>
+          <Text style={styles.messageRole}>Assistant</Text>
+          <Text style={styles.messageText}>{streamingText}</Text>
+        </View>
+      ) : null}
+      {chatSessionId ? (
+        <ListRow
+          accessory={<Pill tone="neutral">{messages.length + (streamingText ? 1 : 0)} items</Pill>}
+          detail="Durable session state lets the phone reconnect without depending on local memory."
+          title={`Session ${chatSessionId}`}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  messageBubble: {
+    borderRadius: 16,
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  userBubble: {
+    alignSelf: "flex-end",
+    backgroundColor: "#f4e2d7",
+    maxWidth: "92%",
+  },
+  assistantBubble: {
+    alignSelf: "stretch",
+    backgroundColor: "#f2ebe4",
+  },
+  messageRole: {
+    color: "#8b5a3c",
+    fontFamily: fontFamilies.medium,
+    fontSize: 12,
+    textTransform: "uppercase",
+  },
+  messageText: {
+    color: "#1f1a17",
+    fontFamily: fontFamilies.body,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+});

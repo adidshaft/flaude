@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { router } from "expo-router";
 import { ActivityIndicator, Text } from "react-native";
-import { Card, Field, Label, Screen, SectionTitle, ActionButton, InlineRow, Pill } from "../src/components/primitives";
+import { ActionButton, Card, Field, HeadingText, InlineRow, Label, MonoText, Muted, Pill, Screen, SectionTitle } from "../src/components/primitives";
 import { api } from "../src/lib/api";
 import { useSessionStore } from "../src/state/session";
 
@@ -18,6 +18,7 @@ export default function SignInScreen() {
   const [password, setPassword] = useState("mobile-first");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   async function submit() {
     try {
@@ -52,10 +53,10 @@ export default function SignInScreen() {
       <Card>
         <InlineRow>
           <Pill>{mode === "login" ? "Sign in" : "Register"}</Pill>
-          <Pill>{deviceId}</Pill>
+          <Pill tone={showAdvanced ? "warning" : "neutral"}>{showAdvanced ? "Advanced visible" : "Advanced hidden"}</Pill>
         </InlineRow>
-        <Label>API base URL</Label>
-        <Field autoCapitalize="none" onChangeText={setApiBaseUrl} value={apiBaseUrl} />
+        <HeadingText>Access your workspace</HeadingText>
+        <Muted>Keep the primary sign-in flow light. Connection details and device identity are still available when you need them.</Muted>
         <Label>Email</Label>
         <Field autoCapitalize="none" keyboardType="email-address" onChangeText={setEmail} value={email} />
         {mode === "register" ? (
@@ -73,6 +74,17 @@ export default function SignInScreen() {
         <ActionButton onPress={() => setMode(mode === "login" ? "register" : "login")} tone="secondary">
           {mode === "login" ? "Need an account?" : "Already have an account?"}
         </ActionButton>
+        <ActionButton onPress={() => setShowAdvanced((current) => !current)} size="compact" tone="secondary">
+          {showAdvanced ? "Hide connection settings" : "Show connection settings"}
+        </ActionButton>
+        {showAdvanced ? (
+          <Card dense variant="muted">
+            <Label>API base URL</Label>
+            <Field autoCapitalize="none" onChangeText={setApiBaseUrl} value={apiBaseUrl} />
+            <Label>Device</Label>
+            <MonoText>{deviceId}</MonoText>
+          </Card>
+        ) : null}
         {pending ? <ActivityIndicator color="#b0522f" /> : null}
       </Card>
     </Screen>

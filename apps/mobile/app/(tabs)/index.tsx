@@ -6,7 +6,9 @@ import {
   ActionButton,
   Card,
   Divider,
+  Heading,
   InlineRow,
+  ListRow,
   MetricCard,
   MetricGrid,
   Muted,
@@ -23,6 +25,7 @@ const quickTabs = [
   { href: "/(tabs)/chat", label: "Open chat" },
   { href: "/(tabs)/runs", label: "Watch runs" },
   { href: "/(tabs)/usage", label: "Check usage" },
+  { href: "/(tabs)/inbox", label: "Open inbox" },
   { href: "/(tabs)/more", label: "Controls" },
 ] as const;
 
@@ -53,15 +56,15 @@ export default function HomeScreen() {
         detail="A mobile control room for chat, jobs, usage, and safety controls."
       />
 
-      <Card>
+      <Card variant="subtle">
         <InlineRow>
           <Pill tone={data?.workspace.status === "active" ? "success" : "warning"}>{data?.workspace.status ?? "loading"}</Pill>
           <Pill tone={usage.budgetState}>{usage.budgetState === "danger" ? "Budget blocked" : `Budget ${usage.budgetState}`}</Pill>
           <Pill tone={usage.tokenState}>{usage.tokenState === "danger" ? "Token blocked" : `Tokens ${usage.tokenState}`}</Pill>
         </InlineRow>
-        <Text style={{ color: "#1f1a17", fontSize: 22, fontWeight: "700" }}>
+        <Heading level={1}>
           {formatCompactNumber(jobSummary.activeCount)} active jobs, {formatCompactNumber(projectCount)} projects
-        </Text>
+        </Heading>
         <Muted>
           {notificationCount} notifications · {formatRelativeTime(data?.jobs[0]?.createdAt ?? new Date().toISOString())}
         </Muted>
@@ -100,7 +103,7 @@ export default function HomeScreen() {
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Quick actions</Text>
+        <Heading>Quick actions</Heading>
         <Muted>Jump to the main surfaces without hunting through tabs.</Muted>
         <InlineRow>
           {quickTabs.map((tab) => (
@@ -112,46 +115,49 @@ export default function HomeScreen() {
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Projects</Text>
+        <Heading>Projects</Heading>
         <Muted>Preview-ready projects stay visible here, with direct links into each workspace file tree.</Muted>
         <Divider />
         {data?.projects.map((project) => (
-          <Link href={`/project/${project.id}`} key={project.id} style={{ color: "#b0522f", fontSize: 16, fontWeight: "600" }}>
-            {project.name}
-            {"  "}
-            <Text style={{ color: "#63584d", fontWeight: "400" }}>· {project.type}</Text>
-            {project.previewUrl ? <Text style={{ color: "#2e6b3b" }}> · preview live</Text> : null}
+          <Link href={`/project/${project.id}`} key={project.id} asChild>
+            <Text>
+              <ListRow
+                accessory={<Pill tone={project.previewUrl ? "success" : "neutral"}>{project.previewUrl ? "preview" : project.type}</Pill>}
+                detail={project.previewUrl ? `${project.type} · preview live` : project.type}
+                title={project.name}
+              />
+            </Text>
           </Link>
         ))}
         {!data?.projects.length ? <Muted>No projects yet. Create one from chat or the control surface.</Muted> : null}
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Recent jobs</Text>
+        <Heading>Recent jobs</Heading>
         <Muted>Latest work, sorted for quick scanning on a phone.</Muted>
         <Divider />
         {jobSummary.sorted.slice(0, 5).map((job) => (
-          <Card key={job.id}>
-            <InlineRow>
-              <Pill tone={jobSummary.latestJob?.id === job.id ? "primary" : "neutral"}>{job.status}</Pill>
-              <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>{job.type}</Pill>
-            </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{job.command ?? "No command attached"}</Text>
-            <Muted>{formatRelativeTime(job.createdAt)}</Muted>
-          </Card>
+          <ListRow
+            key={job.id}
+            accessory={
+              <InlineRow>
+                <Pill tone={jobSummary.latestJob?.id === job.id ? "primary" : "neutral"}>{job.status}</Pill>
+                <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>{job.type}</Pill>
+              </InlineRow>
+            }
+            detail={formatRelativeTime(job.createdAt)}
+            title={job.command ?? "No command attached"}
+          />
         ))}
         {!jobSummary.sorted.length ? <Muted>No queued or recent jobs.</Muted> : null}
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Notifications</Text>
+        <Heading>Notifications</Heading>
         <Muted>Important workspace events arrive here and should reopen directly into the matching screen.</Muted>
         <Divider />
         {data?.notifications.slice(0, 3).map((notification) => (
-          <Card key={notification.id}>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{notification.title}</Text>
-            <Muted>{notification.body}</Muted>
-          </Card>
+          <ListRow key={notification.id} detail={notification.body} title={notification.title} />
         ))}
         {!data?.notifications.length ? <Muted>No notifications yet.</Muted> : null}
       </Card>

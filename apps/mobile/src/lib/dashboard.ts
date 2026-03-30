@@ -30,17 +30,21 @@ export type Workspace = {
   status: string;
 };
 
+const currencyFormatter = new Intl.NumberFormat("en-US", {
+  currency: "USD",
+  maximumFractionDigits: 2,
+  minimumFractionDigits: 2,
+  style: "currency",
+});
+
+const compactNumberFormatter = new Intl.NumberFormat("en-US");
+
 export function formatMoney(cents: number) {
-  return new Intl.NumberFormat("en-US", {
-    currency: "USD",
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-    style: "currency",
-  }).format(cents / 100);
+  return currencyFormatter.format(cents / 100);
 }
 
 export function formatCompactNumber(value: number) {
-  return new Intl.NumberFormat("en-US").format(value);
+  return compactNumberFormatter.format(value);
 }
 
 export function formatRelativeTime(iso: string, reference = new Date()) {
