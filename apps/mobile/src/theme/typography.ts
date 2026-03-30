@@ -1,7 +1,7 @@
 export const fontAssets = {
-  IBMPlexMono_400Regular: require("@expo-google-fonts/ibm-plex-mono/400Regular/IBMPlexMono_400Regular.ttf"),
-  SourceSans3_400Regular: require("@expo-google-fonts/source-sans-3/400Regular/SourceSans3_400Regular.ttf"),
-  SourceSans3_600SemiBold: require("@expo-google-fonts/source-sans-3/600SemiBold/SourceSans3_600SemiBold.ttf"),
+  IBMPlexMono_400Regular: require("../../assets/fonts/IBMPlexMono-Regular.ttf"),
+  SourceSans3_400Regular: require("../../assets/fonts/SourceSans3-Regular.ttf"),
+  SourceSans3_600SemiBold: require("../../assets/fonts/SourceSans3-SemiBold.ttf"),
 } as const;
 
 export const fontFamilies = {
