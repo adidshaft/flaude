@@ -264,6 +264,89 @@ export async function buildServer(configInput?: AppConfig) {
     };
   }
 
+  function getDatabaseHealth() {
+    return {
+      connectivityMode: config.dbConnectivityMode,
+      driver: config.dbConnectivityMode === "local" ? "pglite" : "postgres",
+      remote: config.dbConnectivityMode !== "local",
+    } as const;
+  }
+
+  function getExecutionHealth() {
+    return {
+      adapterKind: config.executionConfig.adapterKind,
+      allowlistEgressSupported: Boolean(config.executionConfig.managedVendor?.allowlistEgressSupported),
+      executorKind: config.executionConfig.managedVendor?.executorKind ?? "local_process",
+      remoteServiceConfigured: Boolean(config.executionConfig.managedVendor),
+    } as const;
+  }
+
+  function getLiveProviderTrafficPosture() {
+    const runtimeMode = getRuntimeMode(config.providerConfig);
+    const service = config.enableEmbeddedWorker ? "api" : "worker";
+    const useVpcConnector =
+      service === "api"
+        ? config.deploymentPosture.apiUseVpcConnector
+        : config.deploymentPosture.workerUseVpcConnector;
+    const vpcEgress =
+      service === "api"
+        ? config.deploymentPosture.apiVpcEgress
+        : config.deploymentPosture.workerVpcEgress;
+
+    if (runtimeMode !== "live") {
+      return {
+        ready: false,
+        reasonCode: "mock_mode",
+        service,
+        summary: "Runtime mode is still mock, so live provider traffic stays intentionally disabled.",
+        useVpcConnector,
+        vpcEgress,
+      } as const;
+    }
+
+    if (!useVpcConnector) {
+      return {
+        ready: true,
+        reasonCode: "direct_egress",
+        service,
+        summary: "Live provider traffic uses direct outbound internet because the runtime is not attached to the VPC connector.",
+        useVpcConnector,
+        vpcEgress,
+      } as const;
+    }
+
+    if (vpcEgress === "private-ranges-only") {
+      return {
+        ready: false,
+        reasonCode: "private_ranges_only",
+        service,
+        summary: "Live provider traffic would be blocked because VPC egress is limited to private ranges only.",
+        useVpcConnector,
+        vpcEgress,
+      } as const;
+    }
+
+    if (config.deploymentPosture.cloudNatEnabled) {
+      return {
+        ready: true,
+        reasonCode: "cloud_nat_enabled",
+        service,
+        summary: "Live provider traffic uses VPC all-traffic egress with Cloud NAT enabled.",
+        useVpcConnector,
+        vpcEgress,
+      } as const;
+    }
+
+    return {
+      ready: false,
+      reasonCode: "cloud_nat_missing",
+      service,
+      summary: "Live provider traffic needs Cloud NAT before VPC all-traffic egress is launch-safe.",
+      useVpcConnector,
+      vpcEgress,
+    } as const;
+  }
+
   function ensureStepUp(request: FastifyRequest) {
     const session = request.authContext?.session;
     if (!session?.stepUpUntil || Date.parse(session.stepUpUntil) <= Date.now()) {
@@ -339,17 +422,8 @@ export async function buildServer(configInput?: AppConfig) {
 
   app.get("/health", async () => ({
     artifactStore: config.artifactStoreConfig.mode,
-    database: {
-      connectivityMode: config.dbConnectivityMode,
-      driver: config.dbConnectivityMode === "local" ? "pglite" : "postgres",
-      remote: config.dbConnectivityMode !== "local",
-    },
-    execution: {
-      adapterKind: config.executionConfig.adapterKind,
-      allowlistEgressSupported: Boolean(config.executionConfig.managedVendor?.allowlistEgressSupported),
-      executorKind: config.executionConfig.managedVendor?.executorKind ?? "local_process",
-      remoteServiceConfigured: Boolean(config.executionConfig.managedVendor),
-    },
+    database: getDatabaseHealth(),
+    execution: getExecutionHealth(),
     notifications: {
       receiptTracking: true,
     },
@@ -357,6 +431,33 @@ export async function buildServer(configInput?: AppConfig) {
     runtimeMode: getRuntimeMode(config.providerConfig),
     worker: config.enableEmbeddedWorker ? "embedded" : "external",
   }));
+
+  app.get("/v1/admin/workspaces/:id/runtime-posture", async (request) => {
+    const workspaceId = String((request.params as { id: string }).id);
+    const admin = await requireWorkspaceAdmin(request, workspaceId);
+    ensureStepUp(request);
+
+    return {
+      artifactStore: config.artifactStoreConfig.mode,
+      database: getDatabaseHealth(),
+      execution: getExecutionHealth(),
+      liveProviderTraffic: getLiveProviderTrafficPosture(),
+      rollout: {
+        apiUseVpcConnector: config.deploymentPosture.apiUseVpcConnector,
+        apiVpcEgress: config.deploymentPosture.apiVpcEgress,
+        cloudNatEnabled: config.deploymentPosture.cloudNatEnabled,
+        imageReferenceMode: config.deploymentPosture.imageReferenceMode,
+        workerUseVpcConnector: config.deploymentPosture.workerUseVpcConnector,
+        workerVpcEgress: config.deploymentPosture.workerVpcEgress,
+      },
+      runtimeMode: getRuntimeMode(config.providerConfig),
+      worker: config.enableEmbeddedWorker ? "embedded" : "external",
+      workspace: {
+        id: admin.workspace.id,
+        status: admin.workspace.status,
+      },
+    };
+  });
 
   app.post("/v1/auth/register", async (request) => {
     const body = parseBody(request.body, {

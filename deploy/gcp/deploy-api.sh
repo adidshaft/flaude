@@ -60,7 +60,7 @@ gcloud run deploy "${api_service}" \
   --port 8080 \
   --service-account "${api_service_account}@${project_id}.iam.gserviceaccount.com" \
   "${deploy_flags[@]}" \
-  --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ENABLE_EMBEDDED_WORKER=false,FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude,FLAUDE_DB_CONNECTIVITY_MODE=${db_connectivity_mode},FLAUDE_EXECUTION_ADAPTER_KIND=${execution_adapter_kind},FLAUDE_SANDBOX_SERVICE_URL=${sandbox_url},FLAUDE_SANDBOX_IDENTITY_AUDIENCE=${sandbox_identity_audience_value},FLAUDE_SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress},FLAUDE_SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}" \
+  --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ENABLE_EMBEDDED_WORKER=false,FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude,FLAUDE_DB_CONNECTIVITY_MODE=${db_connectivity_mode},FLAUDE_EXECUTION_ADAPTER_KIND=${execution_adapter_kind},FLAUDE_SANDBOX_SERVICE_URL=${sandbox_url},FLAUDE_SANDBOX_IDENTITY_AUDIENCE=${sandbox_identity_audience_value},FLAUDE_SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress},FLAUDE_SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind},FLAUDE_API_USE_VPC_CONNECTOR=${api_use_vpc_connector},FLAUDE_API_VPC_EGRESS=${api_vpc_egress},FLAUDE_WORKER_USE_VPC_CONNECTOR=${worker_use_vpc_connector},FLAUDE_WORKER_VPC_EGRESS=${worker_vpc_egress},FLAUDE_ENABLE_CLOUD_NAT=${enable_cloud_nat},FLAUDE_DEPLOY_IMAGE_REFERENCE_MODE=${deploy_image_reference_mode}" \
   --set-secrets "${secret_flags}" \
   --min-instances 1
 

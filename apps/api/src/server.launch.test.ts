@@ -73,6 +73,33 @@ describe("Flaude launch safeguards", () => {
     });
     expect(stepUpResponse.statusCode).toBe(200);
 
+    const runtimePostureResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/runtime-posture`,
+    });
+    expect(runtimePostureResponse.statusCode).toBe(200);
+    expect(runtimePostureResponse.json()).toMatchObject({
+      artifactStore: "local",
+      liveProviderTraffic: {
+        ready: false,
+        reasonCode: "mock_mode",
+        service: "api",
+        useVpcConnector: false,
+        vpcEgress: "none",
+      },
+      rollout: {
+        apiUseVpcConnector: false,
+        apiVpcEgress: "none",
+        cloudNatEnabled: false,
+        imageReferenceMode: "unknown",
+        workerUseVpcConnector: false,
+        workerVpcEgress: "none",
+      },
+      runtimeMode: "mock",
+      worker: "embedded",
+    });
+
     const providerKeyResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "POST",
@@ -201,6 +228,18 @@ describe("Flaude launch safeguards", () => {
     });
     expect(outsiderSuspendResponse.statusCode).toBe(403);
     expect(outsiderSuspendResponse.json()).toMatchObject({
+      error: {
+        code: "admin_forbidden",
+      },
+    });
+
+    const outsiderRuntimePostureResponse = await app.inject({
+      headers: authHeader(outsiderBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/runtime-posture`,
+    });
+    expect(outsiderRuntimePostureResponse.statusCode).toBe(403);
+    expect(outsiderRuntimePostureResponse.json()).toMatchObject({
       error: {
         code: "admin_forbidden",
       },
@@ -526,6 +565,20 @@ describe("Flaude launch safeguards", () => {
         },
         storageRoot: "/tmp/flaude-managed-health",
       },
+      providerConfig: {
+        anthropicApiKey: undefined,
+        forceMock: false,
+        googleApiKey: undefined,
+        openaiApiKey: "test-openai-key",
+      },
+      deploymentPosture: {
+        apiUseVpcConnector: true,
+        apiVpcEgress: "private-ranges-only",
+        cloudNatEnabled: true,
+        imageReferenceMode: "digest",
+        workerUseVpcConnector: true,
+        workerVpcEgress: "all-traffic",
+      },
     });
 
     const response = await app.inject({
@@ -546,6 +599,58 @@ describe("Flaude launch safeguards", () => {
         executorKind: "local_process",
         remoteServiceConfigured: true,
       },
+      worker: "external",
+    });
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_runtime_posture",
+        email: "runtime@example.com",
+        name: "Runtime Owner",
+        password: "launch-safe",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+
+    const stepUpResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      payload: {
+        password: "launch-safe",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const runtimePostureResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/runtime-posture`,
+    });
+    expect(runtimePostureResponse.statusCode).toBe(200);
+    expect(runtimePostureResponse.json()).toMatchObject({
+      liveProviderTraffic: {
+        ready: true,
+        reasonCode: "cloud_nat_enabled",
+        service: "worker",
+        useVpcConnector: true,
+        vpcEgress: "all-traffic",
+      },
+      rollout: {
+        apiUseVpcConnector: true,
+        apiVpcEgress: "private-ranges-only",
+        cloudNatEnabled: true,
+        imageReferenceMode: "digest",
+        workerUseVpcConnector: true,
+        workerVpcEgress: "all-traffic",
+      },
+      runtimeMode: "live",
       worker: "external",
     });
   });

@@ -39,6 +39,14 @@ export async function createTestServer(overrides?: Partial<AppConfig>) {
       googleApiKey: undefined,
       openaiApiKey: undefined,
     },
+    deploymentPosture: {
+      apiUseVpcConnector: false,
+      apiVpcEgress: "none",
+      cloudNatEnabled: false,
+      imageReferenceMode: "unknown",
+      workerUseVpcConnector: false,
+      workerVpcEgress: "none",
+    },
     storageRoot,
   };
   const app = await buildServer({
@@ -52,6 +60,10 @@ export async function createTestServer(overrides?: Partial<AppConfig>) {
     providerConfig: {
       ...baseConfig.providerConfig,
       ...overrides?.providerConfig,
+    },
+    deploymentPosture: {
+      ...baseConfig.deploymentPosture,
+      ...overrides?.deploymentPosture,
     },
   });
   createdServers.push(app);
