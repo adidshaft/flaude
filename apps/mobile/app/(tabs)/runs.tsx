@@ -17,55 +17,113 @@ import {
   SectionTitle,
 } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
-import { formatCompactNumber, formatRelativeTime, getJobStatusTone, summarizeJobs } from "../../src/lib/dashboard";
+import { formatCompactNumber, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
+import { buildJobSummary, getJobStatusLabel, isTerminalJobStatus, summarizeJobEvent } from "../../src/lib/jobs";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useSessionStore } from "../../src/state/session";
 
 const runPresets = ["pwd", "ls", "git status", "pnpm test"] as const;
 
+function getRunProgress(status: string | null) {
+  switch (status) {
+    case "queued":
+      return 0.18;
+    case "running":
+      return 0.62;
+    case "awaiting_input":
+      return 0.82;
+    case "succeeded":
+    case "failed":
+    case "canceled":
+    case "timed_out":
+    case "blocked_by_policy":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 export default function RunsScreen() {
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ jobId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
-  const fetchOverview = () => {
-    if (!workspaceId) {
-      throw new Error("Workspace is unavailable.");
-    }
-    return api.fetchOverview(workspaceId);
-  };
-  const overview = useQuery({
-    enabled: Boolean(workspaceId),
-    queryFn: fetchOverview,
-    queryKey: ["overview", workspaceId],
-  });
-  const jobSummary = useMemo(() => summarizeJobs(overview.data?.jobs ?? []), [overview.data?.jobs]);
   const [command, setCommand] = useState("ls");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const realtime = useRealtimeSubscription("job", activeJobId);
+  const [canceling, setCanceling] = useState(false);
+
+  const overviewQuery = useQuery({
+    enabled: Boolean(workspaceId),
+    queryFn: () => api.fetchOverview(workspaceId!),
+    queryKey: ["overview", workspaceId],
+  });
+  const jobsQuery = useQuery({
+    enabled: Boolean(workspaceId),
+    queryFn: () => api.fetchJobs(workspaceId!, { limit: 25 }),
+    queryKey: ["jobs", workspaceId],
+    refetchInterval: 5_000,
+  });
+  const activeJobQuery = useQuery({
+    enabled: Boolean(activeJobId),
+    queryFn: () => api.fetchJob(activeJobId!),
+    queryKey: ["job", activeJobId],
+    refetchInterval: (query) => {
+      const status = (query.state.data as { job?: { status?: string } } | undefined)?.job?.status ?? null;
+      return status && !isTerminalJobStatus(status) ? 4_000 : false;
+    },
+  });
+  const jobEventsQuery = useQuery({
+    enabled: Boolean(activeJobId),
+    queryFn: () => api.fetchJobEvents(activeJobId!),
+    queryKey: ["job-events", activeJobId],
+    refetchInterval: (query) => {
+      const status = (query.state.data as { job?: { status?: string } } | undefined)?.job?.status ?? null;
+      return status && !isTerminalJobStatus(status) ? 4_000 : false;
+    },
+  });
 
   useEffect(() => {
     if (typeof params.jobId === "string" && params.jobId) {
       setActiveJobId(params.jobId);
-      return;
     }
+  }, [params.jobId]);
 
-    const latestJob = jobSummary.latestJob;
-    if (!activeJobId && latestJob) {
-      setActiveJobId(latestJob.id);
+  useEffect(() => {
+    if (!activeJobId) {
+      setActiveJobId(jobsQuery.data?.jobs[0]?.id ?? null);
     }
-  }, [activeJobId, jobSummary.latestJob, params.jobId]);
+  }, [activeJobId, jobsQuery.data?.jobs]);
 
   useEffect(() => {
     if (!selectedProjectId) {
-      setSelectedProjectId(overview.data?.projects[0]?.id ?? null);
+      setSelectedProjectId(overviewQuery.data?.projects[0]?.id ?? null);
     }
-  }, [overview.data?.projects, selectedProjectId]);
+  }, [overviewQuery.data?.projects, selectedProjectId]);
 
-  const selectedProject = overview.data?.projects.find((project) => project.id === selectedProjectId) ?? overview.data?.projects[0];
-  const activeJob = jobSummary.sorted.find((job) => job.id === activeJobId) ?? jobSummary.latestJob;
-  const activeRunProgress = activeJob?.status.toLowerCase().includes("running") ? 0.66 : activeJob ? 0.33 : 0;
+  const selectedProject =
+    overviewQuery.data?.projects.find((project) => project.id === selectedProjectId) ?? overviewQuery.data?.projects[0] ?? null;
+  const activeJob =
+    activeJobQuery.data?.job ??
+    jobsQuery.data?.jobs.find((job) => job.id === activeJobId) ??
+    jobsQuery.data?.jobs[0] ??
+    null;
+  const realtime = useRealtimeSubscription("job", activeJob?.id ?? null, {
+    enabled: Boolean(activeJob?.id),
+  });
+
+  const mergedEvents = useMemo(() => {
+    const events = [...(jobEventsQuery.data?.events ?? []), ...realtime.events];
+    const unique = new Map<string, (typeof events)[number]>();
+
+    for (const event of events) {
+      unique.set(`${event.entityType}:${event.entityId}:${event.seq}`, event);
+    }
+
+    return [...unique.values()]
+      .sort((left, right) => left.seq - right.seq)
+      .slice(-40);
+  }, [jobEventsQuery.data?.events, realtime.events]);
 
   async function submitRun() {
     if (submitting || !workspaceId || !selectedProject?.id) {
@@ -74,12 +132,32 @@ export default function RunsScreen() {
 
     setSubmitting(true);
     try {
-      const response = await api.runCommand(workspaceId, selectedProject.id, command, createNonce("run"));
+      const response = await api.runCommand(workspaceId, selectedProject.id, command.trim(), createNonce("run"));
       setActiveJobId(response.job.id);
-      setCommand("pwd");
-      void queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
+      ]);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function cancelActiveJob() {
+    if (!activeJob?.id || canceling || isTerminalJobStatus(activeJob.status)) {
+      return;
+    }
+
+    setCanceling(true);
+    try {
+      await api.cancelJob(activeJob.id);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["job", activeJob.id] }),
+        queryClient.invalidateQueries({ queryKey: ["job-events", activeJob.id] }),
+      ]);
+    } finally {
+      setCanceling(false);
     }
   }
 
@@ -88,46 +166,78 @@ export default function RunsScreen() {
       <SectionTitle
         eyebrow="Runs"
         title="Cloud-side commands"
-        detail="Commands stay off-device, pass policy checks, and stream back with resumable logs."
+        detail="Each run stays durable on the backend, so the phone can reconnect, reload event history, and cancel safely."
       />
 
       <Card>
         <InlineRow>
-          <Pill tone="primary">{jobSummary.activeCount} active</Pill>
-          <Pill tone={activeJob ? getJobStatusTone(activeJob.status) : "neutral"}>{activeJob?.status ?? "no run selected"}</Pill>
+          <Pill tone={activeJob ? getJobStatusTone(activeJob.status) : "neutral"}>
+            {activeJob ? getJobStatusLabel(activeJob.status) : "no run selected"}
+          </Pill>
           <Pill tone={realtime.status === "connected" ? "success" : "warning"}>{realtime.status}</Pill>
+          <Pill tone="primary">{formatCompactNumber(jobsQuery.data?.jobs.length ?? 0)} recent</Pill>
         </InlineRow>
+        <Text style={{ color: "#1f1a17", fontSize: 22, fontWeight: "700" }}>
+          {activeJob ? buildJobSummary(activeJob) : "No active run selected"}
+        </Text>
+        <Muted>
+          {activeJob
+            ? `Created ${formatRelativeTime(activeJob.createdAt)}${activeJob.finishedAt ? ` · finished ${formatRelativeTime(activeJob.finishedAt)}` : ""}`
+            : "Pick a recent job or submit a safe preset command."}
+        </Muted>
         <MetricGrid>
           <MetricCard
-            detail={`${formatCompactNumber(jobSummary.failedCount)} failed`}
-            label="Recent jobs"
-            tone={jobSummary.failedCount > 0 ? "warning" : "success"}
-            value={formatCompactNumber(jobSummary.sorted.length)}
+            detail={`${formatCompactNumber(jobsQuery.data?.jobs.filter((job) => isTerminalJobStatus(job.status)).length ?? 0)} finished`}
+            label="Active jobs"
+            tone={jobsQuery.data?.jobs.some((job) => !isTerminalJobStatus(job.status)) ? "warning" : "success"}
+            value={formatCompactNumber(jobsQuery.data?.jobs.filter((job) => !isTerminalJobStatus(job.status)).length ?? 0)}
           />
           <MetricCard
-            detail={selectedProject ? `${selectedProject.type}` : "No project selected"}
+            detail={selectedProject ? selectedProject.type : "No project selected"}
             label="Target project"
             tone="neutral"
             value={selectedProject?.name ?? "Select one"}
           />
         </MetricGrid>
         <ProgressBar
-          detail={activeJob ? `${activeJob.type} · ${formatRelativeTime(activeJob.createdAt)}` : "Choose a job to inspect"}
+          detail={
+            activeJob?.errorMessage
+              ? activeJob.errorMessage
+              : activeJob?.payload.previewUrl
+                ? String(activeJob.payload.previewUrl)
+                : "Queued, running, and completed states stream from the job record."
+          }
           label="Selected job"
           tone={activeJob ? getJobStatusTone(activeJob.status) : "neutral"}
-          value={activeRunProgress}
+          value={getRunProgress(activeJob?.status ?? null)}
         />
-        <Muted>
-          Safe presets only. Use the workspace project selector before sending a run so the command lands in the right repo.
-        </Muted>
+        <InlineRow>
+          <ActionButton disabled={canceling || !activeJob || isTerminalJobStatus(activeJob.status)} onPress={() => void cancelActiveJob()} tone="danger">
+            {canceling ? "Canceling..." : "Cancel run"}
+          </ActionButton>
+          <ActionButton
+            onPress={() =>
+              activeJob?.id
+                ? void Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ["job", activeJob.id] }),
+                    queryClient.invalidateQueries({ queryKey: ["job-events", activeJob.id] }),
+                    queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
+                  ])
+                : undefined
+            }
+            tone="secondary"
+          >
+            Refresh job
+          </ActionButton>
+        </InlineRow>
       </Card>
 
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Project target</Text>
-        <Muted>Runs attach to a project so logs, artifacts, and previews remain organized.</Muted>
+        <Muted>Choose the project intentionally so command scope, logs, and artifacts stay attached to the right repo.</Muted>
         <Divider />
         <InlineRow>
-          {overview.data?.projects.map((project) => (
+          {overviewQuery.data?.projects.map((project) => (
             <ActionButton
               key={project.id}
               onPress={() => setSelectedProjectId(project.id)}
@@ -137,12 +247,12 @@ export default function RunsScreen() {
             </ActionButton>
           ))}
         </InlineRow>
-        {!overview.data?.projects.length ? <Muted>No project selected yet.</Muted> : null}
+        {!overviewQuery.data?.projects.length ? <Muted>No projects available yet.</Muted> : null}
       </Card>
 
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Command composer</Text>
-        <Muted>Keep commands short and intentional. Destructive or expensive work should stay out of this surface.</Muted>
+        <Muted>Short, auditable commands only. Heavy or destructive workflows should move into builds, deploys, or a managed sandbox path.</Muted>
         <Divider />
         <Field autoCapitalize="none" onChangeText={setCommand} value={command} />
         <InlineRow>
@@ -152,52 +262,51 @@ export default function RunsScreen() {
             </ActionButton>
           ))}
         </InlineRow>
-        <ActionButton disabled={submitting || !selectedProject?.id} onPress={() => void submitRun()}>
+        <ActionButton disabled={submitting || !selectedProject?.id || !command.trim()} onPress={() => void submitRun()}>
           {submitting ? "Submitting..." : selectedProject?.id ? `Run on ${selectedProject.name}` : "Select a project"}
         </ActionButton>
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Live log tail</Text>
-        <Muted>Latest events stream in here without forcing the app to stay foregrounded.</Muted>
+        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Event history</Text>
+        <Muted>Historical events load from the backend first, then realtime deltas keep the tail current while the app stays open.</Muted>
         <Divider />
         <InlineRow>
-          <Pill tone={realtime.status === "connected" ? "success" : "warning"}>{realtime.status}</Pill>
-          <Pill tone={realtime.latest ? "primary" : "neutral"}>{realtime.latest?.eventType ?? "waiting for updates"}</Pill>
+          <Pill tone={jobEventsQuery.isFetching ? "warning" : "success"}>{jobEventsQuery.isFetching ? "syncing" : "synced"}</Pill>
+          <Pill tone={mergedEvents.length ? "primary" : "neutral"}>{mergedEvents.length} events</Pill>
         </InlineRow>
-        {realtime.events
-          .filter((event) => event.eventType === "run.log")
-          .map((event) => (
-            <Muted key={`${event.entityId}:${event.seq}`}>{String(event.payload.line ?? "")}</Muted>
-          ))}
-        {!realtime.events.length ? <Muted>No active run logs yet.</Muted> : null}
+        {mergedEvents.map((event) => (
+          <Card key={`${event.entityType}:${event.entityId}:${event.seq}`}>
+            <InlineRow>
+              <Pill tone={event.eventType === "run.log" ? "neutral" : "primary"}>{event.eventType}</Pill>
+              <Muted>{formatRelativeTime(event.createdAt)}</Muted>
+            </InlineRow>
+            <Muted>{summarizeJobEvent(event)}</Muted>
+          </Card>
+        ))}
+        {!mergedEvents.length ? <Muted>No event history yet for the selected job.</Muted> : null}
       </Card>
 
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Recent jobs</Text>
-        <Muted>Tap any job to watch its log stream and keep context on the right session.</Muted>
+        <Muted>Resume any job from durable state instead of depending on whatever the app still has in memory.</Muted>
         <Divider />
-        {jobSummary.sorted.slice(0, 6).map((job) => (
+        {(jobsQuery.data?.jobs ?? []).map((job) => (
           <Card key={job.id}>
             <InlineRow>
-              <Pill tone={getJobStatusTone(job.status)}>{job.status}</Pill>
-              <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>{job.type}</Pill>
+              <Pill tone={getJobStatusTone(job.status)}>{getJobStatusLabel(job.status)}</Pill>
+              <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>
+                {job.type.replaceAll("_", " ")}
+              </Pill>
             </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{job.command ?? "No command attached"}</Text>
-            <Muted>{job.id}</Muted>
+            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{buildJobSummary(job)}</Text>
             <Muted>{formatRelativeTime(job.createdAt)}</Muted>
-            <ActionButton onPress={() => setActiveJobId(job.id)} tone={activeJobId === job.id ? "primary" : "secondary"}>
-              {activeJobId === job.id ? "Watching" : "Watch log"}
+            <ActionButton onPress={() => setActiveJobId(job.id)} tone={activeJob?.id === job.id ? "primary" : "secondary"}>
+              {activeJob?.id === job.id ? "Watching" : "Watch job"}
             </ActionButton>
           </Card>
         ))}
-        {!jobSummary.sorted.length ? <Muted>No queued or recent jobs.</Muted> : null}
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Execution posture</Text>
-        <Muted>Commands run remotely, are rate-limited, and should stay within the workspace budget.</Muted>
-        <Muted>Reconnects preserve the selected job and resume live log streams after app backgrounding.</Muted>
+        {!jobsQuery.data?.jobs.length ? <Muted>No queued or recent jobs.</Muted> : null}
       </Card>
     </Screen>
   );

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Text } from "react-native";
 import {
   ActionButton,
@@ -8,16 +8,17 @@ import {
   Divider,
   Field,
   InlineRow,
+  Label,
   MetricCard,
   MetricGrid,
-  Label,
+  Muted,
   Pill,
+  ProgressBar,
   Screen,
   SectionTitle,
-  Muted,
 } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
-import { formatRelativeTime } from "../../src/lib/dashboard";
+import { formatCompactNumber, formatMoney, formatRelativeTime } from "../../src/lib/dashboard";
 import { useSessionStore } from "../../src/state/session";
 
 function toneForSeverity(severity: string): "danger" | "neutral" | "primary" | "success" | "warning" {
@@ -39,22 +40,11 @@ export default function MoreScreen() {
   const setCurrentWorkspaceId = useSessionStore((state) => state.setCurrentWorkspaceId);
   const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
   const setUser = useSessionStore((state) => state.setUser);
+
   const meQuery = useQuery({
     queryFn: () => api.fetchMe(),
     queryKey: ["me"],
   });
-  const fetchProviderKeys = () => {
-    if (!workspaceId) {
-      throw new Error("Workspace is unavailable.");
-    }
-    return api.fetchProviderKeys(workspaceId);
-  };
-  const fetchRiskEvents = () => {
-    if (!workspaceId) {
-      throw new Error("Workspace is unavailable.");
-    }
-    return api.fetchRiskEvents(workspaceId);
-  };
   const notificationDevicesQuery = useQuery({
     enabled: Boolean(meQuery.data?.user.id),
     queryFn: () => api.fetchNotificationDevices(),
@@ -62,20 +52,41 @@ export default function MoreScreen() {
   });
   const providerKeysQuery = useQuery({
     enabled: Boolean(workspaceId),
-    queryFn: fetchProviderKeys,
+    queryFn: () => api.fetchProviderKeys(workspaceId!),
     queryKey: ["providerKeys", workspaceId],
   });
   const riskEventsQuery = useQuery({
     enabled: Boolean(workspaceId),
-    queryFn: fetchRiskEvents,
+    queryFn: () => api.fetchRiskEvents(workspaceId!),
     queryKey: ["riskEvents", workspaceId],
+  });
+  const adminWorkspaceQuery = useQuery({
+    enabled: Boolean(workspaceId),
+    queryFn: () => api.fetchAdminWorkspace(workspaceId!),
+    queryKey: ["adminWorkspace", workspaceId],
+    retry: false,
   });
 
   const [stepUpPassword, setStepUpPassword] = useState("");
   const [providerLabel, setProviderLabel] = useState("Workspace OpenAI Key");
   const [providerId, setProviderId] = useState("openai");
   const [providerSecret, setProviderSecret] = useState("");
+  const [workspaceBudgetCents, setWorkspaceBudgetCents] = useState("");
+  const [workspaceTokenLimit, setWorkspaceTokenLimit] = useState("");
+  const [workspaceStatus, setWorkspaceStatus] = useState<"active" | "suspended">("active");
   const [stepUpMessage, setStepUpMessage] = useState<string | null>(null);
+  const [adminMessage, setAdminMessage] = useState<string | null>(null);
+  const [savingControls, setSavingControls] = useState(false);
+
+  useEffect(() => {
+    if (!adminWorkspaceQuery.data?.workspace) {
+      return;
+    }
+
+    setWorkspaceBudgetCents(String(adminWorkspaceQuery.data.workspace.dailyBudgetCents));
+    setWorkspaceTokenLimit(String(adminWorkspaceQuery.data.workspace.dailyTokenLimit));
+    setWorkspaceStatus(adminWorkspaceQuery.data.workspace.status);
+  }, [adminWorkspaceQuery.data?.workspace]);
 
   const currentWorkspace = meQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId) ?? null;
   const otherWorkspaces = useMemo(
@@ -85,27 +96,70 @@ export default function MoreScreen() {
   const providerKeys = providerKeysQuery.data?.providerKeys ?? [];
   const notificationDevices = notificationDevicesQuery.data?.devices ?? [];
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
+  const adminWorkspace = adminWorkspaceQuery.data ?? null;
+  const adminAccessMessage =
+    adminWorkspaceQuery.error instanceof Error ? adminWorkspaceQuery.error.message : "Workspace controls load here when admin access is available.";
 
   async function performStepUp() {
     setStepUpMessage(null);
-    await api.stepUp(stepUpPassword);
-    setStepUpPassword("");
-    setStepUpMessage("Sensitive actions are unlocked for a short window.");
-    await queryClient.invalidateQueries({ queryKey: ["me"] });
+
+    try {
+      await api.stepUp(stepUpPassword);
+      setStepUpPassword("");
+      setStepUpMessage("Sensitive actions are unlocked for a short window.");
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+    } catch (error) {
+      setStepUpMessage(error instanceof Error ? error.message : "Step-up failed.");
+    }
   }
 
   async function saveProviderKey() {
     if (!workspaceId) {
       return;
     }
-    await api.saveProviderKey(workspaceId, {
-      label: providerLabel,
-      providerId,
-      secret: providerSecret,
-    });
-    setProviderSecret("");
-    setStepUpMessage("Provider key saved into the current workspace.");
-    await queryClient.invalidateQueries({ queryKey: ["providerKeys", workspaceId] });
+
+    try {
+      await api.saveProviderKey(workspaceId, {
+        label: providerLabel,
+        providerId,
+        secret: providerSecret,
+      });
+      setProviderSecret("");
+      setStepUpMessage("Provider key saved into the current workspace.");
+      await queryClient.invalidateQueries({ queryKey: ["providerKeys", workspaceId] });
+    } catch (error) {
+      setStepUpMessage(error instanceof Error ? error.message : "Provider key update failed.");
+    }
+  }
+
+  async function saveWorkspaceControls() {
+    if (!workspaceId || savingControls) {
+      return;
+    }
+
+    setSavingControls(true);
+    setAdminMessage(null);
+
+    try {
+      await api.updateWorkspaceControls(workspaceId, {
+        dailyBudgetCents: Number(workspaceBudgetCents),
+        dailyTokenLimit: Number(workspaceTokenLimit),
+        status: workspaceStatus,
+      });
+      setAdminMessage("Workspace controls updated.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["adminWorkspace", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["usage", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["riskEvents", workspaceId] }),
+      ]);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Workspace control update failed.";
+      setAdminMessage(message);
+    } finally {
+      setSavingControls(false);
+    }
   }
 
   async function signOut() {
@@ -137,7 +191,7 @@ export default function MoreScreen() {
       <SectionTitle
         eyebrow="More"
         title="Controls, keys, and operator posture"
-        detail="This surface keeps the sensitive actions together instead of hiding them across unrelated tabs."
+        detail="Sensitive actions, workspace controls, and notification plumbing stay grouped here so the phone can act like a real control surface."
       />
 
       <Card>
@@ -146,7 +200,7 @@ export default function MoreScreen() {
           <Pill tone="primary">{meQuery.data?.user.role ?? "user"}</Pill>
         </InlineRow>
         <Text style={{ color: "#1f1a17", fontSize: 22, fontWeight: "700" }}>{meQuery.data?.user.email ?? "Signed in"}</Text>
-        <Muted>Switch workspaces without leaving the phone, then refresh the tabs to load the new control plane context.</Muted>
+        <Muted>Switch workspaces intentionally. Keys, budgets, risk posture, and device registrations all follow the selected workspace.</Muted>
         <MetricGrid>
           <MetricCard label="Provider keys" tone="primary" value={providerKeys.length} />
           <MetricCard label="Devices" tone={notificationDevices.length > 0 ? "success" : "neutral"} value={notificationDevices.length} />
@@ -156,7 +210,7 @@ export default function MoreScreen() {
 
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Workspace switcher</Text>
-        <Muted>Move between workspaces intentionally. Each one carries its own keys, limits, and risk posture.</Muted>
+        <Muted>Each workspace carries its own spend controls, provider keys, and abuse posture.</Muted>
         <Divider />
         {currentWorkspace ? (
           <Card>
@@ -177,7 +231,7 @@ export default function MoreScreen() {
 
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Sensitive access</Text>
-        <Muted>Step-up auth unlocks provider key changes and other expensive actions for a short session window.</Muted>
+        <Muted>Step-up auth unlocks provider key changes, workspace control edits, and other high-impact actions for a short window.</Muted>
         <Divider />
         <Field autoCapitalize="none" onChangeText={setStepUpPassword} placeholder="Enter step-up password" secureTextEntry value={stepUpPassword} />
         {stepUpMessage ? <Muted>{stepUpMessage}</Muted> : null}
@@ -185,8 +239,66 @@ export default function MoreScreen() {
       </Card>
 
       <Card>
+        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Workspace controls</Text>
+        <Muted>{adminWorkspace ? "Budget, token caps, and workspace state come from the admin workspace endpoint." : adminAccessMessage}</Muted>
+        <Divider />
+        {adminWorkspace ? (
+          <>
+            <InlineRow>
+              <Pill tone={adminWorkspace.workspace.status === "active" ? "success" : "warning"}>{adminWorkspace.workspace.status}</Pill>
+              <Pill tone={adminWorkspace.activeJobCount > 0 ? "warning" : "neutral"}>
+                {formatCompactNumber(adminWorkspace.activeJobCount)} active jobs
+              </Pill>
+            </InlineRow>
+            <MetricGrid>
+              <MetricCard
+                detail={`${formatCompactNumber(adminWorkspace.usageSummary?.settledTokens ?? 0)} settled tokens today`}
+                label="Daily budget"
+                tone={adminWorkspace.workspace.status === "active" ? "primary" : "warning"}
+                value={formatMoney(adminWorkspace.workspace.dailyBudgetCents)}
+              />
+              <MetricCard
+                detail={`${formatMoney(adminWorkspace.usageSummary?.settledCostCents ?? 0)} settled cost today`}
+                label="Daily tokens"
+                tone="neutral"
+                value={formatCompactNumber(adminWorkspace.workspace.dailyTokenLimit)}
+              />
+            </MetricGrid>
+            <ProgressBar
+              detail={`${formatMoney(adminWorkspace.usageSummary?.settledCostCents ?? 0)} settled so far`}
+              label="Budget posture"
+              tone={adminWorkspace.workspace.status === "active" ? "primary" : "warning"}
+              value={
+                adminWorkspace.workspace.dailyBudgetCents > 0
+                  ? (adminWorkspace.usageSummary?.settledCostCents ?? 0) / adminWorkspace.workspace.dailyBudgetCents
+                  : 0
+              }
+            />
+            <Label>Daily budget (cents)</Label>
+            <Field keyboardType="numeric" onChangeText={setWorkspaceBudgetCents} value={workspaceBudgetCents} />
+            <Label>Daily token limit</Label>
+            <Field keyboardType="numeric" onChangeText={setWorkspaceTokenLimit} value={workspaceTokenLimit} />
+            <InlineRow>
+              <ActionButton onPress={() => setWorkspaceStatus("active")} tone={workspaceStatus === "active" ? "primary" : "secondary"}>
+                Set active
+              </ActionButton>
+              <ActionButton onPress={() => setWorkspaceStatus("suspended")} tone={workspaceStatus === "suspended" ? "danger" : "secondary"}>
+                Set suspended
+              </ActionButton>
+            </InlineRow>
+            {adminMessage ? <Muted>{adminMessage}</Muted> : null}
+            <ActionButton disabled={savingControls} onPress={() => void saveWorkspaceControls()}>
+              {savingControls ? "Saving..." : "Save workspace controls"}
+            </ActionButton>
+          </>
+        ) : (
+          <Muted>Workspace admin controls are unavailable for this account or workspace.</Muted>
+        )}
+      </Card>
+
+      <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Provider keys</Text>
-        <Muted>Use workspace-scoped keys when the project needs its own billing and provider policy.</Muted>
+        <Muted>Use workspace-scoped keys when billing and policy must follow the project, not the platform default.</Muted>
         <Divider />
         <Label>Label</Label>
         <Field onChangeText={setProviderLabel} value={providerLabel} />
@@ -209,7 +321,7 @@ export default function MoreScreen() {
 
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Notification devices</Text>
-        <Muted>Keep the current phone registered so run completions and deep links can reopen in the right place.</Muted>
+        <Muted>Keep this phone registered so completed jobs and failures can deep-link back into the exact workspace context.</Muted>
         <Divider />
         <InlineRow>
           <Pill tone={notificationRegistration.status === "registered" ? "success" : "warning"}>{notificationRegistration.status}</Pill>
@@ -238,7 +350,7 @@ export default function MoreScreen() {
 
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Risk events</Text>
-        <Muted>Look here for abuse controls, quota stops, and policy-triggered actions.</Muted>
+        <Muted>Recent policy and abuse signals stay visible here so workspace health is not hidden behind generic failures.</Muted>
         <Divider />
         {riskEvents.map((event) => (
           <Card key={event.id}>

@@ -7,9 +7,121 @@ type RequestOptions = {
   withAuth?: boolean;
 };
 
-type RequestError = Error & {
+export type RequestError = Error & {
+  details?: Record<string, unknown> | null;
   retryable?: boolean;
   status?: number;
+};
+
+export type ApiJob = {
+  approvalState: string;
+  chatSessionId: string | null;
+  command: string | null;
+  createdAt: string;
+  errorCode: string | null;
+  errorMessage: string | null;
+  finishedAt: string | null;
+  id: string;
+  modelId: string | null;
+  payload: Record<string, unknown>;
+  projectId: string | null;
+  providerId: string | null;
+  requestedBy: string;
+  startedAt: string | null;
+  status: string;
+  type: string;
+  updatedAt: string;
+  workspaceId: string;
+};
+
+export type ApiRealtimeEvent = {
+  createdAt: string;
+  entityId: string;
+  entityType: "chat_session" | "job" | "notification";
+  eventType: string;
+  id: string;
+  payload: Record<string, unknown>;
+  seq: number;
+  workspaceId: string;
+};
+
+export type ApiUsageEntry = {
+  actualCostCents: number;
+  actualTokens: number;
+  category: string;
+  createdAt: string;
+  estimateCostCents: number;
+  estimateTokens: number;
+  id: string;
+  jobId: string | null;
+  metadata: Record<string, unknown>;
+  modelId: string | null;
+  providerId: string | null;
+  status: string;
+  userId: string;
+  workspaceId: string;
+};
+
+export type ApiUsageBreakdownRow = {
+  actualCostCents: number;
+  actualTokens: number;
+  category: string;
+  estimateCostCents: number;
+  estimateTokens: number;
+  pendingCount: number;
+  settledCount: number;
+};
+
+export type ApiUsageReconciliation = {
+  costDriftCents: number;
+  pendingEntries: number;
+  pendingEstimatedCostCents: number;
+  pendingEstimatedTokens: number;
+  settledEntries: number;
+  tokenDrift: number;
+};
+
+export type ApiUsageThresholds = {
+  budgetRemainingCents: number;
+  budgetState: "healthy" | "warning" | "blocked";
+  tokenState: "healthy" | "warning" | "blocked";
+  tokensRemaining: number;
+};
+
+export type ApiUsageSummary = {
+  dailyBudgetCents: number;
+  dailyTokenLimit: number;
+  estimatedCostCents: number;
+  estimatedTokens: number;
+  settledCostCents: number;
+  settledTokens: number;
+  workspaceId: string;
+  day: string;
+} | null;
+
+export type ApiAdminWorkspace = {
+  activeJobCount: number;
+  recentJobs: ApiJob[];
+  recentRiskEvents: Array<{
+    action: string;
+    createdAt: string;
+    id: string;
+    jobId: string | null;
+    reason: string;
+    score: number;
+    severity: string;
+    userId: string | null;
+    workspaceId: string;
+  }>;
+  usageSummary: ApiUsageSummary;
+  workspace: {
+    createdAt: string;
+    dailyBudgetCents: number;
+    dailyTokenLimit: number;
+    id: string;
+    name: string;
+    status: "active" | "suspended";
+  };
 };
 
 let refreshInFlight: Promise<void> | null = null;
@@ -100,9 +212,13 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
 
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as
-      | { error?: { message?: string } }
+      | { error?: { details?: Record<string, unknown>; message?: string } }
       | null;
-    throw new Error(payload?.error?.message ?? `Request failed with ${response.status}`);
+    const error = new Error(payload?.error?.message ?? `Request failed with ${response.status}`) as RequestError;
+    error.details = payload?.error?.details ?? null;
+    error.retryable = response.status >= 500 || response.status === 429;
+    error.status = response.status;
+    throw error;
   }
 
   return (await response.json()) as T;
@@ -110,7 +226,7 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
 
 export const api = {
   build: (workspaceId: string, projectId: string, idempotencyKey: string) =>
-    request<{ job: unknown }>("/v1/builds", {
+    request<{ job: ApiJob }>("/v1/builds", {
       body: { projectId, workspaceId },
       headers: { "Idempotency-Key": idempotencyKey },
       method: "POST",
@@ -132,7 +248,7 @@ export const api = {
       method: "POST",
     }),
   deploy: (workspaceId: string, projectId: string, idempotencyKey: string) =>
-    request<{ job: unknown }>("/v1/deploys", {
+    request<{ job: ApiJob }>("/v1/deploys", {
       body: { projectId, workspaceId },
       headers: { "Idempotency-Key": idempotencyKey },
       method: "POST",
@@ -161,6 +277,27 @@ export const api = {
         title: string;
       }>;
     }>(`/v1/notifications${workspaceId ? `?workspaceId=${workspaceId}` : ""}`),
+  fetchJob: (jobId: string) =>
+    request<{
+      job: ApiJob;
+    }>(`/v1/jobs/${jobId}`),
+  fetchJobEvents: (jobId: string, cursor?: number) =>
+    request<{
+      events: ApiRealtimeEvent[];
+      job: ApiJob;
+    }>(`/v1/jobs/${jobId}/events${typeof cursor === "number" ? `?cursor=${cursor}` : ""}`),
+  fetchJobs: (workspaceId: string, options?: { limit?: number; status?: string }) => {
+    const params = new URLSearchParams({ workspaceId });
+    if (options?.status) {
+      params.set("status", options.status);
+    }
+    if (typeof options?.limit === "number") {
+      params.set("limit", String(options.limit));
+    }
+    return request<{
+      jobs: ApiJob[];
+    }>(`/v1/jobs?${params.toString()}`);
+  },
   fetchNotificationDevices: () =>
     request<{
       devices: Array<{
@@ -190,6 +327,8 @@ export const api = {
       } | null;
       workspace: { id: string; name: string; status: string };
     }>(`/v1/workspaces/${workspaceId}/overview`),
+  fetchAdminWorkspace: (workspaceId: string) =>
+    request<ApiAdminWorkspace>(`/v1/admin/workspaces/${workspaceId}`),
   fetchProject: (projectId: string) =>
     request<{
       artifacts: Array<{ id: string; kind: string }>;
@@ -216,22 +355,11 @@ export const api = {
     }>(`/v1/admin/risk-events?workspaceId=${workspaceId}`),
   fetchUsage: (workspaceId: string) =>
     request<{
-      entries: Array<{
-        actualCostCents: number;
-        category: string;
-        createdAt: string;
-        id: string;
-        providerId: string | null;
-        status: string;
-      }>;
-      summary: {
-        dailyBudgetCents: number;
-        dailyTokenLimit: number;
-        estimatedCostCents: number;
-        estimatedTokens: number;
-        settledCostCents: number;
-        settledTokens: number;
-      } | null;
+      breakdown: ApiUsageBreakdownRow[];
+      entries: ApiUsageEntry[];
+      reconciliation: ApiUsageReconciliation;
+      summary: ApiUsageSummary;
+      thresholds: ApiUsageThresholds;
     }>(`/v1/usage/live?workspaceId=${workspaceId}`),
   login: (input: { deviceId: string; email: string; password: string }) =>
     request<{
@@ -282,8 +410,12 @@ export const api = {
     request<{ ok: boolean }>("/v1/devices/notifications/current", {
       method: "DELETE",
     }),
+  cancelJob: (jobId: string) =>
+    request<{ job: ApiJob }>(`/v1/jobs/${jobId}/cancel`, {
+      method: "POST",
+    }),
   runCommand: (workspaceId: string, projectId: string, command: string, idempotencyKey: string) =>
-    request<{ job: { id: string } }>("/v1/runs", {
+    request<{ job: ApiJob }>("/v1/runs", {
       body: { command, projectId, workspaceId },
       headers: { "Idempotency-Key": idempotencyKey },
       method: "POST",
@@ -302,7 +434,7 @@ export const api = {
       method: "POST",
     }),
   sendChatMessage: (chatSessionId: string, content: string, idempotencyKey: string) =>
-    request<{ job: { id: string } }>(`/v1/chat/sessions/${chatSessionId}/messages`, {
+    request<{ job: ApiJob }>(`/v1/chat/sessions/${chatSessionId}/messages`, {
       body: { content },
       headers: { "Idempotency-Key": idempotencyKey },
       method: "POST",
@@ -315,6 +447,16 @@ export const api = {
   suspendWorkspace: (workspaceId: string) =>
     request<{ ok: boolean }>(`/v1/admin/workspaces/${workspaceId}/suspend`, {
       method: "POST",
+    }),
+  updateWorkspaceControls: (
+    workspaceId: string,
+    input: { dailyBudgetCents?: number; dailyTokenLimit?: number; status?: "active" | "suspended" },
+  ) =>
+    request<{
+      workspace: ApiAdminWorkspace["workspace"];
+    }>(`/v1/admin/workspaces/${workspaceId}`, {
+      body: input,
+      method: "PATCH",
     }),
 };
 

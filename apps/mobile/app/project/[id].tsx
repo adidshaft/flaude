@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Linking, Text } from "react-native";
 import { Card, Field, Label, Screen, SectionTitle, ActionButton, Muted } from "../../src/components/primitives";
@@ -11,6 +11,7 @@ export default function ProjectDetailScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const [busyAction, setBusyAction] = useState<"build" | "deploy" | "save" | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const projectQuery = useQuery({
     enabled: Boolean(params.id),
     queryFn: () => api.fetchProject(params.id),
@@ -32,6 +33,7 @@ export default function ProjectDetailScreen() {
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Preview</Text>
         <Muted>{previewUrl ?? "No preview URL yet."}</Muted>
+        {statusMessage ? <Muted>{statusMessage}</Muted> : null}
         <ActionButton disabled={Boolean(busyAction)} onPress={() => (previewUrl ? void Linking.openURL(previewUrl) : undefined)}>
           Open preview
         </ActionButton>
@@ -42,8 +44,13 @@ export default function ProjectDetailScreen() {
               ? void (async () => {
                   setBusyAction("build");
                   try {
-                    await api.build(workspaceId, params.id, createNonce("build"));
+                    const response = await api.build(workspaceId, params.id, createNonce("build"));
+                    setStatusMessage("Build queued. Opening the runs screen so you can follow logs and status.");
                     await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
+                    router.push({
+                      pathname: "/(tabs)/runs",
+                      params: { jobId: response.job.id },
+                    });
                   } finally {
                     setBusyAction(null);
                   }
@@ -61,8 +68,13 @@ export default function ProjectDetailScreen() {
               ? void (async () => {
                   setBusyAction("deploy");
                   try {
-                    await api.deploy(workspaceId, params.id, createNonce("deploy"));
+                    const response = await api.deploy(workspaceId, params.id, createNonce("deploy"));
+                    setStatusMessage("Deploy queued. Opening the runs screen so you can monitor the artifact flow.");
                     await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
+                    router.push({
+                      pathname: "/(tabs)/runs",
+                      params: { jobId: response.job.id },
+                    });
                   } finally {
                     setBusyAction(null);
                   }
