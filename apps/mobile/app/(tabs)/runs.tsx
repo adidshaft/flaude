@@ -34,6 +34,8 @@ import {
 import { draftStore } from "../../src/lib/drafts";
 import {
   buildJobSummary,
+  getJobAttemptSummary,
+  getJobRemoteSummary,
   getJobStatusLabel,
   isJobCancelRequested,
   isTerminalJobStatus,
@@ -212,6 +214,15 @@ export default function RunsScreen() {
     jobsQuery.data?.jobs[0] ??
     null;
   const activeJobCancelRequested = isJobCancelRequested(activeJob);
+  const activeJobAttemptSummary = getJobAttemptSummary(activeJob);
+  const activeJobRemoteSummary = getJobRemoteSummary(activeJob);
+  const activeJobHeartbeatSummary =
+    activeJob?.lastHeartbeatAt && !isTerminalJobStatus(activeJob.status)
+      ? `heartbeat ${formatRelativeTime(activeJob.lastHeartbeatAt)}`
+      : null;
+  const activeJobMetaSummary = [activeJobAttemptSummary, activeJobHeartbeatSummary, activeJobRemoteSummary]
+    .filter((value): value is string => Boolean(value))
+    .join(" · ");
   const health = healthQuery.data ?? null;
   const selectedJobErrorLabel = getRunErrorLabel(activeJob?.errorCode ?? null, activeJob?.status ?? "");
 
@@ -296,6 +307,7 @@ export default function RunsScreen() {
             ? `Created ${formatRelativeTime(activeJob.createdAt)}${activeJob.finishedAt ? ` · finished ${formatRelativeTime(activeJob.finishedAt)}` : ""}`
             : "Pick a recent job or submit a safe preset command."}
         </Muted>
+        {activeJobMetaSummary ? <Muted>{activeJobMetaSummary}</Muted> : null}
         <Muted>{getRealtimeStatusDescription(realtime.status)}</Muted>
         <MetricGrid>
           <MetricCard
@@ -449,13 +461,17 @@ export default function RunsScreen() {
           <ListRow
             accessory={
               <InlineRow>
-                <Pill tone={getJobStatusTone(job.status)}>{getJobStatusLabel(job.status)}</Pill>
+                <Pill tone={isJobCancelRequested(job) ? "warning" : getJobStatusTone(job.status)}>
+                  {getJobStatusLabel(job.status, job)}
+                </Pill>
                 <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>
                   {job.type.replaceAll("_", " ")}
                 </Pill>
               </InlineRow>
             }
-            detail={formatRelativeTime(job.createdAt)}
+            detail={[formatRelativeTime(job.createdAt), getJobAttemptSummary(job), getJobRemoteSummary(job)]
+              .filter((value): value is string => Boolean(value))
+              .join(" · ")}
             key={job.id}
             onPress={() => setActiveJobId(job.id)}
             title={activeJob?.id === job.id ? `${buildJobSummary(job)} · watching` : buildJobSummary(job)}

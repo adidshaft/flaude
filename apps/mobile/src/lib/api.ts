@@ -15,6 +15,7 @@ export type RequestError = Error & {
 
 export type ApiJob = {
   approvalState: string;
+  attemptCount: number;
   chatSessionId: string | null;
   command: string | null;
   createdAt: string;
@@ -22,6 +23,9 @@ export type ApiJob = {
   errorMessage: string | null;
   finishedAt: string | null;
   id: string;
+  lastHeartbeatAt: string | null;
+  leaseExpiresAt: string | null;
+  leaseOwner: string | null;
   modelId: string | null;
   payload: Record<string, unknown>;
   projectId: string | null;

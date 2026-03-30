@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  getJobAttemptSummary,
+  getJobRemoteSummary,
   buildJobSummary,
   getJobTone,
   getJobStatusLabel,
@@ -42,6 +44,50 @@ describe("job helpers", () => {
     expect(isJobCancelRequested(job)).toBe(true);
     expect(getJobStatusLabel(job.status, job)).toBe("cancel requested");
     expect(getJobStatusLabel("canceling", job)).toBe("cancel requested");
+  });
+
+  it("surfaces recovered attempt summaries", () => {
+    expect(getJobAttemptSummary({ attemptCount: 2 })).toBe("recovered attempt 2");
+    expect(getJobAttemptSummary({ attemptCount: 1 })).toBeNull();
+  });
+
+  it("summarizes remote execution cursor state", () => {
+    expect(
+      getJobRemoteSummary({
+        payload: {
+          remoteExecution: {
+            cursor: 5,
+            remoteStatus: "running",
+          },
+        },
+      }),
+    ).toBe("sandbox running · cursor 5");
+  });
+
+  it("summarizes recovered worker events clearly", () => {
+    expect(
+      summarizeJobEvent({
+        createdAt: new Date().toISOString(),
+        eventType: "job.updated",
+        payload: {
+          attemptCount: 2,
+          recovered: true,
+          status: "canceling",
+        },
+      }),
+    ).toBe("Worker recovered attempt 2 as canceling.");
+  });
+
+  it("summarizes resumed attempts when a worker restarts", () => {
+    expect(
+      summarizeJobEvent({
+        createdAt: new Date().toISOString(),
+        eventType: "job.started",
+        payload: {
+          attemptCount: 3,
+        },
+      }),
+    ).toBe("Worker resumed attempt 3.");
   });
 
   it("summarizes usage update events", () => {

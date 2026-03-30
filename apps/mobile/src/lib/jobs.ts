@@ -1,9 +1,13 @@
 import { getRunErrorLabel } from "./execution-posture";
 
 type JobLike = {
+  attemptCount?: number;
   command: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
+  lastHeartbeatAt?: string | null;
+  leaseExpiresAt?: string | null;
+  leaseOwner?: string | null;
   payload?: Record<string, unknown>;
   status: string;
   type: string;
@@ -60,6 +64,38 @@ export function getJobStatusLabel(status: string, job?: Pick<JobLike, "payload" 
   return status.replaceAll("_", " ");
 }
 
+export function getJobAttemptSummary(job: Pick<JobLike, "attemptCount"> | null | undefined) {
+  if (!job?.attemptCount || job.attemptCount <= 1) {
+    return null;
+  }
+
+  return `recovered attempt ${job.attemptCount}`;
+}
+
+export function getJobRemoteSummary(job: Pick<JobLike, "payload"> | null | undefined) {
+  if (!job?.payload) {
+    return null;
+  }
+
+  const remoteExecution =
+    job.payload.remoteExecution && typeof job.payload.remoteExecution === "object"
+      ? (job.payload.remoteExecution as Record<string, unknown>)
+      : null;
+  if (!remoteExecution) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  if (typeof remoteExecution.remoteStatus === "string") {
+    parts.push(`sandbox ${remoteExecution.remoteStatus.replaceAll("_", " ")}`);
+  }
+  if (typeof remoteExecution.cursor === "number" && remoteExecution.cursor > 0) {
+    parts.push(`cursor ${String(remoteExecution.cursor)}`);
+  }
+
+  return parts.length ? parts.join(" · ") : null;
+}
+
 export function buildJobSummary(job: JobLike) {
   const base = `${job.type.replaceAll("_", " ")} · ${getJobStatusLabel(job.status, job)}`;
   if (job.command) {
@@ -78,6 +114,9 @@ export function summarizeJobEvent(event: EventLike) {
     case "job.queued":
       return "Queued for worker pickup.";
     case "job.started":
+      if (typeof event.payload.attemptCount === "number" && event.payload.attemptCount > 1) {
+        return `Worker resumed attempt ${String(event.payload.attemptCount)}.`;
+      }
       return "Worker started the job.";
     case "job.completed":
       return "Job completed successfully.";
@@ -88,6 +127,17 @@ export function summarizeJobEvent(event: EventLike) {
     case "job.updated":
       if (event.payload.cancelRequested === true || typeof event.payload.cancelRequestedAt === "string") {
         return "Cancellation requested. Waiting for sandbox confirmation.";
+      }
+      if (event.payload.recovered === true) {
+        const attemptLabel =
+          typeof event.payload.attemptCount === "number" && event.payload.attemptCount > 1
+            ? `attempt ${String(event.payload.attemptCount)}`
+            : "a recovered attempt";
+        const statusLabel =
+          typeof event.payload.status === "string"
+            ? ` as ${String(event.payload.status).replaceAll("_", " ")}`
+            : "";
+        return `Worker recovered ${attemptLabel}${statusLabel}.`;
       }
       if (typeof event.payload.status === "string") {
         return `Status updated to ${String(event.payload.status).replaceAll("_", " ")}.`;
