@@ -30,9 +30,8 @@ if [[ "${db_connectivity_mode}" == "private_ip" ]]; then
   connector_enforcement="NOT_REQUIRED"
 fi
 
-wait_for_cloudsql_idle
-
 if ! cloudsql_instance_exists; then
+  wait_for_cloudsql_idle
   gcloud sql instances create "${cloudsql_instance}" \
     --project "${project_id}" \
     --database-version "${cloudsql_database_version}" \
@@ -54,9 +53,24 @@ if ! cloudsql_instance_exists; then
 elif [[ "${db_connectivity_mode}" == "private_ip" ]]; then
   current_private_network="$(cloudsql_private_network)"
   current_primary_ip="$(cloudsql_primary_ip)"
+  current_private_ip="$(cloudsql_private_ip)"
   current_connector_enforcement="$(cloudsql_connector_enforcement)"
 
-  if [[ "${current_private_network}" != "$(network_self_link)" || -n "${current_primary_ip}" || "${current_connector_enforcement}" != "${connector_enforcement}" ]]; then
+  if [[ "${current_private_network}" == "$(network_self_link)" && "${current_connector_enforcement}" == "${connector_enforcement}" ]]; then
+    if [[ -n "${current_private_ip}" && -z "${current_primary_ip}" ]]; then
+      :
+    else
+      wait_for_cloudsql_private_posture || wait_for_cloudsql_idle
+    fi
+  fi
+
+  current_private_network="$(cloudsql_private_network)"
+  current_primary_ip="$(cloudsql_primary_ip)"
+  current_private_ip="$(cloudsql_private_ip)"
+  current_connector_enforcement="$(cloudsql_connector_enforcement)"
+
+  if [[ "${current_private_network}" != "$(network_self_link)" || -n "${current_primary_ip}" || -z "${current_private_ip}" || "${current_connector_enforcement}" != "${connector_enforcement}" ]]; then
+    wait_for_cloudsql_idle
     gcloud sql instances patch "${cloudsql_instance}" \
       --project "${project_id}" \
       --network "$(network_self_link)" \
@@ -89,15 +103,8 @@ fi
 connection_name="$(cloudsql_connection_name)"
 encoded_password="$(node -p "encodeURIComponent(process.argv[1])" "${app_password}")"
 if [[ "${db_connectivity_mode}" == "private_ip" ]]; then
-  private_ip=""
-  for _ in $(seq 1 30); do
-    private_ip="$(cloudsql_private_ip)"
-    if [[ -n "${private_ip}" ]]; then
-      break
-    fi
-
-    sleep 10
-  done
+  wait_for_cloudsql_private_posture
+  private_ip="$(cloudsql_private_ip)"
 
   if [[ -z "${private_ip}" ]]; then
     echo "Cloud SQL private IP was not assigned after patching instance '${cloudsql_instance}'." >&2

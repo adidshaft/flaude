@@ -179,6 +179,25 @@ cloudsql_connector_enforcement() {
     --format='value(settings.connectorEnforcement)'
 }
 
+cloudsql_private_posture_ready() {
+  [[ "$(cloudsql_private_network)" == "$(network_self_link)" ]] \
+    && [[ "$(cloudsql_connector_enforcement)" == "NOT_REQUIRED" ]] \
+    && [[ -n "$(cloudsql_private_ip)" ]] \
+    && [[ -z "$(cloudsql_primary_ip)" ]]
+}
+
+wait_for_cloudsql_private_posture() {
+  for _ in $(seq 1 60); do
+    if cloudsql_private_posture_ready; then
+      return 0
+    fi
+    sleep 10
+  done
+
+  echo "Timed out waiting for Cloud SQL instance '${cloudsql_instance}' to reach private-IP posture." >&2
+  return 1
+}
+
 cloudsql_active_operation_name() {
   gcloud sql operations list \
     --instance "${cloudsql_instance}" \
