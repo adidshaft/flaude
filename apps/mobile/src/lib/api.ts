@@ -125,6 +125,50 @@ export type ApiAdminWorkspace = {
 };
 
 export type ApiAdminRuntimePosture = {
+  activation: {
+    blockers: Array<{
+      code:
+        | "workspace_suspended"
+        | "runtime_mock_mode"
+        | "live_provider_path_blocked"
+        | "no_live_provider_credentials";
+      summary: string;
+    }>;
+    liveCallableProviderCount: number;
+    liveReady: boolean;
+    managedProviderCount: number;
+    providers: Array<{
+      credentialSource: "environment_managed" | "workspace_byok" | "mock" | "unavailable";
+      environmentManagedAvailable: boolean;
+      liveCallable: boolean;
+      providerId: "openai" | "anthropic" | "gemini";
+      reasonCode:
+        | "forced_mock_mode"
+        | "workspace_key_configured_but_mock_mode"
+        | "environment_key_configured_but_mock_mode"
+        | "workspace_byok_ready"
+        | "environment_ready"
+        | "missing_credentials";
+      summary: string;
+      workspaceByokAvailable: boolean;
+    }>;
+    riskSummary: {
+      blockingActions: number;
+      criticalCount: number;
+      highOrHigherCount: number;
+      latestAt: string | null;
+      windowHours: number;
+    };
+    warnings: Array<{
+      code:
+        | "direct_provider_egress"
+        | "image_not_digest_pinned"
+        | "recent_risk_events"
+        | "workspace_byok_dependency";
+      summary: string;
+    }>;
+    workspaceByokProviderCount: number;
+  };
   artifactStore: ApiHealth["artifactStore"];
   database: ApiHealth["database"];
   execution: ApiHealth["execution"];
@@ -525,10 +569,10 @@ export const api = {
     request<{
       providerKeys: Array<{ id: string; label: string; providerId: string; secretHint: string }>;
     }>(`/v1/provider-keys?workspaceId=${workspaceId}`),
-  fetchRiskEvents: (workspaceId: string) =>
+  fetchRiskEvents: (workspaceId: string, limit = 25) =>
     request<{
       riskEvents: Array<{ action: string; createdAt: string; id: string; reason: string; severity: string }>;
-    }>(`/v1/admin/risk-events?workspaceId=${workspaceId}`),
+    }>(`/v1/admin/risk-events?workspaceId=${workspaceId}&limit=${limit}`),
   fetchUsage: (workspaceId: string) =>
     request<{
       breakdown: ApiUsageBreakdownRow[];

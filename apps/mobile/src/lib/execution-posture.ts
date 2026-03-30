@@ -19,6 +19,61 @@ export function getExecutionPostureLabel(health?: ExecutionHealth | null) {
   return "local fallback";
 }
 
+export function getActivationStatusLabel(activation?: ApiAdminRuntimePosture["activation"] | null) {
+  if (!activation) {
+    return "Checking activation";
+  }
+
+  if (!activation.liveReady) {
+    return "Blocked";
+  }
+
+  if (activation.warnings.length > 0) {
+    return "Ready with review";
+  }
+
+  return "Ready for live";
+}
+
+export function getActivationStatusTone(
+  activation?: ApiAdminRuntimePosture["activation"] | null,
+): "danger" | "neutral" | "primary" | "success" | "warning" {
+  if (!activation) {
+    return "warning";
+  }
+
+  if (!activation.liveReady) {
+    return "danger";
+  }
+
+  if (activation.warnings.length > 0) {
+    return "warning";
+  }
+
+  return "success";
+}
+
+export function getActivationItemTone(
+  severity: "blocker" | "warning",
+): "danger" | "neutral" | "primary" | "success" | "warning" {
+  return severity === "blocker" ? "danger" : "warning";
+}
+
+export function getActivationProviderLabel(
+  providerId: ApiAdminRuntimePosture["activation"]["providers"][number]["providerId"],
+) {
+  switch (providerId) {
+    case "openai":
+      return "OpenAI";
+    case "anthropic":
+      return "Anthropic";
+    case "gemini":
+      return "Gemini";
+    default:
+      return providerId;
+  }
+}
+
 export function getExecutionPostureTone(
   health?: ExecutionHealth | null,
 ): "danger" | "neutral" | "primary" | "success" | "warning" {

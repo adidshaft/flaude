@@ -165,6 +165,32 @@ describe("mobile api delivery history", () => {
   it("fetches admin runtime posture for the active workspace", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: async () => ({
+        activation: {
+          blockers: [],
+          liveCallableProviderCount: 2,
+          liveReady: true,
+          managedProviderCount: 1,
+          providers: [
+            {
+              credentialSource: "environment_managed",
+              environmentManagedAvailable: true,
+              liveCallable: true,
+              providerId: "openai",
+              reasonCode: "environment_ready",
+              summary: "Platform-managed credentials are configured and ready for live requests.",
+              workspaceByokAvailable: false,
+            },
+          ],
+          riskSummary: {
+            blockingActions: 0,
+            criticalCount: 0,
+            highOrHigherCount: 0,
+            latestAt: null,
+            windowHours: 24,
+          },
+          warnings: [],
+          workspaceByokProviderCount: 0,
+        },
         artifactStore: "gcs",
         database: {
           connectivityMode: "private_ip",
@@ -218,6 +244,31 @@ describe("mobile api delivery history", () => {
       }),
     );
     expect(result.liveProviderTraffic.reasonCode).toBe("cloud_nat_enabled");
+    expect(result.activation.liveReady).toBe(true);
     expect(result.rollout.imageReferenceMode).toBe("digest");
+  });
+
+  it("fetches a bounded workspace risk-event slice", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        riskEvents: [],
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    await api.fetchRiskEvents("workspace_1", 12);
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/admin/risk-events?workspaceId=workspace_1&limit=12",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+      }),
+    );
   });
 });

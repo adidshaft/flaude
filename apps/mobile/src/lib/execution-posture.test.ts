@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  getActivationItemTone,
+  getActivationProviderLabel,
+  getActivationStatusLabel,
+  getActivationStatusTone,
   getArtifactStoreLabel,
   getDatabaseConnectivityDescription,
   getDatabaseConnectivityLabel,
@@ -108,5 +112,30 @@ describe("execution posture helpers", () => {
         vpcEgress: "private-ranges-only",
       }),
     ).toBe("success");
+  });
+
+  it("labels activation readiness and provider rows", () => {
+    expect(getActivationStatusLabel()).toBe("Checking activation");
+    expect(getActivationStatusTone()).toBe("warning");
+    expect(
+      getActivationStatusLabel({
+        blockers: [],
+        liveCallableProviderCount: 2,
+        liveReady: true,
+        managedProviderCount: 1,
+        providers: [],
+        riskSummary: {
+          blockingActions: 0,
+          criticalCount: 0,
+          highOrHigherCount: 0,
+          latestAt: null,
+          windowHours: 24,
+        },
+        warnings: [{ code: "recent_risk_events", summary: "Review recent risk events." }],
+        workspaceByokProviderCount: 1,
+      }),
+    ).toBe("Ready with review");
+    expect(getActivationItemTone("blocker")).toBe("danger");
+    expect(getActivationProviderLabel("gemini")).toBe("Gemini");
   });
 });

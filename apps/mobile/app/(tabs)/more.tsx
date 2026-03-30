@@ -21,6 +21,10 @@ import {
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime } from "../../src/lib/dashboard";
 import {
+  getActivationItemTone,
+  getActivationProviderLabel,
+  getActivationStatusLabel,
+  getActivationStatusTone,
   getArtifactStoreLabel,
   getDatabaseConnectivityDescription,
   getDatabaseConnectivityLabel,
@@ -211,7 +215,7 @@ export default function MoreScreen() {
       if (!workspaceId) {
         throw new Error("Risk events require an active workspace.");
       }
-      return api.fetchRiskEvents(workspaceId);
+      return api.fetchRiskEvents(workspaceId, 12);
     },
     queryKey: ["riskEvents", workspaceId],
     staleTime: 30_000,
@@ -325,6 +329,7 @@ export default function MoreScreen() {
       setStepUpMessage("Provider key saved into the current workspace.");
       await queryClient.invalidateQueries({ queryKey: ["providerKeys", workspaceId] });
       await queryClient.invalidateQueries({ queryKey: ["providerCatalog", workspaceId] });
+      await queryClient.invalidateQueries({ queryKey: ["adminRuntimePosture", workspaceId] });
     } catch (error) {
       setStepUpMessage(error instanceof Error ? error.message : "Provider key update failed.");
     }
@@ -350,6 +355,7 @@ export default function MoreScreen() {
         queryClient.invalidateQueries({ queryKey: ["usage", workspaceId] }),
         queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
         queryClient.invalidateQueries({ queryKey: ["riskEvents", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["adminRuntimePosture", workspaceId] }),
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Workspace control update failed.";
@@ -864,6 +870,9 @@ export default function MoreScreen() {
             {runtimePosture ? (
               <>
                 <InlineRow>
+                  <Pill tone={getActivationStatusTone(runtimePosture.activation)}>
+                    {getActivationStatusLabel(runtimePosture.activation)}
+                  </Pill>
                   <Pill tone={runtimePosture.runtimeMode === "live" ? "success" : "warning"}>
                     {getRuntimeModeLabel(runtimePosture.runtimeMode)}
                   </Pill>
@@ -883,6 +892,23 @@ export default function MoreScreen() {
                   </Pill>
                 </InlineRow>
                 <MetricGrid>
+                  <MetricCard
+                    detail={`${runtimePosture.activation.managedProviderCount} platform · ${runtimePosture.activation.workspaceByokProviderCount} BYOK`}
+                    label="Live providers"
+                    tone={getActivationStatusTone(runtimePosture.activation)}
+                    value={`${runtimePosture.activation.liveCallableProviderCount} callable`}
+                  />
+                  <MetricCard
+                    detail={`High, critical, and blocking actions in the last ${runtimePosture.activation.riskSummary.windowHours} hours.`}
+                    label="Risk review"
+                    tone={
+                      runtimePosture.activation.riskSummary.highOrHigherCount > 0 ||
+                      runtimePosture.activation.riskSummary.blockingActions > 0
+                        ? "warning"
+                        : "success"
+                    }
+                    value={`${runtimePosture.activation.riskSummary.highOrHigherCount} high+ · ${runtimePosture.activation.riskSummary.blockingActions} blocking`}
+                  />
                   <MetricCard
                     detail={runtimePosture.liveProviderTraffic.useVpcConnector ? "VPC connector attached" : "No VPC connector in the provider path"}
                     label="Provider path"
@@ -925,6 +951,74 @@ export default function MoreScreen() {
                     value={getImageReferenceModeLabel(runtimePosture.rollout.imageReferenceMode)}
                   />
                 </MetricGrid>
+                {runtimePosture.activation.blockers.length ? (
+                  <>
+                    <Divider />
+                    <SectionTitle
+                      eyebrow="Blockers"
+                      title="Fix before live mode"
+                      detail="These conditions currently prevent a safe live-provider rollout."
+                    />
+                    {runtimePosture.activation.blockers.map((item) => (
+                      <Card compact key={item.code}>
+                        <InlineRow>
+                          <Pill tone={getActivationItemTone("blocker")}>blocking</Pill>
+                          <Pill tone="neutral">{item.code.replaceAll("_", " ")}</Pill>
+                        </InlineRow>
+                        <Muted>{item.summary}</Muted>
+                      </Card>
+                    ))}
+                  </>
+                ) : null}
+                {runtimePosture.activation.warnings.length ? (
+                  <>
+                    <Divider />
+                    <SectionTitle
+                      eyebrow="Warnings"
+                      title="Review before rollout"
+                      detail="Live traffic can work, but these conditions deserve operator review."
+                    />
+                    {runtimePosture.activation.warnings.map((item) => (
+                      <Card compact key={item.code}>
+                        <InlineRow>
+                          <Pill tone={getActivationItemTone("warning")}>review</Pill>
+                          <Pill tone="neutral">{item.code.replaceAll("_", " ")}</Pill>
+                        </InlineRow>
+                        <Muted>{item.summary}</Muted>
+                      </Card>
+                    ))}
+                  </>
+                ) : null}
+                <Divider />
+                <SectionTitle
+                  eyebrow="Providers"
+                  title="Credential posture"
+                  detail="Each live provider shows whether this workspace can actually send traffic now."
+                />
+                {runtimePosture.activation.providers.map((provider) => (
+                  <Card compact key={provider.providerId}>
+                    <InlineRow>
+                      <Pill
+                        tone={
+                          provider.liveCallable
+                            ? "success"
+                            : provider.environmentManagedAvailable || provider.workspaceByokAvailable
+                              ? "primary"
+                              : "warning"
+                        }
+                      >
+                        {provider.liveCallable
+                          ? "live ready"
+                          : provider.environmentManagedAvailable || provider.workspaceByokAvailable
+                            ? "configured"
+                            : "needs key"}
+                      </Pill>
+                      <Pill tone="neutral">{getProviderCredentialSourceLabel(provider.credentialSource)}</Pill>
+                    </InlineRow>
+                    <Heading level={3}>{getActivationProviderLabel(provider.providerId)}</Heading>
+                    <Muted>{provider.summary}</Muted>
+                  </Card>
+                ))}
                 <Muted>{runtimePosture.liveProviderTraffic.summary}</Muted>
               </>
             ) : (

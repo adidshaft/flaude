@@ -80,6 +80,38 @@ describe("Flaude launch safeguards", () => {
     });
     expect(runtimePostureResponse.statusCode).toBe(200);
     expect(runtimePostureResponse.json()).toMatchObject({
+      activation: {
+        blockers: [
+          {
+            code: "runtime_mock_mode",
+          },
+          {
+            code: "no_live_provider_credentials",
+          },
+        ],
+        liveCallableProviderCount: 0,
+        liveReady: false,
+        managedProviderCount: 0,
+        providers: [
+          {
+            providerId: "openai",
+            reasonCode: "forced_mock_mode",
+            workspaceByokAvailable: false,
+          },
+          {
+            providerId: "anthropic",
+            reasonCode: "forced_mock_mode",
+          },
+          {
+            providerId: "gemini",
+            reasonCode: "forced_mock_mode",
+          },
+        ],
+        workspaceByokProviderCount: 0,
+        riskSummary: {
+          windowHours: 24,
+        },
+      },
       artifactStore: "local",
       liveProviderTraffic: {
         ready: false,
@@ -100,6 +132,28 @@ describe("Flaude launch safeguards", () => {
       worker: "embedded",
     });
 
+    const boundedRiskEventsResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=12`,
+    });
+    expect(boundedRiskEventsResponse.statusCode).toBe(200);
+    expect(boundedRiskEventsResponse.json()).toMatchObject({
+      riskEvents: [],
+    });
+
+    const invalidRiskEventsResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=999`,
+    });
+    expect(invalidRiskEventsResponse.statusCode).toBe(400);
+    expect(invalidRiskEventsResponse.json()).toMatchObject({
+      error: {
+        code: "risk_limit_invalid",
+      },
+    });
+
     const providerKeyResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "POST",
@@ -118,6 +172,41 @@ describe("Flaude launch safeguards", () => {
     expect(providerKeyBody.providerKey?.decryptedPreview).toBe("[REDACTED]");
     expect(providerKeyBody.providerKey?.secretHint).toContain("...");
     expect(providerKeyBody.providerKey?.secretHint?.startsWith("sk-")).toBe(true);
+
+    const mockModeByokRuntimePosture = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/runtime-posture`,
+    });
+    expect(mockModeByokRuntimePosture.statusCode).toBe(200);
+    expect(mockModeByokRuntimePosture.json()).toMatchObject({
+      activation: {
+        blockers: [
+          {
+            code: "runtime_mock_mode",
+          },
+        ],
+        liveCallableProviderCount: 0,
+        liveReady: false,
+        managedProviderCount: 0,
+        providers: [
+          {
+            providerId: "openai",
+            reasonCode: "workspace_key_configured_but_mock_mode",
+            workspaceByokAvailable: true,
+          },
+          {
+            providerId: "anthropic",
+            reasonCode: "forced_mock_mode",
+          },
+          {
+            providerId: "gemini",
+            reasonCode: "forced_mock_mode",
+          },
+        ],
+        workspaceByokProviderCount: 1,
+      },
+    });
 
     const providerCatalogResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
@@ -635,6 +724,28 @@ describe("Flaude launch safeguards", () => {
     });
     expect(runtimePostureResponse.statusCode).toBe(200);
     expect(runtimePostureResponse.json()).toMatchObject({
+      activation: {
+        blockers: [],
+        liveCallableProviderCount: 1,
+        liveReady: true,
+        managedProviderCount: 1,
+        providers: [
+          {
+            providerId: "openai",
+            reasonCode: "environment_ready",
+          },
+          {
+            providerId: "anthropic",
+            reasonCode: "missing_credentials",
+          },
+          {
+            providerId: "gemini",
+            reasonCode: "missing_credentials",
+          },
+        ],
+        warnings: [],
+        workspaceByokProviderCount: 0,
+      },
       liveProviderTraffic: {
         ready: true,
         reasonCode: "cloud_nat_enabled",

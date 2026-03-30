@@ -26,6 +26,9 @@ import { loadConfig, type AppConfig } from "./config.js";
 
 type SessionLike = NonNullable<Awaited<ReturnType<FlaudeStore["getSessionById"]>>>;
 
+const LIVE_PROVIDER_IDS = ["openai", "anthropic", "gemini"] as const;
+const ACTIVATION_RISK_WINDOW_HOURS = 24;
+
 type AuthContext = {
   session: SessionLike;
   user: User;
@@ -347,6 +350,134 @@ export async function buildServer(configInput?: AppConfig) {
     } as const;
   }
 
+  async function getRuntimeActivationPosture(workspaceId: string, workspaceStatus: "active" | "suspended") {
+    const [workspaceProviderPresence, riskEvents] = await Promise.all([
+      getWorkspaceProviderPresence(workspaceId),
+      store.listRiskEvents(workspaceId, { limit: 25 }),
+    ]);
+    const liveProviderTraffic = getLiveProviderTrafficPosture();
+    const runtimeMode = getRuntimeMode(config.providerConfig);
+    const providers = LIVE_PROVIDER_IDS.map((providerId) =>
+      getProviderReadiness(providerId, config.providerConfig, {
+        workspaceProviderKey: workspaceProviderPresence.has(providerId)
+          ? "workspace-provider-key-configured"
+          : null,
+      }),
+    );
+
+    const blockers: Array<{
+      code:
+        | "workspace_suspended"
+        | "runtime_mock_mode"
+        | "live_provider_path_blocked"
+        | "no_live_provider_credentials";
+      summary: string;
+    }> = [];
+    const warnings: Array<{
+      code:
+        | "direct_provider_egress"
+        | "image_not_digest_pinned"
+        | "recent_risk_events"
+        | "workspace_byok_dependency";
+      summary: string;
+    }> = [];
+
+    if (workspaceStatus === "suspended") {
+      blockers.push({
+        code: "workspace_suspended",
+        summary: "Workspace is suspended, so live provider traffic must stay blocked until an operator reactivates it.",
+      });
+    }
+
+    if (runtimeMode !== "live") {
+      blockers.push({
+        code: "runtime_mock_mode",
+        summary: "Runtime mode is still mock, so live provider traffic is intentionally disabled in this environment.",
+      });
+    }
+
+    if (runtimeMode === "live" && !liveProviderTraffic.ready) {
+      blockers.push({
+        code: "live_provider_path_blocked",
+        summary: liveProviderTraffic.summary,
+      });
+    }
+
+    if (!providers.some((provider) => provider.environmentManagedAvailable || provider.workspaceByokAvailable)) {
+      blockers.push({
+        code: "no_live_provider_credentials",
+        summary: "No workspace BYOK or platform-managed provider credentials are available for this workspace.",
+      });
+    }
+
+    if (runtimeMode === "live" && liveProviderTraffic.reasonCode === "direct_egress") {
+      warnings.push({
+        code: "direct_provider_egress",
+        summary: "Live providers are reachable, but traffic uses direct internet egress instead of the VPC path.",
+      });
+    }
+
+    if (config.deploymentPosture.imageReferenceMode !== "digest") {
+      warnings.push({
+        code: "image_not_digest_pinned",
+        summary: "Deploy image references are not digest pinned, so rollbacks and provenance are less deterministic.",
+      });
+    }
+
+    const recentRiskEvents = riskEvents.filter(
+      (event) => Date.now() - Date.parse(event.createdAt) <= ACTIVATION_RISK_WINDOW_HOURS * 60 * 60 * 1000,
+    );
+    const riskSummary = {
+      blockingActions: recentRiskEvents.filter((event) => event.action === "block" || event.action === "suspend").length,
+      criticalCount: recentRiskEvents.filter((event) => event.severity === "critical").length,
+      highOrHigherCount: recentRiskEvents.filter(
+        (event) => event.severity === "high" || event.severity === "critical",
+      ).length,
+      latestAt: recentRiskEvents[0]?.createdAt ?? null,
+      windowHours: ACTIVATION_RISK_WINDOW_HOURS,
+    };
+
+    if (riskSummary.highOrHigherCount > 0) {
+      warnings.push({
+        code: "recent_risk_events",
+        summary:
+          riskSummary.criticalCount > 0
+            ? `Critical risk events were recorded in the last ${ACTIVATION_RISK_WINDOW_HOURS} hours. Review them before expanding live traffic.`
+            : `High-severity risk events were recorded in the last ${ACTIVATION_RISK_WINDOW_HOURS} hours. Review them before expanding live traffic.`,
+      });
+    }
+
+    if (
+      runtimeMode === "live" &&
+      providers.some((provider) => provider.workspaceByokAvailable) &&
+      !providers.some((provider) => provider.environmentManagedAvailable)
+    ) {
+      warnings.push({
+        code: "workspace_byok_dependency",
+        summary: "This workspace can reach live providers only through BYOK today; no platform-managed provider key is active.",
+      });
+    }
+
+    return {
+      blockers,
+      liveCallableProviderCount: providers.filter((provider) => provider.liveCallable).length,
+      liveReady: blockers.length === 0,
+      managedProviderCount: providers.filter((provider) => provider.environmentManagedAvailable).length,
+      providers: providers.map((provider) => ({
+        credentialSource: provider.credentialSource,
+        environmentManagedAvailable: provider.environmentManagedAvailable,
+        liveCallable: provider.liveCallable,
+        providerId: provider.providerId,
+        reasonCode: provider.reasonCode,
+        summary: provider.summary,
+        workspaceByokAvailable: provider.workspaceByokAvailable,
+      })),
+      riskSummary,
+      warnings,
+      workspaceByokProviderCount: providers.filter((provider) => provider.workspaceByokAvailable).length,
+    };
+  }
+
   function ensureStepUp(request: FastifyRequest) {
     const session = request.authContext?.session;
     if (!session?.stepUpUntil || Date.parse(session.stepUpUntil) <= Date.now()) {
@@ -436,8 +567,10 @@ export async function buildServer(configInput?: AppConfig) {
     const workspaceId = String((request.params as { id: string }).id);
     const admin = await requireWorkspaceAdmin(request, workspaceId);
     ensureStepUp(request);
+    const activation = await getRuntimeActivationPosture(workspaceId, admin.workspace.status);
 
     return {
+      activation,
       artifactStore: config.artifactStoreConfig.mode,
       database: getDatabaseHealth(),
       execution: getExecutionHealth(),
@@ -1233,13 +1366,20 @@ export async function buildServer(configInput?: AppConfig) {
   app.get("/v1/admin/risk-events", async (request) => {
     const auth = await authenticate(request);
     const workspaceId = getQueryParam(request, "workspaceId", null);
+    const limitParam = getQueryParam(request, "limit", null);
+    const limit = limitParam ? Number(limitParam) : null;
+    if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 200)) {
+      throwApiError(request, 400, "risk_limit_invalid", "Risk-event limit must be an integer between 1 and 200.");
+    }
     if (workspaceId) {
       await requireWorkspaceAdmin(request, workspaceId);
     } else if (auth.user.role !== "operator") {
       throwApiError(request, 403, "admin_forbidden", "Operator access is required.");
     }
     return {
-      riskEvents: await store.listRiskEvents(workspaceId),
+      riskEvents: await store.listRiskEvents(workspaceId, {
+        limit: limit ?? (workspaceId ? 25 : 100),
+      }),
     };
   });
 

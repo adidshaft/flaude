@@ -2523,7 +2523,11 @@ export class FlaudeStore {
     return riskEvent;
   }
 
-  async listRiskEvents(workspaceId?: string | null) {
+  async listRiskEvents(workspaceId?: string | null, options?: { limit?: number }) {
+    const limit =
+      typeof options?.limit === "number" && Number.isInteger(options.limit) && options.limit > 0
+        ? options.limit
+        : null;
     const result = workspaceId
       ? await this.db.query<{
           id: string;
@@ -2535,7 +2539,12 @@ export class FlaudeStore {
           reason: string;
           action: RiskEvent["action"];
           created_at: string;
-        }>(`select * from risk_events where workspace_id = $1 order by created_at desc`, [workspaceId])
+        }>(
+          limit
+            ? `select * from risk_events where workspace_id = $1 order by created_at desc limit $2`
+            : `select * from risk_events where workspace_id = $1 order by created_at desc`,
+          limit ? [workspaceId, limit] : [workspaceId],
+        )
       : await this.db.query<{
           id: string;
           workspace_id: string;
@@ -2546,7 +2555,10 @@ export class FlaudeStore {
           reason: string;
           action: RiskEvent["action"];
           created_at: string;
-        }>(`select * from risk_events order by created_at desc limit 200`);
+        }>(
+          `select * from risk_events order by created_at desc limit $1`,
+          [limit ?? 200],
+        );
 
     return result.rows.map((row) => ({
       id: row.id,
