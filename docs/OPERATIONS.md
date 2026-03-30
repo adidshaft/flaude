@@ -23,6 +23,7 @@
 - execution manifest path and artifact manifest path
 - sandbox adapter kind and execution policy on each run manifest
 - API `/health` and worker `/healthz` runtime posture metadata
+- database connectivity mode, driver, and remote/local posture from `/health`
 - workspace cleanup failures and retained run roots
 - worker health endpoint and minimum-instance status
 - sandbox health endpoint, replay-block count, and internal-only ingress posture
@@ -96,15 +97,16 @@
 
 1. Run the API, worker, and sandbox as separate services.
 2. Keep `FLAUDE_ENABLE_EMBEDDED_WORKER=false` in production.
-3. Point `FLAUDE_DB_URL` at PostgreSQL, not a local file path.
-4. Use `FLAUDE_ARTIFACT_STORE=gcs` with a dedicated bucket and prefix so artifact access does not depend on instance-local disk.
-5. Treat `FLAUDE_STORAGE_ROOT` as scratch space only when running on Cloud Run.
-6. Set a minimum worker instance count and keep CPU allocated on the worker service so queued jobs do not stall during scale-to-zero or idle-throttling gaps.
-7. Current beta default keeps the sandbox service authenticated but publicly addressable (`SANDBOX_INGRESS=all`) so Cloud Run worker traffic can reach it without breaking the current Cloud SQL auth-proxy path. Treat this as a deliberate beta compromise, not the final isolation target.
-8. Keep worker-to-sandbox Cloud Run service identity enabled. Flaude now attaches an identity token for the sandbox audience and still requires the HMAC shared secret, so both IAM and request signing have to pass.
-9. If you switch `SANDBOX_INGRESS=internal`, also move the worker onto the serverless VPC connector and rework Cloud SQL networking before rollout. The connector flow is scaffolded, but the current Cloud SQL auth-proxy path times out under `all-traffic` egress.
-10. Use the smoke test after deploy; it now validates health posture, optional worker VPC connector posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
-11. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
+3. Use `DB_CONNECTIVITY_MODE=connector` only if you intentionally want the Cloud SQL connector/socket path. Prefer `DB_CONNECTIVITY_MODE=private_ip` for the internal-launch path because it is the target posture for worker VPC routing and internal sandbox ingress.
+4. Point `FLAUDE_DB_URL` at PostgreSQL, not a local file path. The deploy scripts generate the DSN for you; do not hand-roll socket URLs in production.
+5. Use `FLAUDE_ARTIFACT_STORE=gcs` with a dedicated bucket and prefix so artifact access does not depend on instance-local disk.
+6. Treat `FLAUDE_STORAGE_ROOT` as scratch space only when running on Cloud Run.
+7. Set a minimum worker instance count and keep CPU allocated on the worker service so queued jobs do not stall during scale-to-zero or idle-throttling gaps.
+8. For `DB_CONNECTIVITY_MODE=private_ip`, put both the API and worker on the serverless VPC connector, create the Cloud SQL private service connection, and then switch the sandbox to `SANDBOX_INGRESS=internal`. The deploy flow should fail closed if those pieces drift apart.
+9. Keep worker-to-sandbox Cloud Run service identity enabled. Flaude now attaches an identity token for the sandbox audience and still requires the HMAC shared secret, so both IAM and request signing have to pass.
+10. Use the smoke test after deploy; it now validates health posture, database connectivity mode, API/worker VPC connector posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
+11. Treat Cloud SQL changes as eventually consistent. If the private-IP patch is still running, retry after the operation becomes idle rather than forcing a second patch and creating a 409 race.
+12. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
 
 Example bootstrap:
 
@@ -124,6 +126,7 @@ Environment contract:
 - Optional overrides live in `deploy/gcp/.env`, based on `deploy/gcp/env.example`.
 - Treat `PROVIDER_MODE=mock` as the safe default until `/v1/catalog/providers?workspaceId=<id>` shows the intended provider readiness for the target workspace.
 - Treat `EXECUTION_ADAPTER_KIND=managed_vendor` as the remote-service path. If the sandbox service URL or shared secret is missing, deploys should fail rather than silently dropping back to worker-local execution.
+- Treat `SANDBOX_INGRESS=internal` as the private-launch target. It should only be used when the worker is already VPC-connected and Cloud SQL is already on private IP.
 
 ## Retention Notes
 
@@ -141,4 +144,5 @@ Environment contract:
 - Mobile dashboard helpers for jobs and usage live in `apps/mobile/src/lib/dashboard.ts`, `apps/mobile/src/lib/jobs.ts`, and `apps/mobile/src/lib/usage.ts` with corresponding tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.
 - Deployment scaffolding lives in `Dockerfile.api`, `Dockerfile.worker`, `Dockerfile.sandbox`, `deploy/gcp/cloudbuild.yaml`, `deploy/gcp/deploy-sandbox.sh`, `deploy/gcp/deploy-api.sh`, and `deploy/gcp/deploy-worker.sh`.
+- GCP rollout verification now also depends on `deploy/gcp/provision-network.sh`, `deploy/gcp/provision-sql.sh`, and `deploy/gcp/smoke-test.sh` to confirm private service networking, Cloud SQL posture, and internal sandbox rollout.
 - Treat these tests as the minimum evidence set before shipping a new control-plane change.

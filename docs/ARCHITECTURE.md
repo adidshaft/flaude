@@ -70,6 +70,9 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - The execution package now dispatches by adapter kind. `managed_vendor` must be wired explicitly; otherwise the run fails closed instead of falling back to the local process runner.
 - Managed-vendor execution now means “worker uses the remote sandbox service.” The service still reports its actual executor kind separately so the product can say “remote service, local-process executor” instead of collapsing those into one label.
 - The current GCP beta keeps sandbox authentication strict but ingress broader than the final target. The repo now includes the VPC-connector path needed for private-only ingress, but Cloud SQL private connectivity remains the missing companion change before that posture can become the default.
+- The rollout now supports two database connectivity modes: `connector` for Cloud SQL Auth Proxy/socket-based access and `private_ip` for VPC-routed TCP access. The code path is the same; the deploy-time posture decides how `FLAUDE_DB_URL` is constructed and whether the API and worker use a serverless VPC connector.
+- When `DB_CONNECTIVITY_MODE=private_ip`, the control plane and worker should both be VPC-connected, Cloud SQL should use a private service connection on the Flaude VPC, and the sandbox can be switched to `SANDBOX_INGRESS=internal` without depending on the old socket path.
+- Cloud SQL updates are eventually consistent. The deploy scripts now wait for instance idle state before patching, because private-IP migration can fail with a 409 if another SQL operation is still in flight.
 
 ## Core Runtime Model
 
@@ -102,7 +105,7 @@ All long-running operations append structured events with sequence numbers befor
 - `GET /v1/admin/workspaces/:id` and `PATCH /v1/admin/workspaces/:id` support workspace-level operator review, cap changes, and suspend/reactivate flows.
 - `GET /v1/devices/notifications` and `POST /v1/devices/notifications` establish the device registry needed for push delivery and deep-link recovery.
 - `GET /v1/notification-deliveries` exposes durable delivery history, including `receipt_pending` state so the phone does not claim success before the provider confirms delivery.
-- `GET /health`, worker `/healthz`, and sandbox `/healthz` expose runtime posture metadata so operators can distinguish worker configuration from sandbox-service readiness.
+- `GET /health`, worker `/healthz`, and sandbox `/healthz` expose runtime posture metadata so operators can distinguish worker configuration from sandbox-service readiness. The health payload now also reports database connectivity mode, driver, and remote/local posture so the UI can tell `connector` from `private_ip` instead of inferring from deploy logs.
 
 ### Provider Runtime
 
@@ -124,6 +127,7 @@ All long-running operations append structured events with sequence numbers befor
 - Default-deny network posture for execution.
 - Execution policy is explicit and auditable per run. The local runner records `adapterKind` and `executionPolicy` in the run manifest instead of silently assuming network behavior.
 - Worker-to-sandbox execution requests are HMAC-signed with timestamp and nonce validation. Replay or signature mismatches fail closed before a command is materialized.
+- The private sandbox target is internal-only, but only after the worker is on the VPC connector and Cloud SQL has moved to private IP. The repo intentionally fails closed if those posture pieces drift apart.
 - Push delivery is a two-stage contract: send acceptance may transition to `receipt_pending`, and only a final provider receipt moves a delivery to `delivered`.
 - Hard limits on CPU, RAM, disk, wall time, subprocess count, and log volume.
 - Step-up auth for secrets, billing changes, destructive actions, and high-spend workflows.
@@ -144,7 +148,8 @@ Recommended production stack:
 
 - Production-ish local parity is achieved with PGlite and the embedded worker loop.
 - Cloud Run deployment is scaffolded for split API and worker services, with GCS-backed artifacts and PostgreSQL DSN support available when a managed environment is used.
-- The branch now includes a separate sandbox service boundary, but the service still uses a restricted local-process executor. Execution isolation is therefore improved, but still intentionally conservative until a real managed sandbox vendor replaces that executor.
+- The branch now includes a separate sandbox service boundary. In the current private rollout, the service is deployed as an internal Cloud Run service behind the worker VPC path. The executor is still a restricted local-process runner, so the trust boundary is better than worker-local execution but still not a full managed microVM sandbox.
+- The Cloud SQL posture is now explicit. `DB_CONNECTIVITY_MODE=connector` keeps the old socket/Cloud SQL connector path; `DB_CONNECTIVITY_MODE=private_ip` switches the worker and API onto VPC-routed Postgres with a private service connection and should be treated as the safer internal-launch target.
 - The branch now includes an explicit notification worker module with receipt polling and dead-token revocation, but push status should still be treated as advisory until provider receipts are durably recorded.
 
 Local development keeps these interfaces but falls back to file-backed adapters and a restricted process sandbox.

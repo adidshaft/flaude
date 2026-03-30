@@ -28,6 +28,8 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - Notification device registration is launch-safe groundwork; user-facing push success should remain tied to durable provider receipt state, not just send acceptance.
 - Live provider traffic should stay gated by runtime readiness metadata, operator-controlled environment mode, and key presence instead of assuming that a visible model is launch-ready.
 - Remote sandbox execution should be presented as a separate trust boundary, but not oversold as fully isolated until the executor behind that service is upgraded beyond the current restricted local-process model.
+- The private-launch target is `DB_CONNECTIVITY_MODE=private_ip` plus `SANDBOX_INGRESS=internal` plus VPC-connected API and worker services. Anything that looks like one of those pieces without the others should be treated as a failed rollout, not a partial success.
+- Cloud SQL connector/socket mode is still supported for development and staged migration, but it should be described as the transitional path, not the release posture.
 
 ## Deferred Or Gated Features
 
@@ -45,6 +47,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - Managed sandbox vendor capabilities can materially affect abuse controls and launch readiness.
 - The current execution adapter is still a restricted local runner, not a managed microVM sandbox with enforceable outbound allowlists.
 - The new sandbox service boundary is launch-safer than worker-local command execution, but it still fails closed on adapter or policy mismatch and should be treated as an interim step, not final isolation posture.
+- Cloud SQL private IP is now the launch-safer database posture, but only if the deploy scripts confirm the instance private network, VPC connector use, and an internal sandbox ingress setting. If any of those checks fail, the rollout should stop.
 
 ## Current Launch Evidence
 
@@ -53,9 +56,10 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - The control plane remains the source of truth for user state, budget limits, and operator actions; execution stays behind the server-side job boundary.
 - The branch now supports PostgreSQL DSNs for production control-plane state and Google Cloud Storage-backed artifacts for split API/worker deployment.
 - Cloud Run deployment scaffolding now exists for separate API, worker, and sandbox services, with signed handoff between worker and sandbox and posture metadata exposed in health checks.
-- Current GCP beta posture keeps the sandbox service authenticated but publicly addressable so worker traffic can reach it without a deeper Cloud SQL private-network migration. This is an explicit launch risk and should be narrowed before broader release.
+- Current GCP beta posture has moved toward private Cloud SQL and internal sandbox ingress. The remaining launch risk is rollout drift: if the DB is private but the worker is not on the VPC connector, or if the sandbox is internal but the worker is not routing through the VPC, the deploy must fail rather than silently degrade.
 - Provider catalog responses now expose runtime mode, credential source, and readiness reasons so launch-time operator checks can distinguish visible models from live-callable models.
 - Notification delivery history now distinguishes `receipt_pending` from `delivered`, which is the minimum launch-safe truthfulness bar for backend-driven push status.
+- API and worker health responses now include database connectivity posture so mobile and operator surfaces can tell local/dev, connector, and private-IP modes apart.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
 - Compiled Node runtime verification now includes starting the built API service from `apps/api/dist/index.js`.
 - Mobile clients continue to present a workspace companion surface instead of a generic cloud computer, which is the launch-safe posture for App Review.

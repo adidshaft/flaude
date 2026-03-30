@@ -8,6 +8,8 @@ Flaude should not launch without:
 - end-to-end usage reconciliation
 - visible and queryable abuse/audit controls
 - workspace admin review controls and step-up-protected suspend/reactivate flows
+- a verified database posture that matches the selected deploy mode (`connector` or `private_ip`)
+- a verified sandbox ingress posture that matches the worker's network routing
 
 ## Test Layers
 
@@ -37,6 +39,9 @@ Flaude should not launch without:
 - build and deploy artifact manifest creation
 - job.updated lifecycle audit events
 - artifact store promotion and authenticated artifact reads
+- API and worker health payloads reporting `database.connectivityMode`, `database.driver`, and `database.remote`
+- deploy-mode validation for `DB_CONNECTIVITY_MODE=connector` and `DB_CONNECTIVITY_MODE=private_ip`
+- rollout smoke checks that confirm API VPC connector, worker VPC connector, Cloud SQL posture, and sandbox ingress posture stay aligned
 
 ### Contract
 
@@ -58,6 +63,8 @@ Flaude should not launch without:
 - partial stream recovery
 - run workspace cleanup failure
 - path traversal attempts in project files
+- Cloud SQL patch race while another update is still running
+- private DB / internal sandbox split where only part of the rollout moved to VPC networking
 
 ### Mobile E2E
 
@@ -80,5 +87,7 @@ Flaude should not launch without:
 - Unit tests also cover mobile notification routing, token/platform normalization helpers, push receipt handling, worker notification delivery loops, and local artifact-store behavior.
 - Unit and integration tests now also cover signed managed-vendor dispatch, sandbox-service execution polling, and replay blocking.
 - Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, workspace suspension, workspace admin inspection/update, and job inspection/cancel through the Fastify API and embedded worker loop.
+- API and worker health endpoints now report database posture, which is required for verifying the private-IP rollout and surfacing it correctly in the mobile control surface.
+- GCP deployment scripts now provision VPC networking, private service networking, Cloud SQL posture, and smoke checks for the API/worker/sandbox private path.
 - Test helpers in `apps/api/src/test-helpers.ts` keep server lifecycle, auth headers, and retry-wait logic consistent across API suites.
 - Workspace-wide `typecheck`, `test`, and `build` are currently passing on the branch after the runtime, execution, mobile, and control-plane integration commits landed together.
