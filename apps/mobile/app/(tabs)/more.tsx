@@ -51,6 +51,7 @@ import {
   getProviderStatusTone,
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
+import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 
 type MoreSectionKey = "notifications" | "providers" | "security" | "workspace";
@@ -126,6 +127,7 @@ function describeDeliveryStatus(status: string) {
 export default function MoreScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const screenActive = useScreenActive();
   const clearSession = useSessionStore((state) => state.clearSession);
   const notificationRegistration = useSessionStore((state) => state.notificationRegistration);
   const setCurrentWorkspaceId = useSessionStore((state) => state.setCurrentWorkspaceId);
@@ -142,12 +144,15 @@ export default function MoreScreen() {
   const [providerLabel, setProviderLabel] = useState("Workspace OpenAI Key");
   const [providerId, setProviderId] = useState("openai");
   const [providerSecret, setProviderSecret] = useState("");
+  const [providerActionKeyId, setProviderActionKeyId] = useState<string | null>(null);
+  const [providerActionMessage, setProviderActionMessage] = useState<string | null>(null);
   const [workspaceBudgetCents, setWorkspaceBudgetCents] = useState("");
   const [workspaceTokenLimit, setWorkspaceTokenLimit] = useState("");
   const [workspaceStatus, setWorkspaceStatus] = useState<"active" | "suspended">("active");
   const [stepUpMessage, setStepUpMessage] = useState<string | null>(null);
   const [adminMessage, setAdminMessage] = useState<string | null>(null);
   const [savingControls, setSavingControls] = useState(false);
+  const [showRiskHistory, setShowRiskHistory] = useState(false);
 
   const workspaceSectionOpen = openSections.workspace;
   const providerSectionOpen = openSections.providers;
@@ -155,18 +160,20 @@ export default function MoreScreen() {
   const securitySectionOpen = openSections.security;
 
   const meQuery = useQuery({
+    enabled: screenActive,
     queryFn: () => api.fetchMe(),
     queryKey: ["me"],
     staleTime: 30_000,
   });
   const healthQuery = useQuery({
+    enabled: screenActive,
     queryFn: () => api.fetchHealth(),
     queryKey: ["health"],
     retry: false,
     staleTime: 30_000,
   });
   const adminWorkspaceQuery = useQuery({
-    enabled: workspaceSectionOpen && Boolean(workspaceId),
+    enabled: screenActive && workspaceSectionOpen && Boolean(workspaceId),
     queryFn: () => {
       if (!workspaceId) {
         throw new Error("Workspace controls require an active workspace.");
@@ -178,13 +185,13 @@ export default function MoreScreen() {
     staleTime: 30_000,
   });
   const providerCatalogQuery = useQuery({
-    enabled: providerSectionOpen && Boolean(workspaceId),
+    enabled: screenActive && providerSectionOpen && Boolean(workspaceId),
     queryFn: () => api.fetchProviderCatalog(workspaceId),
     queryKey: ["providerCatalog", workspaceId],
     staleTime: 30_000,
   });
   const providerKeysQuery = useQuery({
-    enabled: providerSectionOpen && Boolean(workspaceId),
+    enabled: screenActive && providerSectionOpen && Boolean(workspaceId),
     queryFn: () => {
       if (!workspaceId) {
         throw new Error("Provider keys require an active workspace.");
@@ -195,13 +202,13 @@ export default function MoreScreen() {
     staleTime: 30_000,
   });
   const notificationDevicesQuery = useQuery({
-    enabled: notificationSectionOpen && Boolean(meQuery.data?.user.id),
+    enabled: screenActive && notificationSectionOpen && Boolean(meQuery.data?.user.id),
     queryFn: () => api.fetchNotificationDevices(),
     queryKey: ["notificationDevices"],
     staleTime: 30_000,
   });
   const notificationDeliveriesQuery = useQuery({
-    enabled: notificationSectionOpen && Boolean(workspaceId),
+    enabled: screenActive && notificationSectionOpen && Boolean(workspaceId),
     queryFn: () => {
       if (!workspaceId) {
         throw new Error("Notification delivery history requires an active workspace.");
@@ -213,18 +220,18 @@ export default function MoreScreen() {
     staleTime: 30_000,
   });
   const riskEventsQuery = useQuery({
-    enabled: securitySectionOpen && Boolean(workspaceId),
+    enabled: screenActive && securitySectionOpen && Boolean(workspaceId),
     queryFn: () => {
       if (!workspaceId) {
         throw new Error("Risk events require an active workspace.");
       }
-      return api.fetchRiskEvents(workspaceId, 12);
+      return api.fetchRiskEvents(workspaceId, 12, showRiskHistory ? "all" : "open");
     },
-    queryKey: ["riskEvents", workspaceId],
+    queryKey: ["riskEvents", workspaceId, showRiskHistory ? "all" : "open"],
     staleTime: 30_000,
   });
   const runtimePostureQuery = useQuery({
-    enabled: securitySectionOpen && Boolean(workspaceId),
+    enabled: screenActive && securitySectionOpen && Boolean(workspaceId),
     queryFn: () => {
       if (!workspaceId) {
         throw new Error("Runtime rollout posture requires an active workspace.");
@@ -260,6 +267,12 @@ export default function MoreScreen() {
       : "Workspace controls load here when admin access is available.";
   const providerCatalog = providerCatalogQuery.data?.providers ?? [];
   const providerKeys = providerKeysQuery.data?.providerKeys ?? [];
+  const providerAccessMessage =
+    providerKeysQuery.error instanceof Error
+      ? providerKeysQuery.error.message
+      : providerCatalogQuery.error instanceof Error
+        ? providerCatalogQuery.error.message
+        : "Provider readiness and workspace keys load here when admin access is available.";
   const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? health?.runtimeMode ?? "mock";
   const readyProviderCount = providerCatalog.filter(
     (provider) => provider.readiness.available,
@@ -337,9 +350,12 @@ export default function MoreScreen() {
   }
 
   async function saveProviderKey() {
-    if (!workspaceId) {
+    if (!workspaceId || providerActionKeyId) {
       return;
     }
+
+    setProviderActionKeyId("save");
+    setProviderActionMessage(null);
 
     try {
       await api.saveProviderKey(workspaceId, {
@@ -348,12 +364,41 @@ export default function MoreScreen() {
         secret: providerSecret,
       });
       setProviderSecret("");
-      setStepUpMessage("Provider key saved into the current workspace.");
-      await queryClient.invalidateQueries({ queryKey: ["providerKeys", workspaceId] });
-      await queryClient.invalidateQueries({ queryKey: ["providerCatalog", workspaceId] });
-      await queryClient.invalidateQueries({ queryKey: ["adminRuntimePosture", workspaceId] });
+      setProviderActionMessage("Provider key saved into the current workspace.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["providerKeys", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["providerCatalog", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["adminRuntimePosture", workspaceId] }),
+      ]);
     } catch (error) {
-      setStepUpMessage(error instanceof Error ? error.message : "Provider key update failed.");
+      setProviderActionMessage(error instanceof Error ? error.message : "Provider key update failed.");
+    } finally {
+      setProviderActionKeyId(null);
+    }
+  }
+
+  async function revokeProviderKey(providerKeyId: string) {
+    if (!workspaceId || providerActionKeyId) {
+      return;
+    }
+
+    setProviderActionKeyId(providerKeyId);
+    setProviderActionMessage(null);
+
+    try {
+      const response = await api.revokeProviderKey(providerKeyId);
+      setProviderActionMessage(
+        `${getActivationProviderLabel(response.providerKey.providerId as "openai" | "anthropic" | "gemini")} key revoked.`,
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["providerKeys", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["providerCatalog", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["adminRuntimePosture", workspaceId] }),
+      ]);
+    } catch (error) {
+      setProviderActionMessage(error instanceof Error ? error.message : "Provider key revoke failed.");
+    } finally {
+      setProviderActionKeyId(null);
     }
   }
 
@@ -432,6 +477,31 @@ export default function MoreScreen() {
       ]);
     } catch (error) {
       setRiskActionMessage(error instanceof Error ? error.message : "Risk acknowledgment failed.");
+    } finally {
+      setRiskActionInFlight(false);
+    }
+  }
+
+  async function resolveSelectedRiskEvent() {
+    if (!workspaceId || !selectedRiskEvent || riskActionInFlight) {
+      return;
+    }
+
+    setRiskActionMessage(null);
+    setRiskActionInFlight(true);
+
+    try {
+      await api.resolveRiskEvent(selectedRiskEvent.id, {
+        resolutionNote: riskResolutionNote.trim() || undefined,
+      });
+      setRiskActionMessage("Risk event resolved.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["riskEvents", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["adminWorkspace", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["adminRuntimePosture", workspaceId] }),
+      ]);
+    } catch (error) {
+      setRiskActionMessage(error instanceof Error ? error.message : "Risk resolution failed.");
     } finally {
       setRiskActionInFlight(false);
     }
@@ -724,30 +794,50 @@ export default function MoreScreen() {
               platform default.
             </Muted>
             <Divider />
-            <Label>Label</Label>
-            <Field onChangeText={setProviderLabel} value={providerLabel} />
-            <Label>Provider ID</Label>
-            <Field autoCapitalize="none" onChangeText={setProviderId} value={providerId} />
-            <Label>Secret</Label>
-            <Field
-              autoCapitalize="none"
-              onChangeText={setProviderSecret}
-              secureTextEntry
-              value={providerSecret}
-            />
-            <ActionButton onPress={() => void saveProviderKey()}>Save provider key</ActionButton>
-            {providerKeys.map((key) => (
-              <Card compact key={key.id}>
-                <InlineRow>
-                  <Pill tone="primary">{key.providerId}</Pill>
-                  <Pill tone="neutral">{key.secretHint}</Pill>
-                </InlineRow>
-                <Heading level={3}>{key.label}</Heading>
-              </Card>
-            ))}
-            {!providerKeys.length ? (
-              <Muted>No provider keys saved for this workspace.</Muted>
-            ) : null}
+            {providerKeysQuery.error instanceof Error ? (
+              <Muted>{providerAccessMessage}</Muted>
+            ) : (
+              <>
+                <Label>Label</Label>
+                <Field onChangeText={setProviderLabel} value={providerLabel} />
+                <Label>Provider ID</Label>
+                <Field autoCapitalize="none" onChangeText={setProviderId} value={providerId} />
+                <Label>Secret</Label>
+                <Field
+                  autoCapitalize="none"
+                  onChangeText={setProviderSecret}
+                  secureTextEntry
+                  value={providerSecret}
+                />
+                {providerActionMessage ? <Muted>{providerActionMessage}</Muted> : null}
+                <ActionButton
+                  disabled={providerActionKeyId !== null}
+                  onPress={() => void saveProviderKey()}
+                >
+                  {providerActionKeyId === "save" ? "Saving..." : "Save provider key"}
+                </ActionButton>
+                {providerKeys.map((key) => (
+                  <Card compact key={key.id}>
+                    <InlineRow>
+                      <Pill tone="primary">{key.providerId}</Pill>
+                      <Pill tone="neutral">{key.secretHint}</Pill>
+                    </InlineRow>
+                    <Heading level={3}>{key.label}</Heading>
+                    <Muted>Updated {formatRelativeTime(key.updatedAt)}</Muted>
+                    <ActionButton
+                      disabled={providerActionKeyId !== null}
+                      onPress={() => void revokeProviderKey(key.id)}
+                      tone="danger"
+                    >
+                      {providerActionKeyId === key.id ? "Revoking..." : "Revoke key"}
+                    </ActionButton>
+                  </Card>
+                ))}
+                {!providerKeys.length ? (
+                  <Muted>No provider keys saved for this workspace.</Muted>
+                ) : null}
+              </>
+            )}
           </Card>
         </>
       ) : null}
@@ -1127,6 +1217,22 @@ export default function MoreScreen() {
               behind generic failures.
             </Muted>
             <Divider />
+            <InlineRow>
+              <ActionButton
+                onPress={() => setShowRiskHistory(false)}
+                size="compact"
+                tone={!showRiskHistory ? "primary" : "secondary"}
+              >
+                Open only
+              </ActionButton>
+              <ActionButton
+                onPress={() => setShowRiskHistory(true)}
+                size="compact"
+                tone={showRiskHistory ? "primary" : "secondary"}
+              >
+                Include history
+              </ActionButton>
+            </InlineRow>
             {selectedRiskEvent ? (
               <Card compact variant="subtle">
                 <InlineRow>
@@ -1150,15 +1256,34 @@ export default function MoreScreen() {
                 />
                 {riskActionMessage ? <Muted>{riskActionMessage}</Muted> : null}
                 <ActionButton
-                  disabled={riskActionInFlight}
+                  disabled={riskActionInFlight || selectedRiskEvent.status === "resolved"}
                   onPress={() => void acknowledgeSelectedRiskEvent()}
-                  tone={selectedRiskEvent.status === "acknowledged" ? "secondary" : "primary"}
+                  tone={
+                    selectedRiskEvent.status === "open"
+                      ? "secondary"
+                      : selectedRiskEvent.status === "acknowledged"
+                        ? "secondary"
+                        : "secondary"
+                  }
                 >
                   {riskActionInFlight
                     ? "Saving..."
-                    : selectedRiskEvent.status === "acknowledged"
+                    : selectedRiskEvent.status === "resolved"
+                      ? "Already resolved"
+                      : selectedRiskEvent.status === "acknowledged"
                       ? "Update acknowledgment"
                       : "Acknowledge event"}
+                </ActionButton>
+                <ActionButton
+                  disabled={riskActionInFlight}
+                  onPress={() => void resolveSelectedRiskEvent()}
+                  tone={selectedRiskEvent.status === "resolved" ? "secondary" : "primary"}
+                >
+                  {riskActionInFlight
+                    ? "Saving..."
+                    : selectedRiskEvent.status === "resolved"
+                      ? "Update resolution"
+                      : "Mark resolved"}
                 </ActionButton>
               </Card>
             ) : null}
@@ -1186,7 +1311,13 @@ export default function MoreScreen() {
                 </ActionButton>
               </Card>
             ))}
-            {!riskEvents.length ? <Muted>No risk events recorded yet.</Muted> : null}
+            {!riskEvents.length ? (
+              <Muted>
+                {showRiskHistory
+                  ? "No risk events recorded yet."
+                  : "No open risk events right now. Include history to review acknowledged items."}
+              </Muted>
+            ) : null}
           </Card>
         </>
       ) : null}

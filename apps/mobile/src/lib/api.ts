@@ -122,11 +122,24 @@ export type ApiRiskEvent = {
   id: string;
   jobId: string | null;
   reason: string;
+  resolvedAt: string | null;
+  resolvedByUserId: string | null;
   resolutionNote: string | null;
   score: number;
   severity: string;
   status: string;
   userId: string | null;
+  workspaceId: string;
+};
+
+export type ApiProviderKey = {
+  createdAt: string;
+  id: string;
+  label: string;
+  providerId: string;
+  secretHint: string;
+  updatedAt: string;
+  userId: string;
   workspaceId: string;
 };
 
@@ -573,12 +586,16 @@ export const api = {
     request<ApiProviderCatalog>(`/v1/catalog/providers${workspaceId ? `?workspaceId=${workspaceId}` : ""}`),
   fetchProviderKeys: (workspaceId: string) =>
     request<{
-      providerKeys: Array<{ id: string; label: string; providerId: string; secretHint: string }>;
+      providerKeys: ApiProviderKey[];
     }>(`/v1/provider-keys?workspaceId=${workspaceId}`),
-  fetchRiskEvents: (workspaceId: string, limit = 25) =>
+  fetchRiskEvents: (
+    workspaceId: string,
+    limit = 25,
+    status: "acknowledged" | "all" | "open" | "resolved" = "all",
+  ) =>
     request<{
       riskEvents: ApiRiskEvent[];
-    }>(`/v1/admin/risk-events?workspaceId=${workspaceId}&limit=${limit}`),
+    }>(`/v1/admin/risk-events?workspaceId=${workspaceId}&limit=${limit}&status=${status}`),
   fetchUsage: (workspaceId: string) =>
     request<{
       breakdown: ApiUsageBreakdownRow[];
@@ -641,6 +658,11 @@ export const api = {
       body: input,
       method: "POST",
     }),
+  resolveRiskEvent: (riskEventId: string, input: { resolutionNote?: string } = {}) =>
+    request<{ riskEvent: ApiRiskEvent }>(`/v1/admin/risk-events/${riskEventId}/resolve`, {
+      body: input,
+      method: "POST",
+    }),
   cancelJob: (jobId: string) =>
     request<{ job: ApiJob }>(`/v1/jobs/${jobId}/cancel`, {
       method: "POST",
@@ -663,6 +685,17 @@ export const api = {
     request<{ providerKey: { id: string } | null }>("/v1/provider-keys", {
       body: { ...input, workspaceId },
       method: "POST",
+    }),
+  revokeProviderKey: (providerKeyId: string) =>
+    request<{
+      providerKey: {
+        id: string;
+        label: string;
+        providerId: string;
+        workspaceId: string;
+      };
+    }>(`/v1/provider-keys/${providerKeyId}`, {
+      method: "DELETE",
     }),
   sendChatMessage: (chatSessionId: string, content: string, idempotencyKey: string) =>
     request<{ job: ApiJob }>(`/v1/chat/sessions/${chatSessionId}/messages`, {

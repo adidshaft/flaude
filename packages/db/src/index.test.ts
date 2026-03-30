@@ -165,7 +165,7 @@ describe("@flaude/db notifications", () => {
 });
 
 describe("@flaude/db risk events", () => {
-  it("lists bounded risk events and acknowledges them with operator notes", async () => {
+  it("lists bounded risk events, acknowledges them, and resolves them with operator notes", async () => {
     const root = await mkdtemp(join(tmpdir(), "flaude-db-risk-events-"));
     tempRoots.push(root);
     const store = await FlaudeStore.create(join(root, "db"));
@@ -220,19 +220,88 @@ describe("@flaude/db risk events", () => {
       });
       expect(acknowledged?.acknowledgedAt).toBeTruthy();
 
+      const resolved = await store.resolveRiskEvent({
+        id: first.id,
+        resolutionNote: "False positive confirmed and rollout can continue.",
+        resolvedByUserId: operator.id,
+      });
+      expect(resolved).toMatchObject({
+        acknowledgedByUserId: operator.id,
+        resolvedByUserId: operator.id,
+        resolutionNote: "False positive confirmed and rollout can continue.",
+        status: "resolved",
+      });
+      expect(resolved?.resolvedAt).toBeTruthy();
+
       const fetched = await store.getRiskEventById(first.id);
       expect(fetched).toMatchObject({
         acknowledgedByUserId: operator.id,
-        status: "acknowledged",
+        resolvedByUserId: operator.id,
+        status: "resolved",
       });
 
       const history = await store.listRiskEvents(workspace.id, { limit: 10 });
       expect(history.find((event) => event.id === first.id)).toMatchObject({
-        status: "acknowledged",
+        status: "resolved",
       });
       expect(history.find((event) => event.id === second.id)).toMatchObject({
         status: "open",
       });
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("@flaude/db provider keys", () => {
+  it("lists and revokes workspace-scoped provider keys", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-provider-keys-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const owner = await store.registerUser({
+        email: "owner-provider@example.com",
+        name: "Owner",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Provider Workspace",
+        ownerUserId: owner.id,
+      });
+
+      const saved = await store.saveProviderKey({
+        label: "Workspace OpenAI",
+        providerId: "openai",
+        secretCiphertext: encryptSecret("sk-provider-1234567890", "test-secret"),
+        secretHint: "sk-p...7890",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+      expect(saved?.providerId).toBe("openai");
+
+      const listed = await store.listProviderKeys(workspace.id);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({
+        id: saved?.id,
+        label: "Workspace OpenAI",
+        providerId: "openai",
+      });
+
+      const byId = await store.getProviderKeyById(saved!.id);
+      expect(byId).toMatchObject({
+        id: saved?.id,
+        providerId: "openai",
+        workspaceId: workspace.id,
+      });
+
+      const removed = await store.deleteProviderKey(saved!.id);
+      expect(removed).toMatchObject({
+        id: saved?.id,
+        providerId: "openai",
+      });
+      expect(await store.getProviderKeyById(saved!.id)).toBeNull();
+      expect(await store.listProviderKeys(workspace.id)).toEqual([]);
     } finally {
       await store.close();
     }

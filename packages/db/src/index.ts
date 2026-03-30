@@ -238,6 +238,12 @@ type AcknowledgeRiskEventInput = {
   resolutionNote?: string | null;
 };
 
+type ResolveRiskEventInput = {
+  id: string;
+  resolvedByUserId: string;
+  resolutionNote?: string | null;
+};
+
 type AppendEventInput = {
   workspaceId: string;
   entityType: StreamEvent["entityType"];
@@ -564,6 +570,8 @@ export class FlaudeStore {
         status text not null default 'open',
         acknowledged_at text,
         acknowledged_by_user_id text,
+        resolved_at text,
+        resolved_by_user_id text,
         resolution_note text,
         created_at text not null,
         payload jsonb not null default '{}'::jsonb
@@ -623,6 +631,14 @@ export class FlaudeStore {
     await this.db.exec(`
       alter table risk_events
       add column if not exists acknowledged_by_user_id text;
+    `);
+    await this.db.exec(`
+      alter table risk_events
+      add column if not exists resolved_at text;
+    `);
+    await this.db.exec(`
+      alter table risk_events
+      add column if not exists resolved_by_user_id text;
     `);
     await this.db.exec(`
       alter table risk_events
@@ -2525,6 +2541,8 @@ export class FlaudeStore {
       severity: input.severity,
       score: input.score,
       reason: input.reason,
+      resolvedAt: null,
+      resolvedByUserId: null,
       resolutionNote: null,
       action: input.action,
       status: "open",
@@ -2534,9 +2552,10 @@ export class FlaudeStore {
     await this.db.query(
       `insert into risk_events (
         id, workspace_id, user_id, job_id, severity, score, reason, action, status,
-        acknowledged_at, acknowledged_by_user_id, resolution_note, created_at, payload
+        acknowledged_at, acknowledged_by_user_id, resolved_at, resolved_by_user_id,
+        resolution_note, created_at, payload
       ) values (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb
       )`,
       [
         riskEvent.id,
@@ -2550,6 +2569,8 @@ export class FlaudeStore {
         riskEvent.status,
         riskEvent.acknowledgedAt,
         riskEvent.acknowledgedByUserId,
+        riskEvent.resolvedAt,
+        riskEvent.resolvedByUserId,
         riskEvent.resolutionNote,
         riskEvent.createdAt,
         stringifyJson(input.payload ?? {}),
@@ -2572,6 +2593,8 @@ export class FlaudeStore {
       status: RiskEvent["status"];
       acknowledged_at: string | null;
       acknowledged_by_user_id: string | null;
+      resolved_at: string | null;
+      resolved_by_user_id: string | null;
       resolution_note: string | null;
       created_at: string;
     }>(`select * from risk_events where id = $1 limit 1`, [id]);
@@ -2593,30 +2616,74 @@ export class FlaudeStore {
       status: RiskEvent["status"];
       acknowledged_at: string | null;
       acknowledged_by_user_id: string | null;
+      resolved_at: string | null;
+      resolved_by_user_id: string | null;
       resolution_note: string | null;
       created_at: string;
     }>(
-      `update risk_events
-         set status = 'acknowledged',
-             acknowledged_at = coalesce(acknowledged_at, $2),
-             acknowledged_by_user_id = coalesce(acknowledged_by_user_id, $3),
-             resolution_note = case
-               when $4::text is null or $4::text = '' then resolution_note
-               else $4::text
-             end
-       where id = $1
-       returning *`,
+       `update risk_events
+          set status = 'acknowledged',
+              acknowledged_at = coalesce(acknowledged_at, $2),
+              acknowledged_by_user_id = coalesce(acknowledged_by_user_id, $3),
+              resolution_note = case
+                when $4::text is null or $4::text = '' then resolution_note
+                else $4::text
+              end
+        where id = $1
+          and status <> 'resolved'
+        returning *`,
       [input.id, acknowledgedAt, input.acknowledgedByUserId, input.resolutionNote ?? null],
     );
 
     return result.rows[0] ? this.mapRiskEvent(result.rows[0]) : null;
   }
 
-  async listRiskEvents(workspaceId?: string | null, options?: { limit?: number }) {
+  async resolveRiskEvent(input: ResolveRiskEventInput) {
+    const resolvedAt = nowIso();
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string | null;
+      job_id: string | null;
+      severity: RiskEvent["severity"];
+      score: number;
+      reason: string;
+      action: RiskEvent["action"];
+      status: RiskEvent["status"];
+      acknowledged_at: string | null;
+      acknowledged_by_user_id: string | null;
+      resolved_at: string | null;
+      resolved_by_user_id: string | null;
+      resolution_note: string | null;
+      created_at: string;
+    }>(
+      `update risk_events
+         set status = 'resolved',
+             acknowledged_at = coalesce(acknowledged_at, $2),
+             acknowledged_by_user_id = coalesce(acknowledged_by_user_id, $3),
+             resolved_at = coalesce(resolved_at, $2),
+             resolved_by_user_id = coalesce(resolved_by_user_id, $3),
+             resolution_note = case
+               when $4::text is null or $4::text = '' then resolution_note
+               else $4::text
+             end
+       where id = $1
+       returning *`,
+      [input.id, resolvedAt, input.resolvedByUserId, input.resolutionNote ?? null],
+    );
+
+    return result.rows[0] ? this.mapRiskEvent(result.rows[0]) : null;
+  }
+
+  async listRiskEvents(
+    workspaceId?: string | null,
+    options?: { limit?: number; status?: "acknowledged" | "all" | "open" | "resolved" },
+  ) {
     const limit =
       typeof options?.limit === "number" && Number.isInteger(options.limit) && options.limit > 0
         ? options.limit
         : null;
+    const status = options?.status && options.status !== "all" ? options.status : null;
     const result = workspaceId
       ? await this.db.query<{
           id: string;
@@ -2630,13 +2697,25 @@ export class FlaudeStore {
           status: RiskEvent["status"];
           acknowledged_at: string | null;
           acknowledged_by_user_id: string | null;
+          resolved_at: string | null;
+          resolved_by_user_id: string | null;
           resolution_note: string | null;
           created_at: string;
         }>(
-          limit
-            ? `select * from risk_events where workspace_id = $1 order by created_at desc limit $2`
-            : `select * from risk_events where workspace_id = $1 order by created_at desc`,
-          limit ? [workspaceId, limit] : [workspaceId],
+          status && limit
+            ? `select * from risk_events where workspace_id = $1 and status = $2 order by created_at desc limit $3`
+            : status
+              ? `select * from risk_events where workspace_id = $1 and status = $2 order by created_at desc`
+              : limit
+                ? `select * from risk_events where workspace_id = $1 order by created_at desc limit $2`
+                : `select * from risk_events where workspace_id = $1 order by created_at desc`,
+          status && limit
+            ? [workspaceId, status, limit]
+            : status
+              ? [workspaceId, status]
+              : limit
+                ? [workspaceId, limit]
+                : [workspaceId],
         )
       : await this.db.query<{
           id: string;
@@ -2650,11 +2729,15 @@ export class FlaudeStore {
           status: RiskEvent["status"];
           acknowledged_at: string | null;
           acknowledged_by_user_id: string | null;
+          resolved_at: string | null;
+          resolved_by_user_id: string | null;
           resolution_note: string | null;
           created_at: string;
         }>(
-          `select * from risk_events order by created_at desc limit $1`,
-          [limit ?? 200],
+          status
+            ? `select * from risk_events where status = $1 order by created_at desc limit $2`
+            : `select * from risk_events order by created_at desc limit $1`,
+          status ? [status, limit ?? 200] : [limit ?? 200],
         );
 
     return result.rows.map((row) => this.mapRiskEvent(row));
@@ -2672,6 +2755,8 @@ export class FlaudeStore {
     status: RiskEvent["status"];
     acknowledged_at: string | null;
     acknowledged_by_user_id: string | null;
+    resolved_at: string | null;
+    resolved_by_user_id: string | null;
     resolution_note: string | null;
     created_at: string;
   }): RiskEvent {
@@ -2683,6 +2768,8 @@ export class FlaudeStore {
       id: row.id,
       jobId: row.job_id,
       reason: row.reason,
+      resolvedAt: row.resolved_at,
+      resolvedByUserId: row.resolved_by_user_id,
       resolutionNote: row.resolution_note,
       score: row.score,
       severity: row.severity,
@@ -2773,6 +2860,37 @@ export class FlaudeStore {
     }));
   }
 
+  async getProviderKeyById(providerKeyId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string;
+      provider_id: ProviderId;
+      label: string;
+      secret_ciphertext: string;
+      secret_hint: string;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `select * from provider_keys where id = $1 limit 1`,
+      [providerKeyId],
+    );
+    const row = result.rows[0];
+    return row
+      ? ({
+          id: row.id,
+          workspaceId: row.workspace_id,
+          userId: row.user_id,
+          providerId: row.provider_id,
+          label: row.label,
+          secretCiphertext: row.secret_ciphertext,
+          secretHint: row.secret_hint,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        } satisfies ProviderKeyRecord)
+      : null;
+  }
+
   async getProviderKey(workspaceId: string, providerId: ProviderId) {
     const result = await this.db.query<{
       id: string;
@@ -2802,6 +2920,16 @@ export class FlaudeStore {
           updatedAt: row.updated_at,
         } satisfies ProviderKeyRecord)
       : null;
+  }
+
+  async deleteProviderKey(providerKeyId: string) {
+    const existing = await this.getProviderKeyById(providerKeyId);
+    if (!existing) {
+      return null;
+    }
+
+    await this.db.query(`delete from provider_keys where id = $1`, [providerKeyId]);
+    return existing;
   }
 
   async getIdempotency(scope: string, key: string, requestHash: string) {

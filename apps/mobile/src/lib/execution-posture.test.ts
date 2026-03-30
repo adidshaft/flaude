@@ -151,8 +151,21 @@ describe("execution posture helpers", () => {
       getRiskEventAcknowledgementLabel({
         acknowledgedAt: "2026-03-31T00:00:00.000Z",
         acknowledgedByUserId: "user_1",
+        resolvedAt: null,
+        resolvedByUserId: null,
         resolutionNote: "Confirmed safe to continue.",
+        status: "acknowledged",
       }),
     ).toContain("Confirmed safe to continue.");
+    expect(
+      getRiskEventAcknowledgementLabel({
+        acknowledgedAt: "2026-03-31T00:00:00.000Z",
+        acknowledgedByUserId: "user_1",
+        resolvedAt: "2026-03-31T00:05:00.000Z",
+        resolvedByUserId: "user_2",
+        resolutionNote: "False positive confirmed.",
+        status: "resolved",
+      }),
+    ).toContain("Resolved with note");
   });
 });

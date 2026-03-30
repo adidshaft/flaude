@@ -119,6 +119,8 @@
 18. `deploy/gcp/provision-provider-secrets.sh` accepts both direct env vars and `*_FILE` inputs for provider keys. Prefer the file inputs in local automation so keys do not land in shell history.
 19. If live providers run through worker VPC `all-traffic` egress, keep `ENABLE_CLOUD_NAT=true`. Flaude now blocks that posture when Cloud NAT is disabled because provider calls would otherwise fail at runtime.
 20. Secret mounts can be deterministic too. Use `SECRET_BINDING_MODE=pinned SECRET_BINDING_VERSION=<n>` when you need Cloud Run to bind an exact Secret Manager version instead of following `:latest`.
+21. Workspace provider keys are now admin-only controls. Use step-up auth before adding, rotating, or revoking a workspace BYOK credential from the mobile operator surface or the `/v1/provider-keys` API.
+22. Risk events now move through `open -> acknowledged -> resolved`. Acknowledging documents review, but rollout warnings only clear after the event is explicitly resolved.
 
 Example bootstrap:
 
@@ -161,6 +163,14 @@ Provider secret inputs:
 - `FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY` or `FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY_FILE`
 
 `deploy/gcp/provision-provider-secrets.sh` accepts either direct env values or file paths for those inputs, which makes it easier to provision real keys from local secure files without pasting them into shell history.
+
+Compromised workspace BYOK response:
+
+1. Step up in the operator surface.
+2. Revoke the affected workspace provider key from More -> Providers or `DELETE /v1/provider-keys/:id`.
+3. Confirm `/v1/provider-keys?workspaceId=<id>` is empty or reflects only the replacement key.
+4. Re-check `/v1/admin/workspaces/:id/runtime-posture` before switching traffic back to live.
+5. Resolve the originating risk event only after the compromised credential is actually removed or rotated.
 
 Environment contract:
 

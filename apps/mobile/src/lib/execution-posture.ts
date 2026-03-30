@@ -108,7 +108,30 @@ export function getRiskEventStatusTone(
   }
 }
 
-export function getRiskEventAcknowledgementLabel(event: Pick<ApiRiskEvent, "acknowledgedAt" | "acknowledgedByUserId" | "resolutionNote">) {
+export function getRiskEventAcknowledgementLabel(
+  event: Pick<
+    ApiRiskEvent,
+    | "acknowledgedAt"
+    | "acknowledgedByUserId"
+    | "resolvedAt"
+    | "resolvedByUserId"
+    | "resolutionNote"
+    | "status"
+  >,
+) {
+  if (event.status === "resolved" && event.resolvedAt) {
+    const note = event.resolutionNote?.trim();
+    if (note) {
+      return `Resolved with note: ${note}`;
+    }
+
+    if (event.resolvedByUserId) {
+      return `Resolved by ${event.resolvedByUserId}`;
+    }
+
+    return "Resolved";
+  }
+
   if (!event.acknowledgedAt) {
     return "Not acknowledged yet";
   }

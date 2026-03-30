@@ -427,14 +427,16 @@ export async function buildServer(configInput?: AppConfig) {
     const recentRiskEvents = riskEvents.filter(
       (event) => Date.now() - Date.parse(event.createdAt) <= ACTIVATION_RISK_WINDOW_HOURS * 60 * 60 * 1000,
     );
-    const openRecentRiskEvents = recentRiskEvents.filter((event) => event.status === "open");
+    const unresolvedRecentRiskEvents = recentRiskEvents.filter((event) => event.status !== "resolved");
     const riskSummary = {
-      blockingActions: openRecentRiskEvents.filter((event) => event.action === "block" || event.action === "suspend").length,
-      criticalCount: openRecentRiskEvents.filter((event) => event.severity === "critical").length,
-      highOrHigherCount: openRecentRiskEvents.filter(
+      blockingActions: unresolvedRecentRiskEvents.filter(
+        (event) => event.action === "block" || event.action === "suspend",
+      ).length,
+      criticalCount: unresolvedRecentRiskEvents.filter((event) => event.severity === "critical").length,
+      highOrHigherCount: unresolvedRecentRiskEvents.filter(
         (event) => event.severity === "high" || event.severity === "critical",
       ).length,
-      latestAt: openRecentRiskEvents[0]?.createdAt ?? null,
+      latestAt: unresolvedRecentRiskEvents[0]?.createdAt ?? null,
       windowHours: ACTIVATION_RISK_WINDOW_HOURS,
     };
 
@@ -484,6 +486,25 @@ export async function buildServer(configInput?: AppConfig) {
     if (!session?.stepUpUntil || Date.parse(session.stepUpUntil) <= Date.now()) {
       throwApiError(request, 403, "step_up_required", "Fresh step-up auth is required for this action.");
     }
+  }
+
+  function parseRiskResolutionNote(request: FastifyRequest) {
+    const body =
+      request.body && typeof request.body === "object" && !Array.isArray(request.body)
+        ? (request.body as Record<string, unknown>)
+        : {};
+    const resolutionNote = typeof body.resolutionNote === "string" ? body.resolutionNote.trim() : "";
+
+    if (resolutionNote.length > 240) {
+      throwApiError(
+        request,
+        400,
+        "risk_resolution_note_invalid",
+        "Resolution note must be 240 characters or fewer.",
+      );
+    }
+
+    return resolutionNote;
   }
 
   async function withIdempotency<T extends Record<string, unknown>>(
@@ -1325,9 +1346,8 @@ export async function buildServer(configInput?: AppConfig) {
   });
 
   app.get("/v1/provider-keys", async (request) => {
-    await authenticate(request);
     const workspaceId = getQueryParam(request, "workspaceId");
-    await requireWorkspace(request, workspaceId);
+    await requireWorkspaceAdmin(request, workspaceId);
     return {
       providerKeys: await store.listProviderKeys(workspaceId),
     };
@@ -1342,7 +1362,7 @@ export async function buildServer(configInput?: AppConfig) {
       secret: "secret",
       workspaceId: "workspaceId",
     });
-    await requireWorkspace(request, String(body.workspaceId));
+    await requireWorkspaceAdmin(request, String(body.workspaceId));
 
     const secret = String(body.secret);
     const saved = await store.saveProviderKey({
@@ -1364,13 +1384,64 @@ export async function buildServer(configInput?: AppConfig) {
     };
   });
 
+  app.delete("/v1/provider-keys/:id", async (request) => {
+    const auth = await authenticate(request);
+    ensureStepUp(request);
+    const providerKey = await store.getProviderKeyById(getRouteParam(request, "id"));
+    if (!providerKey) {
+      throwApiError(request, 404, "provider_key_not_found", "Provider key does not exist.");
+    }
+
+    await requireWorkspaceAdmin(request, providerKey.workspaceId);
+    const removed = await store.deleteProviderKey(providerKey.id);
+    if (!removed) {
+      throwApiError(request, 404, "provider_key_not_found", "Provider key does not exist.");
+    }
+
+    await store.createNotification({
+      workspaceId: removed.workspaceId,
+      userId: auth.user.id,
+      title: "Provider key revoked",
+      body: `${removed.providerId} workspace key '${removed.label}' was revoked by ${auth.user.name}.`,
+      kind: "security",
+      entityType: "workspace",
+      entityId: removed.workspaceId,
+      payload: {
+        providerId: removed.providerId,
+        providerKeyId: removed.id,
+      },
+    });
+
+    return {
+      providerKey: {
+        id: removed.id,
+        label: removed.label,
+        providerId: removed.providerId,
+        workspaceId: removed.workspaceId,
+      },
+    };
+  });
+
   app.get("/v1/admin/risk-events", async (request) => {
     const auth = await authenticate(request);
     const workspaceId = getQueryParam(request, "workspaceId", null);
     const limitParam = getQueryParam(request, "limit", null);
+    const statusParam = getQueryParam(request, "status", null) || null;
     const limit = limitParam ? Number(limitParam) : null;
+    const status =
+      statusParam && ["all", "open", "acknowledged", "resolved"].includes(statusParam)
+        ? (statusParam as "acknowledged" | "all" | "open" | "resolved")
+        : null;
     if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 200)) {
       throwApiError(request, 400, "risk_limit_invalid", "Risk-event limit must be an integer between 1 and 200.");
+    }
+    if (statusParam !== null && !status) {
+      throwApiError(
+        request,
+        400,
+        "risk_status_invalid",
+        "Risk-event status must be one of all, open, acknowledged, or resolved.",
+      );
     }
     if (workspaceId) {
       await requireWorkspaceAdmin(request, workspaceId);
@@ -1380,6 +1451,7 @@ export async function buildServer(configInput?: AppConfig) {
     return {
       riskEvents: await store.listRiskEvents(workspaceId, {
         limit: limit ?? (workspaceId ? 25 : 100),
+        status: status ?? "all",
       }),
     };
   });
@@ -1392,30 +1464,22 @@ export async function buildServer(configInput?: AppConfig) {
 
     const { auth } = await requireWorkspaceAdmin(request, riskEvent.workspaceId);
     ensureStepUp(request);
-    const body =
-      request.body && typeof request.body === "object" && !Array.isArray(request.body)
-        ? (request.body as Record<string, unknown>)
-        : {};
-    const resolutionNote =
-      typeof body.resolutionNote === "string" ? body.resolutionNote.trim() : "";
-
-    if (resolutionNote.length > 240) {
-      throwApiError(
-        request,
-        400,
-        "risk_resolution_note_invalid",
-        "Resolution note must be 240 characters or fewer.",
-      );
-    }
+    const resolutionNote = parseRiskResolutionNote(request);
 
     const updated =
-      riskEvent.status === "acknowledged" && !resolutionNote
+      (riskEvent.status === "acknowledged" || riskEvent.status === "resolved") && !resolutionNote
         ? riskEvent
-        : await store.acknowledgeRiskEvent({
-            acknowledgedByUserId: auth.user.id,
-            id: riskEvent.id,
-            resolutionNote: resolutionNote || null,
-          });
+        : riskEvent.status === "resolved"
+          ? await store.resolveRiskEvent({
+              id: riskEvent.id,
+              resolvedByUserId: auth.user.id,
+              resolutionNote: resolutionNote || null,
+            })
+          : await store.acknowledgeRiskEvent({
+              acknowledgedByUserId: auth.user.id,
+              id: riskEvent.id,
+              resolutionNote: resolutionNote || null,
+            });
 
     if (!updated) {
       throwApiError(request, 404, "risk_event_not_found", "Risk event does not exist.");
@@ -1431,6 +1495,49 @@ export async function buildServer(configInput?: AppConfig) {
       entityId: riskEvent.workspaceId,
       payload: {
         acknowledgedAt: updated.acknowledgedAt,
+        riskEventId: updated.id,
+        status: updated.status,
+      },
+    });
+
+    return {
+      riskEvent: updated,
+    };
+  });
+
+  app.post("/v1/admin/risk-events/:id/resolve", async (request) => {
+    const riskEvent = await store.getRiskEventById(getRouteParam(request, "id"));
+    if (!riskEvent) {
+      throwApiError(request, 404, "risk_event_not_found", "Risk event does not exist.");
+    }
+
+    const { auth } = await requireWorkspaceAdmin(request, riskEvent.workspaceId);
+    ensureStepUp(request);
+    const resolutionNote = parseRiskResolutionNote(request);
+
+    const updated =
+      riskEvent.status === "resolved" && !resolutionNote
+        ? riskEvent
+        : await store.resolveRiskEvent({
+            id: riskEvent.id,
+            resolvedByUserId: auth.user.id,
+            resolutionNote: resolutionNote || null,
+          });
+
+    if (!updated) {
+      throwApiError(request, 404, "risk_event_not_found", "Risk event does not exist.");
+    }
+
+    await store.createNotification({
+      workspaceId: riskEvent.workspaceId,
+      userId: auth.user.id,
+      title: "Risk event resolved",
+      body: `Risk event '${riskEvent.reason}' was resolved by ${auth.user.name}.`,
+      kind: "security",
+      entityType: "workspace",
+      entityId: riskEvent.workspaceId,
+      payload: {
+        resolvedAt: updated.resolvedAt,
         riskEventId: updated.id,
         status: updated.status,
       },

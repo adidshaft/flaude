@@ -135,7 +135,7 @@ describe("Flaude launch safeguards", () => {
     const boundedRiskEventsResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "GET",
-      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=12`,
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=12&status=all`,
     });
     expect(boundedRiskEventsResponse.statusCode).toBe(200);
     expect(boundedRiskEventsResponse.json()).toMatchObject({
@@ -145,7 +145,7 @@ describe("Flaude launch safeguards", () => {
     const invalidRiskEventsResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "GET",
-      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=999`,
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=999&status=all`,
     });
     expect(invalidRiskEventsResponse.statusCode).toBe(400);
     expect(invalidRiskEventsResponse.json()).toMatchObject({
@@ -167,11 +167,26 @@ describe("Flaude launch safeguards", () => {
     });
     expect(providerKeyResponse.statusCode).toBe(200);
     const providerKeyBody = providerKeyResponse.json() as {
-      providerKey: { decryptedPreview: string; secretHint: string } | null;
+      providerKey: { decryptedPreview: string; id: string; secretHint: string } | null;
     };
     expect(providerKeyBody.providerKey?.decryptedPreview).toBe("[REDACTED]");
     expect(providerKeyBody.providerKey?.secretHint).toContain("...");
     expect(providerKeyBody.providerKey?.secretHint?.startsWith("sk-")).toBe(true);
+
+    const listedProviderKeysResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/provider-keys?workspaceId=${registerBody.currentWorkspaceId}`,
+    });
+    expect(listedProviderKeysResponse.statusCode).toBe(200);
+    expect(listedProviderKeysResponse.json()).toMatchObject({
+      providerKeys: [
+        {
+          id: providerKeyBody.providerKey?.id,
+          providerId: "openai",
+        },
+      ],
+    });
 
     const mockModeByokRuntimePosture = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
@@ -256,6 +271,50 @@ describe("Flaude launch safeguards", () => {
             reasonCode: "workspace_key_configured_but_mock_mode",
           },
         },
+      },
+    });
+
+    const revokedProviderKeyResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "DELETE",
+      url: `/v1/provider-keys/${providerKeyBody.providerKey?.id}`,
+    });
+    expect(revokedProviderKeyResponse.statusCode).toBe(200);
+    expect(revokedProviderKeyResponse.json()).toMatchObject({
+      providerKey: {
+        id: providerKeyBody.providerKey?.id,
+        providerId: "openai",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+    });
+
+    const providerKeysAfterRevokeResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/provider-keys?workspaceId=${registerBody.currentWorkspaceId}`,
+    });
+    expect(providerKeysAfterRevokeResponse.statusCode).toBe(200);
+    expect(providerKeysAfterRevokeResponse.json()).toMatchObject({
+      providerKeys: [],
+    });
+
+    const mockModePostRevokeRuntimePosture = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/runtime-posture`,
+    });
+    expect(mockModePostRevokeRuntimePosture.statusCode).toBe(200);
+    expect(mockModePostRevokeRuntimePosture.json()).toMatchObject({
+      activation: {
+        blockers: [
+          {
+            code: "runtime_mock_mode",
+          },
+          {
+            code: "no_live_provider_credentials",
+          },
+        ],
+        workspaceByokProviderCount: 0,
       },
     });
 
@@ -812,7 +871,7 @@ describe("Flaude launch safeguards", () => {
     const acknowledgedRiskEventsResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "GET",
-      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=5`,
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=5&status=acknowledged`,
     });
     expect(acknowledgedRiskEventsResponse.statusCode).toBe(200);
     expect(acknowledgedRiskEventsResponse.json()).toMatchObject({
@@ -832,6 +891,56 @@ describe("Flaude launch safeguards", () => {
     });
     expect(postAcknowledgeRuntimePosture.statusCode).toBe(200);
     expect(postAcknowledgeRuntimePosture.json()).toMatchObject({
+      activation: {
+        warnings: [
+          {
+            code: "recent_risk_events",
+          },
+        ],
+      },
+    });
+
+    const resolveRiskEventResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      payload: {
+        resolutionNote: "False positive confirmed after rollout review.",
+      },
+      url: `/v1/admin/risk-events/${seededRiskEvent.id}/resolve`,
+    });
+    expect(resolveRiskEventResponse.statusCode).toBe(200);
+    expect(resolveRiskEventResponse.json()).toMatchObject({
+      riskEvent: {
+        acknowledgedByUserId: expect.any(String),
+        id: seededRiskEvent.id,
+        resolvedByUserId: expect.any(String),
+        resolutionNote: "False positive confirmed after rollout review.",
+        status: "resolved",
+      },
+    });
+
+    const resolvedRiskEventsResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=5&status=resolved`,
+    });
+    expect(resolvedRiskEventsResponse.statusCode).toBe(200);
+    expect(resolvedRiskEventsResponse.json()).toMatchObject({
+      riskEvents: [
+        {
+          id: seededRiskEvent.id,
+          status: "resolved",
+        },
+      ],
+    });
+
+    const postResolveRuntimePosture = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/runtime-posture`,
+    });
+    expect(postResolveRuntimePosture.statusCode).toBe(200);
+    expect(postResolveRuntimePosture.json()).toMatchObject({
       activation: {
         warnings: [],
       },

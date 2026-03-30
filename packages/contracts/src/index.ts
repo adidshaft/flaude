@@ -352,9 +352,11 @@ export const riskEventSchema = z.object({
   score: z.number().min(0).max(100),
   reason: z.string(),
   action: z.enum(["observe", "step_up", "block", "suspend"]),
-  status: z.enum(["open", "acknowledged"]),
+  status: z.enum(["open", "acknowledged", "resolved"]),
   acknowledgedAt: z.string().nullable(),
   acknowledgedByUserId: z.string().nullable(),
+  resolvedAt: z.string().nullable(),
+  resolvedByUserId: z.string().nullable(),
   resolutionNote: z.string().nullable(),
   createdAt: z.string(),
 });

@@ -260,6 +260,8 @@ describe("mobile api delivery history", () => {
             id: "risk_1",
             jobId: null,
             reason: "Burst of suspicious jobs",
+            resolvedAt: null,
+            resolvedByUserId: null,
             resolutionNote: null,
             score: 82,
             severity: "critical",
@@ -279,13 +281,81 @@ describe("mobile api delivery history", () => {
     await api.fetchRiskEvents("workspace_1", 12);
 
     expect(fetchImpl).toHaveBeenCalledWith(
-      "https://api.example/v1/admin/risk-events?workspaceId=workspace_1&limit=12",
+      "https://api.example/v1/admin/risk-events?workspaceId=workspace_1&limit=12&status=all",
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: "Bearer access-token",
         }),
       }),
     );
+  });
+
+  it("fetches workspace provider keys for operator review", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        providerKeys: [
+          {
+            createdAt: "2026-03-31T00:00:00.000Z",
+            id: "provider_key_1",
+            label: "Workspace OpenAI",
+            providerId: "openai",
+            secretHint: "sk-p...7890",
+            updatedAt: "2026-03-31T00:05:00.000Z",
+            userId: "user_1",
+            workspaceId: "workspace_1",
+          },
+        ],
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.fetchProviderKeys("workspace_1");
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/provider-keys?workspaceId=workspace_1",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+      }),
+    );
+    expect(result.providerKeys[0]?.updatedAt).toBe("2026-03-31T00:05:00.000Z");
+  });
+
+  it("revokes a workspace provider key", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        providerKey: {
+          id: "provider_key_1",
+          label: "Workspace OpenAI",
+          providerId: "openai",
+          workspaceId: "workspace_1",
+        },
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.revokeProviderKey("provider_key_1");
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/provider-keys/provider_key_1",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+          "Content-Type": "application/json",
+        }),
+        method: "DELETE",
+      }),
+    );
+    expect(result.providerKey.providerId).toBe("openai");
   });
 
   it("acknowledges a risk event with an optional note", async () => {
@@ -299,6 +369,8 @@ describe("mobile api delivery history", () => {
           id: "risk_1",
           jobId: null,
           reason: "Burst of suspicious jobs",
+          resolvedAt: null,
+          resolvedByUserId: null,
           resolutionNote: "Reviewed and acknowledged.",
           score: 82,
           severity: "critical",
@@ -330,5 +402,51 @@ describe("mobile api delivery history", () => {
       }),
     );
     expect(result.riskEvent.status).toBe("acknowledged");
+  });
+
+  it("resolves a risk event with an optional note", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        riskEvent: {
+          acknowledgedAt: "2026-03-31T00:01:00.000Z",
+          acknowledgedByUserId: "user_1",
+          action: "block",
+          createdAt: "2026-03-31T00:00:00.000Z",
+          id: "risk_1",
+          jobId: null,
+          reason: "Burst of suspicious jobs",
+          resolvedAt: "2026-03-31T00:04:00.000Z",
+          resolvedByUserId: "user_1",
+          resolutionNote: "False positive confirmed.",
+          score: 82,
+          severity: "critical",
+          status: "resolved",
+          userId: "user_1",
+          workspaceId: "workspace_1",
+        },
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.resolveRiskEvent("risk_1", {
+      resolutionNote: "False positive confirmed.",
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/admin/risk-events/risk_1/resolve",
+      expect.objectContaining({
+        body: JSON.stringify({ resolutionNote: "False positive confirmed." }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+          "Content-Type": "application/json",
+        }),
+        method: "POST",
+      }),
+    );
+    expect(result.riskEvent.status).toBe("resolved");
   });
 });
