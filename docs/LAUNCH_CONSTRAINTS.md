@@ -1,0 +1,40 @@
+# Flaude Launch Constraints
+
+## MVP Launch Posture
+
+Flaude should launch as a mobile workspace companion for cloud-executed coding and project control. It should not launch as a generic remote computer, cloud shell replacement, or unrestricted hosted browser.
+
+## App Store Risk
+
+### Apple
+
+- High review sensitivity if the app appears to be a generic remote desktop or unrestricted cloud computer.
+- Digital goods or subscriptions sold in-app likely require in-app purchase.
+- Review-safe scope should emphasize workspace management, AI collaboration, structured runs, previews, and clear job controls.
+
+### Google Play
+
+- Cloud software and digital services sold in-app generally fall under Play Billing requirements.
+- Similar caution applies to unrestricted execution or generic hosted compute positioning.
+
+## Launch-Safe Constraints
+
+- No in-app purchase or upgrade flow in MVP mobile clients.
+- Billing and plan changes occur on web/admin surfaces outside the app.
+- No unrestricted shell or arbitrary public port exposure.
+- No on-device code execution.
+- High-risk capabilities stay feature-flagged or operator-gated.
+
+## Deferred Or Gated Features
+
+- Generic remote desktop behavior
+- Arbitrary egress networking
+- Consumer credit packs sold in app
+- Broad deploy-target support without signed artifact flow
+- Persistent public preview URLs
+
+## Residual Uncertainty
+
+- App review outcomes are not guaranteed even with careful scope.
+- Billing posture may need adjustment if product positioning shifts toward consumer subscriptions.
+- Managed sandbox vendor capabilities can materially affect abuse controls and launch readiness.

@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023"],
+    "allowJs": false,
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "baseUrl": ".",
+    "paths": {
+      "@flaude/contracts": ["packages/contracts/src/index.ts"],
+      "@flaude/db": ["packages/db/src/index.ts"],
+      "@flaude/execution": ["packages/execution/src/index.ts"],
+      "@flaude/runtime": ["packages/runtime/src/index.ts"],
+      "@flaude/security": ["packages/security/src/index.ts"]
+    }
+  }
+}
