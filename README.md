@@ -42,6 +42,8 @@ Flaude now supports a more honest split deployment path:
 
 GCP helper scripts live in [deploy/gcp/bootstrap.sh](/Users/amanpandey/projects/flaude/deploy/gcp/bootstrap.sh), [deploy/gcp/deploy-api.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-api.sh), and [deploy/gcp/deploy-worker.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-worker.sh). Copy [deploy/gcp/env.example](/Users/amanpandey/projects/flaude/deploy/gcp/env.example) to `deploy/gcp/.env`, set your project values, run bootstrap, then deploy API and worker.
 
+The Cloud Run smoke test in [deploy/gcp/smoke-test.sh](/Users/amanpandey/projects/flaude/deploy/gcp/smoke-test.sh) now checks more than `/health`: it registers a temporary user, verifies `/v1/me`, and confirms the provider catalog returns runtime mode plus a healthy mock provider path.
+
 ## Verification
 
 - `pnpm typecheck`
