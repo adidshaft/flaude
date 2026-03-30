@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 import { Card, Field, Pill, Screen, SectionTitle, ActionButton, Muted } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
@@ -8,6 +9,7 @@ import { useSessionStore } from "../../src/state/session";
 
 export default function RunsScreen() {
   const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{ jobId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const overview = useQuery({
     enabled: Boolean(workspaceId),
@@ -16,27 +18,38 @@ export default function RunsScreen() {
   });
   const [command, setCommand] = useState("ls");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const realtime = useRealtimeSubscription("job", activeJobId);
 
   useEffect(() => {
+    if (typeof params.jobId === "string" && params.jobId) {
+      setActiveJobId(params.jobId);
+      return;
+    }
+
     const latestJob = overview.data?.jobs.find((job) => job.type === "sandbox_command");
     if (!activeJobId && latestJob) {
       setActiveJobId(latestJob.id);
     }
-  }, [activeJobId, overview.data?.jobs]);
+  }, [activeJobId, overview.data?.jobs, params.jobId]);
 
   async function submitRun() {
-    if (!workspaceId) {
+    if (submitting || !workspaceId) {
       return;
     }
     const projectId = overview.data?.projects[0]?.id;
     if (!projectId) {
       return;
     }
-    const response = await api.runCommand(workspaceId, projectId, command, createNonce("run"));
-    setActiveJobId(response.job.id);
-    setCommand("pwd");
-    void queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] });
+    setSubmitting(true);
+    try {
+      const response = await api.runCommand(workspaceId, projectId, command, createNonce("run"));
+      setActiveJobId(response.job.id);
+      setCommand("pwd");
+      void queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] });
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -49,7 +62,9 @@ export default function RunsScreen() {
 
       <Card>
         <Field autoCapitalize="none" onChangeText={setCommand} value={command} />
-        <ActionButton onPress={() => void submitRun()}>Run command</ActionButton>
+        <ActionButton disabled={submitting} onPress={() => void submitRun()}>
+          {submitting ? "Submitting..." : "Run command"}
+        </ActionButton>
       </Card>
 
       <Card>

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Text } from "react-native";
 import { Card, ActionButton, Screen, SectionTitle, Muted } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
@@ -6,6 +6,7 @@ import { useSessionStore } from "../../src/state/session";
 
 export default function InboxScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const queryClient = useQueryClient();
   const notificationsQuery = useQuery({
     queryFn: () => api.fetchNotifications(workspaceId),
     queryKey: ["notifications", workspaceId],
@@ -24,7 +25,14 @@ export default function InboxScreen() {
           <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>{notification.title}</Text>
           <Muted>{notification.body}</Muted>
           {!notification.readAt ? (
-            <ActionButton onPress={() => void api.markNotificationRead(notification.id)} tone="secondary">
+            <ActionButton
+              onPress={() =>
+                void api.markNotificationRead(notification.id).then(() =>
+                  queryClient.invalidateQueries({ queryKey: ["notifications", workspaceId] }),
+                )
+              }
+              tone="secondary"
+            >
               Mark read
             </ActionButton>
           ) : null}

@@ -10,6 +10,7 @@ export default function ProjectDetailScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const [busyAction, setBusyAction] = useState<"build" | "deploy" | "save" | null>(null);
   const projectQuery = useQuery({
     enabled: Boolean(params.id),
     queryFn: () => api.fetchProject(params.id),
@@ -31,32 +32,46 @@ export default function ProjectDetailScreen() {
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Preview</Text>
         <Muted>{previewUrl ?? "No preview URL yet."}</Muted>
-        <ActionButton onPress={() => (previewUrl ? void Linking.openURL(previewUrl) : undefined)}>
+        <ActionButton disabled={Boolean(busyAction)} onPress={() => (previewUrl ? void Linking.openURL(previewUrl) : undefined)}>
           Open preview
         </ActionButton>
         <ActionButton
+          disabled={busyAction !== null}
           onPress={() =>
             workspaceId && params.id
-              ? void api.build(workspaceId, params.id, createNonce("build")).then(() =>
-                  queryClient.invalidateQueries({ queryKey: ["project", params.id] }),
-                )
+              ? void (async () => {
+                  setBusyAction("build");
+                  try {
+                    await api.build(workspaceId, params.id, createNonce("build"));
+                    await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
+                  } finally {
+                    setBusyAction(null);
+                  }
+                })()
               : undefined
           }
           tone="secondary"
         >
-          Build preview
+          {busyAction === "build" ? "Building..." : "Build preview"}
         </ActionButton>
         <ActionButton
+          disabled={busyAction !== null}
           onPress={() =>
             workspaceId && params.id
-              ? void api.deploy(workspaceId, params.id, createNonce("deploy")).then(() =>
-                  queryClient.invalidateQueries({ queryKey: ["project", params.id] }),
-                )
+              ? void (async () => {
+                  setBusyAction("deploy");
+                  try {
+                    await api.deploy(workspaceId, params.id, createNonce("deploy"));
+                    await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
+                  } finally {
+                    setBusyAction(null);
+                  }
+                })()
               : undefined
           }
           tone="secondary"
         >
-          Deploy artifact
+          {busyAction === "deploy" ? "Deploying..." : "Deploy artifact"}
         </ActionButton>
       </Card>
 
@@ -75,13 +90,20 @@ export default function ProjectDetailScreen() {
               value={fileContent || firstFile.content}
             />
             <ActionButton
+              disabled={busyAction !== null}
               onPress={() =>
-                void api.saveFile(projectQuery.data!.project.id, firstFile.path, fileContent || firstFile.content).then(() =>
-                  queryClient.invalidateQueries({ queryKey: ["project", params.id] }),
-                )
+                void (async () => {
+                  setBusyAction("save");
+                  try {
+                    await api.saveFile(projectQuery.data!.project.id, firstFile.path, fileContent || firstFile.content);
+                    await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
+                  } finally {
+                    setBusyAction(null);
+                  }
+                })()
               }
             >
-              Save file
+              {busyAction === "save" ? "Saving..." : "Save file"}
             </ActionButton>
           </>
         ) : (

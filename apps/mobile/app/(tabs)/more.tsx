@@ -54,6 +54,7 @@ export default function MoreScreen() {
     await clearSession();
     setCurrentWorkspaceId(null);
     setUser(null);
+    queryClient.clear();
     router.replace("/sign-in");
   }
 

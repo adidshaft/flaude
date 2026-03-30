@@ -7,6 +7,13 @@ type RequestOptions = {
   withAuth?: boolean;
 };
 
+type RequestError = Error & {
+  retryable?: boolean;
+  status?: number;
+};
+
+let refreshInFlight: Promise<void> | null = null;
+
 function buildHeaders(options: RequestOptions) {
   const state = useSessionStore.getState();
   const headers: Record<string, string> = {
@@ -25,41 +32,66 @@ function buildUrl(path: string) {
 }
 
 async function refreshSession() {
-  const state = useSessionStore.getState();
-  if (!state.refreshToken) {
-    throw new Error("Session refresh is unavailable.");
+  if (refreshInFlight) {
+    return refreshInFlight;
   }
 
-  const response = await fetch(buildUrl("/v1/auth/refresh"), {
-    body: JSON.stringify({
-      deviceId: state.deviceId,
-      refreshToken: state.refreshToken,
-    }),
-    headers: {
-      "Content-Type": "application/json",
-    },
-    method: "POST",
-  });
+  refreshInFlight = (async () => {
+    try {
+      const state = useSessionStore.getState();
+      if (!state.refreshToken) {
+        throw new Error("Session refresh is unavailable.");
+      }
 
-  if (!response.ok) {
-    await state.clearSession();
-    throw new Error("Session refresh failed.");
-  }
+      const response = await fetch(buildUrl("/v1/auth/refresh"), {
+        body: JSON.stringify({
+          deviceId: state.deviceId,
+          refreshToken: state.refreshToken,
+        }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      });
 
-  const tokens = (await response.json()) as {
-    accessToken: string;
-    refreshToken: string;
-    sessionId: string;
-  };
-  await state.setSession(tokens, {});
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          await state.clearSession();
+        }
+
+        const error = new Error(`Session refresh failed with ${response.status}.`) as RequestError;
+        error.status = response.status;
+        error.retryable = response.status >= 500;
+        throw error;
+      }
+
+      const tokens = (await response.json()) as {
+        accessToken: string;
+        refreshToken: string;
+        sessionId: string;
+      };
+      await state.setSession(tokens, {});
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}, allowRefresh = true): Promise<T> {
-  const response = await fetch(buildUrl(path), {
-    body: options.body ? JSON.stringify(options.body) : undefined,
-    headers: buildHeaders(options),
-    method: options.method ?? "GET",
-  });
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), {
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      headers: buildHeaders(options),
+      method: options.method ?? "GET",
+    });
+  } catch (error) {
+    const requestError = error instanceof Error ? error : new Error("Network request failed.");
+    (requestError as RequestError).retryable = true;
+    throw requestError;
+  }
 
   if (response.status === 401 && allowRefresh && options.withAuth !== false) {
     await refreshSession();

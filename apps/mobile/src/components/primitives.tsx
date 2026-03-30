@@ -41,17 +41,21 @@ export function Field(props: React.ComponentProps<typeof TextInput>) {
 
 export function ActionButton({
   children,
+  disabled,
   onPress,
   tone = "primary",
-}: PropsWithChildren<{ onPress?: () => void; tone?: "primary" | "secondary" | "danger" }>) {
+}: PropsWithChildren<{ disabled?: boolean; onPress?: () => void; tone?: "primary" | "secondary" | "danger" }>) {
   return (
     <Pressable
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         tone === "secondary" ? styles.buttonSecondary : null,
         tone === "danger" ? styles.buttonDanger : null,
-        pressed ? { opacity: 0.8 } : null,
+        pressed && !disabled ? { opacity: 0.8 } : null,
+        disabled ? styles.buttonDisabled : null,
       ]}
     >
       <Text style={styles.buttonText}>{children}</Text>
@@ -144,6 +148,9 @@ const styles = StyleSheet.create({
     color: "#fff9f4",
     fontSize: 15,
     fontWeight: "700",
+  },
+  buttonDisabled: {
+    opacity: 0.45,
   },
   pill: {
     alignSelf: "flex-start",

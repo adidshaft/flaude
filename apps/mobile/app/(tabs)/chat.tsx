@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 import { Card, Field, InlineRow, Pill, Screen, SectionTitle, ActionButton, Muted } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
@@ -8,6 +9,7 @@ import { useSessionStore } from "../../src/state/session";
 
 export default function ChatScreen() {
   const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{ chatSessionId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const overviewQuery = useQuery({
     enabled: Boolean(workspaceId),
@@ -22,6 +24,7 @@ export default function ChatScreen() {
   const [draft, setDraft] = useState("Design a safe mobile-first coding flow for this workspace.");
   const [selectedProviderModel, setSelectedProviderModel] = useState<string | null>(null);
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const chatSessionQuery = useQuery({
     enabled: Boolean(chatSessionId),
@@ -31,11 +34,16 @@ export default function ChatScreen() {
   const realtime = useRealtimeSubscription("chat_session", chatSessionId);
 
   useEffect(() => {
+    if (typeof params.chatSessionId === "string" && params.chatSessionId) {
+      setChatSessionId(params.chatSessionId);
+      return;
+    }
+
     const firstChat = overviewQuery.data?.chatSessions[0]?.id ?? null;
     if (!chatSessionId && firstChat) {
       setChatSessionId(firstChat);
     }
-  }, [chatSessionId, overviewQuery.data?.chatSessions]);
+  }, [chatSessionId, overviewQuery.data?.chatSessions, params.chatSessionId]);
 
   useEffect(() => {
     if (!selectedProviderModel) {
@@ -81,14 +89,23 @@ export default function ChatScreen() {
   }
 
   async function submit() {
+    if (sending) {
+      return;
+    }
+
     const ensuredChatSessionId = await ensureChatSession();
     if (!ensuredChatSessionId) {
       return;
     }
-    setStreamingText("");
-    await api.sendChatMessage(ensuredChatSessionId, draft, createNonce("chat"));
-    setDraft("");
-    void queryClient.invalidateQueries({ queryKey: ["chatSession", ensuredChatSessionId] });
+    setSending(true);
+    try {
+      setStreamingText("");
+      await api.sendChatMessage(ensuredChatSessionId, draft, createNonce("chat"));
+      setDraft("");
+      void queryClient.invalidateQueries({ queryKey: ["chatSession", ensuredChatSessionId] });
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -134,7 +151,9 @@ export default function ChatScreen() {
 
       <Card>
         <Field multiline onChangeText={setDraft} value={draft} />
-        <ActionButton onPress={() => void submit()}>Send chat turn</ActionButton>
+        <ActionButton disabled={sending} onPress={() => void submit()}>
+          {sending ? "Sending..." : "Send chat turn"}
+        </ActionButton>
       </Card>
     </Screen>
   );
