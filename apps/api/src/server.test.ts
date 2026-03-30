@@ -101,7 +101,28 @@ describe("Flaude API", () => {
       url: `/v1/usage/live?workspaceId=${registerBody.currentWorkspaceId}`,
     });
     expect(usageResponse.statusCode).toBe(200);
-    const usageBody = usageResponse.json() as { entries: unknown[] };
+    const usageBody = usageResponse.json() as {
+      entries: Array<{ category: string; metadata: Record<string, unknown> }>;
+      reconciliation: { pendingEntries: number; settledEntries: number };
+      thresholds: { budgetRemainingCents: number; tokensRemaining: number };
+    };
     expect(usageBody.entries.length).toBeGreaterThan(0);
+    expect(usageBody.reconciliation.settledEntries).toBeGreaterThan(0);
+    expect(usageBody.thresholds.budgetRemainingCents).toBeGreaterThanOrEqual(0);
+    expect(
+      usageBody.entries.some(
+        (entry) => entry.category === "chat" && typeof entry.metadata.estimateConfidence === "string",
+      ),
+    ).toBe(true);
+
+    const jobsResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/jobs?workspaceId=${registerBody.currentWorkspaceId}&limit=10`,
+    });
+    expect(jobsResponse.statusCode).toBe(200);
+    expect(jobsResponse.json()).toMatchObject({
+      jobs: expect.any(Array),
+    });
   }, 20_000);
 });

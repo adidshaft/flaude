@@ -25,10 +25,47 @@ This repository is a greenfield MVP monorepo built around:
 4. Start the worker separately with `pnpm --filter @flaude/worker dev`, or leave `FLAUDE_ENABLE_EMBEDDED_WORKER=true` for a single-process local loop.
 5. Start the mobile app with `pnpm --filter @flaude/mobile dev`.
 
+Local development defaults:
+
+- `FLAUDE_DB_URL=./data/flaude-db` uses file-backed PGlite.
+- `FLAUDE_ARTIFACT_STORE=local` keeps preview artifacts on local disk.
+- `FLAUDE_PROVIDER_MODE=mock` preserves end-to-end chat/build/deploy flows without external spend.
+
+## Production-leaning Dev Path
+
+Flaude now supports a more honest split deployment path:
+
+- PostgreSQL DSNs for the control plane
+- Google Cloud Storage-backed artifact serving for API/worker separation
+- separate Cloud Run services for `apps/api` and `apps/worker`
+- build outputs shaped as `dist/index.js` for deployable Node services
+
+GCP helper scripts live in [deploy/gcp/bootstrap.sh](/Users/amanpandey/projects/flaude/deploy/gcp/bootstrap.sh), [deploy/gcp/deploy-api.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-api.sh), and [deploy/gcp/deploy-worker.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-worker.sh). Copy [deploy/gcp/env.example](/Users/amanpandey/projects/flaude/deploy/gcp/env.example) to `deploy/gcp/.env`, set your project values, run bootstrap, then deploy API and worker.
+
 ## Verification
 
 - `pnpm typecheck`
 - `pnpm test`
 - `pnpm build`
+- `bash -n deploy/gcp/bootstrap.sh deploy/gcp/deploy-api.sh deploy/gcp/deploy-worker.sh`
 
-The initial implementation defaults to local development adapters for storage and execution while preserving production-oriented boundaries for Postgres, managed sandbox vendors, and object storage.
+## Current State
+
+What is working now:
+
+- mobile shell for workspace, chat, runs, usage, inbox, project detail, and operator settings
+- provider-aware chat with BYOK-aware catalog behavior
+- durable jobs for run, build, deploy, inspection, and cancel flows
+- internal usage ledger with estimates, settlement metadata, and reconciliation views
+- step-up auth, risk events, workspace suspension, and editable operator/admin controls
+- local or GCS artifact storage behind authenticated preview routes
+- Cloud Run deployment scaffold for API and worker
+
+What is still intentionally incomplete:
+
+- managed sandbox vendor integration with real egress allowlists
+- production push delivery through APNs/FCM
+- invoice-grade billing reconciliation against provider exports
+- production database/queue/storage provisioning in this repo by default
+
+The implementation still defaults to local development adapters for storage and execution while preserving production-oriented boundaries for Postgres, managed sandbox vendors, and object storage.

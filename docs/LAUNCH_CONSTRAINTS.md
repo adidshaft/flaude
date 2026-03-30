@@ -11,6 +11,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - High review sensitivity if the app appears to be a generic remote desktop or unrestricted cloud computer.
 - Digital goods or subscriptions sold in-app likely require in-app purchase.
 - Review-safe scope should emphasize workspace management, AI collaboration, structured runs, previews, and clear job controls.
+- Workspace admin controls are allowed when they stay scoped to the user's own workspace or to operator roles and require step-up auth.
 
 ### Google Play
 
@@ -24,6 +25,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - No unrestricted shell or arbitrary public port exposure.
 - No on-device code execution.
 - High-risk capabilities stay feature-flagged or operator-gated.
+- Notification device registration is launch-safe groundwork; full push delivery should stay staged behind backend readiness.
 
 ## Deferred Or Gated Features
 
@@ -32,6 +34,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - Consumer credit packs sold in app
 - Broad deploy-target support without signed artifact flow or shared artifact storage
 - Persistent public preview URLs
+- Unrestricted worker scale-out without health checks or minimum-instance coverage
 
 ## Residual Uncertainty
 
@@ -42,8 +45,10 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 ## Current Launch Evidence
 
 - API coverage has been added for auth, chat, build, usage, step-up, provider-key redaction, workspace suspension, idempotency, notifications, and artifact-scoped access.
+- API coverage also now includes workspace admin inspection/update, job inspection/cancel, and richer usage reconciliation outputs with metadata.
 - The control plane remains the source of truth for user state, budget limits, and operator actions; execution stays behind the server-side job boundary.
 - The branch now supports PostgreSQL DSNs for production control-plane state and Google Cloud Storage-backed artifacts for split API/worker deployment.
+- Cloud Run deployment scaffolding exists for separate API and worker services, with a worker health endpoint and environment contract for managed deployment.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
 - Compiled Node runtime verification now includes starting the built API service from `apps/api/dist/index.js`.
 - Mobile clients continue to present a workspace companion surface instead of a generic cloud computer, which is the launch-safe posture for App Review.

@@ -22,6 +22,7 @@ Flaude is a cloud execution workspace operated from a phone. It is not a remote 
 - Provide durable job history and reconnect-safe state after backgrounding or app kill.
 - Enforce hard spend limits, daily token caps, policy blocks, and approval flows.
 - Expose costs, quotas, and safety restrictions clearly rather than hiding them.
+- Surface job inspection, job cancel, workspace admin review, and notification-device management from the phone.
 
 ## Non-Goals
 
@@ -42,6 +43,7 @@ Flaude is a cloud execution workspace operated from a phone. It is not a remote 
 - Secrets and provider settings
 - Inbox/notifications
 - Admin/operator controls
+- Workspace detail and admin controls for limits, suspension, and reactivation
 
 ## Functional Scope
 
@@ -58,6 +60,7 @@ Flaude is a cloud execution workspace operated from a phone. It is not a remote 
 - Run jobs in isolated execution contexts with policy checks and resource caps.
 - Stream logs and status updates with replay-safe event sequencing.
 - Produce artifacts and preview links that remain scoped and time-bounded.
+- Inspect active and completed jobs, and allow cancel where the job state still permits it.
 
 ### Usage and Billing
 
@@ -65,12 +68,14 @@ Flaude is a cloud execution workspace operated from a phone. It is not a remote 
 - Enforce daily user and workspace limits, soft warnings, and hard stops.
 - Attribute usage by provider, model, job type, and workspace.
 - Support BYOK and platform-managed credentials with clear separation.
+- Show reconciliation metadata, settlement source, and live threshold posture in the mobile dashboard.
 
 ### Safety
 
 - Apply quotas across user, device, IP, workspace, provider key, concurrency, spend, and egress.
 - Require explicit approval for destructive, privileged, or expensive actions.
 - Provide audit trails, kill switch controls, step-up auth, and tenant suspension.
+- Keep operator and workspace-owner privilege boundaries explicit in the API and UI.
 
 ## Launch-Safe MVP Scope
 
@@ -78,6 +83,8 @@ Flaude is a cloud execution workspace operated from a phone. It is not a remote 
 - Local development execution adapter with production-oriented policy constraints.
 - Preview support for static and artifact-based projects first; complex framework deploys are deferred behind adapters.
 - Mobile billing and plan changes remain outside the app until app-store policy risk is resolved.
+- Notification-device registration is in place, but full production push delivery remains a staged launch item.
+- Cloud Run, GCS, and PostgreSQL deployment support is scaffolded, but managed sandbox replacement for the local runner remains deferred.
 
 ## Success Metrics
 

@@ -12,6 +12,7 @@
 - request id, stream id, run id, workspace id, device id
 - job queue depth and retry counts
 - token estimate vs settled delta
+- provider request id and settlement source
 - policy-block counts
 - sandbox timeout and kill counts
 - notification delivery failures
@@ -54,11 +55,20 @@
 ### Launch Readiness Drill
 
 1. Run the API integration suite and confirm step-up, suspend, notification, idempotency, and artifact-access coverage passes.
-2. Verify workspace suspension blocks the dashboard, deploys, and provider-key operations.
+2. Verify workspace suspension blocks dashboard actions, deploys, provider-key operations, and admin edits from non-owners.
 3. Confirm notification-device registration, revocation, and deep-link routing still behave correctly after auth refresh or app reinstall.
-4. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
-5. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm.
-6. Review the current release constraints before any store submission or billing change.
+4. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
+5. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
+6. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm.
+7. Review the current release constraints before any store submission or billing change.
+
+### Workspace Administration
+
+1. Use `GET /v1/admin/workspaces/:id` to inspect the current workspace posture before changing limits.
+2. Use `PATCH /v1/admin/workspaces/:id` for budget/token updates or suspend/reactivate actions.
+3. Require step-up auth before any admin mutation.
+4. Treat `operator` role as global override and workspace `owner` as workspace-local admin only.
+5. Record a risk event for every suspend/reactivate action.
 
 ### Cloud Run Deployment Notes
 
@@ -90,6 +100,7 @@ Example deploy:
 - The launch-readiness integration coverage lives in `apps/api/src/server.test.ts` and `apps/api/src/server.launch.test.ts`.
 - Shared API test setup lives in `apps/api/src/test-helpers.ts`.
 - Mobile notification routing and registration helpers live in `apps/mobile/src/lib/notifications.ts`, `apps/mobile/src/lib/notification-device.ts`, and their tests.
+- Mobile dashboard helpers for jobs and usage live in `apps/mobile/src/lib/dashboard.ts`, `apps/mobile/src/lib/jobs.ts`, and `apps/mobile/src/lib/usage.ts` with corresponding tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.
 - Deployment scaffolding lives in `Dockerfile.api`, `Dockerfile.worker`, `deploy/gcp/cloudbuild.yaml`, `deploy/gcp/deploy-api.sh`, and `deploy/gcp/deploy-worker.sh`.
 - Treat these tests as the minimum evidence set before shipping a new control-plane change.

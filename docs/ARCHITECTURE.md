@@ -28,6 +28,7 @@ flowchart TD
 - Budget enforcement and usage ledger
 - Request validation, idempotency, policy, approvals
 - Notifications, audit trail, operator controls
+- Workspace admin controls for suspension, reactivation, and budget/token cap changes
 
 ### Execution Plane
 
@@ -54,9 +55,12 @@ The execution plane is untrusted. It does not receive direct database access, lo
 ## Current Repo Implementation
 
 - The control plane is implemented in `apps/api` with Fastify routes for auth, workspaces, projects, chat, runs, builds, deploys, usage, notifications, provider keys, artifacts, and operator actions.
+- The control plane now also exposes workspace admin workspace inspection, patch, and suspend endpoints, plus job inspection and cancel endpoints for active work.
 - The execution plane is implemented as shared orchestration plus a worker entrypoint in `apps/worker`. Local development defaults to an embedded worker loop inside the API for simplicity; production can run the worker as a separate Cloud Run service with its own health endpoint and minimum instance floor.
 - Durable data now supports both file-backed PGlite for local development and PostgreSQL DSNs for production control-plane deployment.
 - Artifact storage now supports both local disk and Google Cloud Storage. Execution still uses local scratch space for short-lived workspaces, but completed previews and deploy artifacts can be promoted into shared object storage so API and worker do not need the same filesystem.
+- Usage reporting now exposes estimated versus settled cost, reconciliation drift, category breakdowns, and live thresholds so mobile surfaces can show budget posture instead of a single opaque total.
+- Notification-device records are persisted per user and device, with revocation support and workspace scoping as a groundwork layer for real push delivery.
 - The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
 - Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the local runner later.
 
@@ -83,6 +87,13 @@ The execution plane is untrusted. It does not receive direct database access, lo
 ### Eventing
 
 All long-running operations append structured events with sequence numbers before broadcasting them. Clients rehydrate from durable records rather than fragile local state.
+
+### Control Surfaces
+
+- `GET /v1/jobs/:id` and `POST /v1/jobs/:id/cancel` let the app inspect or stop a job without depending on local client state.
+- `GET /v1/usage/live` returns a reconciliation view with summary, breakdown, thresholds, and ledger metadata.
+- `GET /v1/admin/workspaces/:id` and `PATCH /v1/admin/workspaces/:id` support workspace-level operator review, cap changes, and suspend/reactivate flows.
+- `GET /v1/devices/notifications` and `POST /v1/devices/notifications` establish the device registry needed for push delivery and deep-link recovery.
 
 ### Provider Runtime
 
@@ -111,10 +122,16 @@ All long-running operations append structured events with sequence numbers befor
 Recommended production stack:
 
 - Postgres: Cloud SQL, Neon/Supabase, or equivalent
-- Queue/durable workflow: BullMQ plus Postgres job state, or equivalent managed workflow
+- Queue/durable workflow: store-backed worker polling for MVP, then BullMQ or equivalent managed workflow if queue pressure grows
 - Artifact storage: Google Cloud Storage or S3-compatible provider
 - API and worker runtime: Cloud Run services with the worker kept warm via `min-instances`
 - WAF/rate limiting: Cloudflare or equivalent
 - Sandbox provider: E2B or Daytona behind an adapter boundary
+
+### Current Deployment Assumption
+
+- Production-ish local parity is achieved with PGlite and the embedded worker loop.
+- Cloud Run deployment is scaffolded for split API and worker services, with GCS-backed artifacts and PostgreSQL DSN support available when a managed environment is used.
+- The branch does not yet include a full managed sandbox vendor integration, so execution isolation remains intentionally conservative in the local runner.
 
 Local development keeps these interfaces but falls back to file-backed adapters and a restricted process sandbox.

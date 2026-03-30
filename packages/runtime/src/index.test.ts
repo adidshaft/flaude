@@ -141,6 +141,7 @@ describe("runtime helpers", () => {
         { delta: "world", type: "response.output_text.delta" },
         {
           response: {
+            id: "resp_openai_123",
             usage: {
               input_tokens: 12,
               output_tokens: 2,
@@ -186,6 +187,7 @@ describe("runtime helpers", () => {
         textHandler?.("Part one ");
         textHandler?.("Part two");
         return {
+          id: "msg_anthropic_456",
           usage: {
             input_tokens: 9,
             output_tokens: 3,
@@ -218,6 +220,7 @@ describe("runtime helpers", () => {
     expect(result.content).toBe("Part one Part two");
     expect(chunks).toEqual(["Part one ", "Part two"]);
     expect(result.usage.actualInputTokens).toBe(9);
+    expect(result.usage.providerRequestId).toBe("msg_anthropic_456");
     expect(anthropicMock.messagesStream).toHaveBeenCalledWith(
       expect.objectContaining({
         model: "claude-sonnet",
@@ -229,7 +232,11 @@ describe("runtime helpers", () => {
   it("streams Gemini responses when an API key is configured", async () => {
     geminiMock.generateContentStream.mockResolvedValue(
       asyncIterable([
-        { text: "Gem", usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2, totalTokenCount: 12 } },
+        {
+          responseId: "gemini_response_789",
+          text: "Gem",
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2, totalTokenCount: 12 },
+        },
         { text: "ini" },
       ]),
     );
@@ -253,6 +260,7 @@ describe("runtime helpers", () => {
     expect(result.content).toBe("Gemini");
     expect(chunks).toEqual(["Gem", "ini"]);
     expect(result.usage.actualInputTokens).toBe(10);
+    expect(result.usage.providerRequestId).toBe("gemini_response_789");
     expect(geminiMock.generateContentStream).toHaveBeenCalledWith(
       expect.objectContaining({
         model: "gemini-2.5-pro",

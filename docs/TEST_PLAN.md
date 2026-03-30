@@ -7,6 +7,7 @@ Flaude should not launch without:
 - replay-safe job orchestration
 - end-to-end usage reconciliation
 - visible and queryable abuse/audit controls
+- workspace admin review controls and step-up-protected suspend/reactivate flows
 
 ## Test Layers
 
@@ -26,9 +27,12 @@ Flaude should not launch without:
 - workspace isolation
 - chat turn submission and streaming
 - run creation, cancel, resume
+- job inspection and event replay from the API
 - usage ledger estimate and settlement
+- usage reconciliation views with breakdown and threshold states
 - notification and deep-link payload generation
 - notification-device registration and revocation
+- workspace admin inspection and patch flows
 - build and deploy artifact manifest creation
 - job.updated lifecycle audit events
 - artifact store promotion and authenticated artifact reads
@@ -71,6 +75,6 @@ Flaude should not launch without:
 
 - Unit tests cover security helpers and runtime budgeting.
 - Unit tests also cover mobile notification routing, token/platform normalization helpers, and local artifact-store behavior.
-- Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, and workspace suspension through the Fastify API and embedded worker loop.
+- Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, workspace suspension, workspace admin inspection/update, and job inspection/cancel through the Fastify API and embedded worker loop.
 - Test helpers in `apps/api/src/test-helpers.ts` keep server lifecycle, auth headers, and retry-wait logic consistent across API suites.
 - Workspace-wide `typecheck`, `test`, and `build` are currently passing on the branch after the runtime, execution, mobile, and control-plane integration commits landed together.
