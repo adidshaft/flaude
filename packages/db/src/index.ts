@@ -20,6 +20,8 @@ import type {
   Project,
   ProjectFile,
   ProviderId,
+  RemoteExecutionJournal,
+  RemoteExecutionStatus,
   RiskEvent,
   Role,
   StreamEvent,
@@ -33,6 +35,23 @@ import { defaultWorkspaceLimits, hashToken } from "@flaude/security";
 
 type JsonRecord = Record<string, unknown>;
 type QueryResult<Row> = { rows: Row[] };
+type NormalizedJobControlPayload = {
+  cancelRequestedAt: string | null;
+  remoteExecution: RemoteExecutionJournal | null;
+};
+type RemoteExecutionJournalUpdate = {
+  acceptedAt?: string | undefined;
+  adapterKind?: "managed_vendor" | undefined;
+  cancelDispatchedAt?: string | null | undefined;
+  cancelRequestedAt?: string | null | undefined;
+  cursor?: number | undefined;
+  executionId: string;
+  executorKind?: "local_process" | "managed_vendor" | undefined;
+  lastErrorCode?: string | null | undefined;
+  lastErrorMessage?: string | null | undefined;
+  lastPolledAt?: string | null | undefined;
+  remoteStatus?: RemoteExecutionStatus | undefined;
+};
 
 type DatabaseAdapter = {
   close: () => Promise<void>;
@@ -190,9 +209,43 @@ type UpdateJobInput = {
   approvalState?: ApprovalState;
   startedAt?: string | null;
   finishedAt?: string | null;
+  leaseOwner?: string | null;
+  leaseExpiresAt?: string | null;
+  lastHeartbeatAt?: string | null;
+  attemptCount?: number;
   errorCode?: string | null;
   errorMessage?: string | null;
   payload?: JsonRecord;
+};
+
+type ClaimNextRunnableJobResult = {
+  claimedFromStatus: JobStatus;
+  job: Job;
+};
+
+type JobRow = {
+  id: string;
+  workspace_id: string;
+  project_id: string | null;
+  chat_session_id: string | null;
+  type: JobType;
+  status: JobStatus;
+  approval_state: ApprovalState;
+  command: string | null;
+  provider_id: ProviderId | null;
+  model_id: string | null;
+  requested_by: string;
+  payload: unknown;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  lease_owner: string | null;
+  lease_expires_at: string | null;
+  last_heartbeat_at: string | null;
+  attempt_count: number;
 };
 
 type CreateUsageEntryInput = {
@@ -258,6 +311,160 @@ function nowIso() {
 
 function dateKey(date = new Date()) {
   return date.toISOString().slice(0, 10);
+}
+
+function pickUpdateValue<T extends object, K extends keyof T>(input: T, key: K, fallback: T[K]) {
+  return Object.prototype.hasOwnProperty.call(input, key) && input[key] !== undefined ? input[key] : fallback;
+}
+
+function isTerminalJobStatus(status: JobStatus) {
+  return ["succeeded", "failed", "canceled", "timed_out", "blocked_by_policy"].includes(status);
+}
+
+function isRemoteExecutionStatus(value: unknown): value is RemoteExecutionStatus {
+  return (
+    value === "queued" ||
+    value === "running" ||
+    value === "succeeded" ||
+    value === "failed" ||
+    value === "timed_out" ||
+    value === "canceled"
+  );
+}
+
+function isRemoteExecutionJournal(value: unknown): value is RemoteExecutionJournal {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const journal = value as Record<string, unknown>;
+  return (
+    journal.adapterKind === "managed_vendor" &&
+    typeof journal.acceptedAt === "string" &&
+    (journal.cancelDispatchedAt === null || typeof journal.cancelDispatchedAt === "string") &&
+    (journal.cancelRequestedAt === null || typeof journal.cancelRequestedAt === "string") &&
+    typeof journal.cursor === "number" &&
+    typeof journal.executionId === "string" &&
+    (journal.executorKind === "local_process" || journal.executorKind === "managed_vendor") &&
+    (journal.lastErrorCode === null || typeof journal.lastErrorCode === "string") &&
+    (journal.lastErrorMessage === null || typeof journal.lastErrorMessage === "string") &&
+    (journal.lastPolledAt === null || typeof journal.lastPolledAt === "string") &&
+    isRemoteExecutionStatus(journal.remoteStatus)
+  );
+}
+
+function getJobControlPayload(payload: JsonRecord): NormalizedJobControlPayload {
+  const remoteExecution = isRemoteExecutionJournal(payload.remoteExecution) ? payload.remoteExecution : null;
+  const cancelRequestedAt =
+    typeof payload.cancelRequestedAt === "string"
+      ? payload.cancelRequestedAt
+      : remoteExecution?.cancelRequestedAt ?? null;
+
+  return {
+    cancelRequestedAt,
+    remoteExecution,
+  };
+}
+
+function mergeJobPayload(existing: JsonRecord, patch?: JsonRecord) {
+  return patch ? { ...existing, ...patch } : existing;
+}
+
+function getRemoteExecutionPhase(status: RemoteExecutionStatus) {
+  switch (status) {
+    case "queued":
+      return 0;
+    case "running":
+      return 1;
+    default:
+      return 2;
+  }
+}
+
+function mergeTimestampEarliest(current: string | null, next: string | null) {
+  if (!current) {
+    return next;
+  }
+  if (!next) {
+    return current;
+  }
+  return current <= next ? current : next;
+}
+
+function mergeTimestampLatest(current: string | null, next: string | null) {
+  if (!current) {
+    return next;
+  }
+  if (!next) {
+    return current;
+  }
+  return current >= next ? current : next;
+}
+
+function mergeRemoteExecutionJournal(
+  current: RemoteExecutionJournal | null,
+  update: RemoteExecutionJournalUpdate,
+  fallbackCancelRequestedAt: string | null,
+): RemoteExecutionJournal {
+  if (!current) {
+    if (
+      typeof update.acceptedAt !== "string" ||
+      update.adapterKind !== "managed_vendor" ||
+      typeof update.cursor !== "number" ||
+      (update.executorKind !== "local_process" && update.executorKind !== "managed_vendor") ||
+      !isRemoteExecutionStatus(update.remoteStatus)
+    ) {
+      throw Object.assign(new Error("Remote execution update arrived before sandbox acceptance."), {
+        code: "stale_state",
+      });
+    }
+
+    return {
+      acceptedAt: update.acceptedAt,
+      adapterKind: "managed_vendor" as const,
+      cancelDispatchedAt: update.cancelDispatchedAt ?? null,
+      cancelRequestedAt: mergeTimestampEarliest(update.cancelRequestedAt ?? null, fallbackCancelRequestedAt),
+      cursor: update.cursor,
+      executionId: update.executionId,
+      executorKind: update.executorKind,
+      lastErrorCode: update.lastErrorCode ?? null,
+      lastErrorMessage: update.lastErrorMessage ?? null,
+      lastPolledAt: update.lastPolledAt ?? null,
+      remoteStatus: update.remoteStatus,
+    } satisfies RemoteExecutionJournal;
+  }
+
+  const nextPhase =
+    update.remoteStatus && isRemoteExecutionStatus(update.remoteStatus)
+      ? getRemoteExecutionPhase(update.remoteStatus)
+      : getRemoteExecutionPhase(current.remoteStatus);
+  const currentPhase = getRemoteExecutionPhase(current.remoteStatus);
+
+  return {
+    acceptedAt: current.acceptedAt,
+    adapterKind: current.adapterKind,
+    cancelDispatchedAt: mergeTimestampEarliest(current.cancelDispatchedAt, update.cancelDispatchedAt ?? null),
+    cancelRequestedAt: mergeTimestampEarliest(
+      current.cancelRequestedAt,
+      mergeTimestampEarliest(update.cancelRequestedAt ?? null, fallbackCancelRequestedAt),
+    ),
+    cursor:
+      typeof update.cursor === "number" && Number.isFinite(update.cursor) ? Math.max(current.cursor, update.cursor) : current.cursor,
+    executionId: current.executionId,
+    executorKind:
+      update.executorKind === "local_process" || update.executorKind === "managed_vendor"
+        ? update.executorKind
+        : current.executorKind,
+    lastErrorCode: update.lastErrorCode ?? current.lastErrorCode ?? null,
+    lastErrorMessage: update.lastErrorMessage ?? current.lastErrorMessage ?? null,
+    lastPolledAt: mergeTimestampLatest(current.lastPolledAt, update.lastPolledAt ?? null),
+    remoteStatus:
+      update.remoteStatus && isRemoteExecutionStatus(update.remoteStatus) && nextPhase >= currentPhase
+        ? currentPhase === nextPhase && currentPhase === 2
+          ? current.remoteStatus
+          : update.remoteStatus
+        : current.remoteStatus,
+  } satisfies RemoteExecutionJournal;
 }
 
 function parseJson<T>(value: unknown, fallback: T): T {
@@ -445,12 +652,22 @@ export class FlaudeStore {
         updated_at text not null,
         started_at text,
         finished_at text,
+        lease_owner text,
+        lease_expires_at text,
+        last_heartbeat_at text,
+        attempt_count integer not null default 0,
         error_code text,
         error_message text
       );
 
+      alter table jobs add column if not exists lease_owner text;
+      alter table jobs add column if not exists lease_expires_at text;
+      alter table jobs add column if not exists last_heartbeat_at text;
+      alter table jobs add column if not exists attempt_count integer not null default 0;
+
       create index if not exists idx_jobs_status_created_at on jobs(status, created_at);
       create index if not exists idx_jobs_workspace_created_at on jobs(workspace_id, created_at);
+      create index if not exists idx_jobs_lease_expires_at on jobs(lease_expires_at);
 
       create table if not exists events (
         id text primary key,
@@ -613,6 +830,27 @@ export class FlaudeStore {
         created_at text not null,
         unique(scope, key_hash)
       );
+    `);
+
+    await this.db.exec(`
+      alter table jobs
+      add column if not exists lease_owner text;
+    `);
+    await this.db.exec(`
+      alter table jobs
+      add column if not exists lease_expires_at text;
+    `);
+    await this.db.exec(`
+      alter table jobs
+      add column if not exists last_heartbeat_at text;
+    `);
+    await this.db.exec(`
+      alter table jobs
+      add column if not exists attempt_count integer not null default 0;
+    `);
+    await this.db.exec(`
+      create index if not exists idx_jobs_running_leases
+      on jobs(status, type, lease_expires_at, created_at);
     `);
 
     await this.db.exec(`
@@ -1230,6 +1468,10 @@ export class FlaudeStore {
       updatedAt: timestamp,
       startedAt: null,
       finishedAt: null,
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      lastHeartbeatAt: null,
+      attemptCount: 0,
       errorCode: null,
       errorMessage: null,
       payload: input.payload ?? {},
@@ -1239,11 +1481,13 @@ export class FlaudeStore {
       `insert into jobs (
         id, workspace_id, project_id, chat_session_id, type, status, approval_state,
         command, provider_id, model_id, requested_by, idempotency_key, payload,
-        created_at, updated_at, started_at, finished_at, error_code, error_message
+        created_at, updated_at, started_at, finished_at, lease_owner, lease_expires_at,
+        last_heartbeat_at, attempt_count, error_code, error_message
       ) values (
         $1, $2, $3, $4, $5, $6, $7,
         $8, $9, $10, $11, $12, $13::jsonb,
-        $14, $15, $16, $17, $18, $19
+        $14, $15, $16, $17, $18, $19,
+        $20, $21, $22, $23
       )`,
       [
         job.id,
@@ -1263,6 +1507,10 @@ export class FlaudeStore {
         job.updatedAt,
         job.startedAt,
         job.finishedAt,
+        job.leaseOwner,
+        job.leaseExpiresAt,
+        job.lastHeartbeatAt,
+        job.attemptCount,
         job.errorCode,
         job.errorMessage,
       ],
@@ -1289,6 +1537,10 @@ export class FlaudeStore {
       updated_at: string;
       started_at: string | null;
       finished_at: string | null;
+      lease_owner: string | null;
+      lease_expires_at: string | null;
+      last_heartbeat_at: string | null;
+      attempt_count: number;
       error_code: string | null;
       error_message: string | null;
     }>(
@@ -1318,6 +1570,10 @@ export class FlaudeStore {
       updated_at: string;
       started_at: string | null;
       finished_at: string | null;
+      lease_owner: string | null;
+      lease_expires_at: string | null;
+      last_heartbeat_at: string | null;
+      attempt_count: number;
       error_code: string | null;
       error_message: string | null;
     }>(`select * from jobs where id = $1 limit 1`, [jobId]);
@@ -1343,6 +1599,10 @@ export class FlaudeStore {
       updated_at: string;
       started_at: string | null;
       finished_at: string | null;
+      lease_owner: string | null;
+      lease_expires_at: string | null;
+      last_heartbeat_at: string | null;
+      attempt_count: number;
       error_code: string | null;
       error_message: string | null;
     }>(
@@ -1357,7 +1617,7 @@ export class FlaudeStore {
     const result = await this.db.query<{ count: number }>(
       `select count(*)::int as count
          from jobs
-        where workspace_id = $1 and status in ('queued', 'running', 'awaiting_input')`,
+        where workspace_id = $1 and status in ('queued', 'running', 'canceling', 'awaiting_input')`,
       [workspaceId],
     );
     return result.rows[0]?.count ?? 0;
@@ -1375,30 +1635,208 @@ export class FlaudeStore {
     return result.rows[0]?.count ?? 0;
   }
 
-  async claimNextQueuedJob() {
+  async claimNextRunnableJob(
+    leaseOwner: string,
+    leaseDurationMs: number,
+  ): Promise<ClaimNextRunnableJobResult | null> {
     const startedAt = nowIso();
-    const claimed = await this.db.query<{ id: string }>(
-      `update jobs
-          set status = 'running',
-              started_at = $1,
-              updated_at = $1
-        where id = (
-          select id
-            from jobs
-           where status = 'queued'
-           order by created_at asc
-           limit 1
-        )
-          and status = 'queued'
-      returning id`,
-      [startedAt],
+    const leaseExpiresAt = new Date(Date.now() + Math.max(leaseDurationMs, 1_000)).toISOString();
+    const claimed = await this.db.query<{ claimed_from_status: JobStatus; id: string }>(
+      `with candidate as (
+         select id, status as claimed_from_status
+           from jobs
+          where status = 'queued'
+             or (
+               status in ('running', 'canceling')
+               and lease_expires_at is not null
+               and lease_expires_at <= $1
+               and coalesce(payload->'remoteExecution'->>'adapterKind', '') = 'managed_vendor'
+               and coalesce(payload->'remoteExecution'->>'acceptedAt', '') <> ''
+               and coalesce(payload->'remoteExecution'->>'executionId', '') <> ''
+             )
+          order by case when status = 'queued' then 0 else 1 end asc,
+                   created_at asc
+          limit 1
+       )
+       update jobs
+          set status = case
+                when candidate.claimed_from_status = 'canceling'
+                  or coalesce(jobs.payload->>'cancelRequestedAt', jobs.payload->'remoteExecution'->>'cancelRequestedAt', '') <> ''
+                  then 'canceling'
+                else 'running'
+              end,
+              started_at = case
+                when candidate.claimed_from_status = 'queued' then coalesce(jobs.started_at, $1)
+                else jobs.started_at
+              end,
+              updated_at = $1,
+              lease_owner = $2,
+              lease_expires_at = $3,
+              last_heartbeat_at = $1,
+              attempt_count = jobs.attempt_count + 1
+         from candidate
+        where jobs.id = candidate.id
+      returning jobs.id, candidate.claimed_from_status`,
+      [startedAt, leaseOwner, leaseExpiresAt],
     );
-    const id = claimed.rows[0]?.id;
-    if (!id) {
+    const claimedRow = claimed.rows[0];
+    if (!claimedRow?.id) {
       return null;
     }
 
-    return this.getJob(id);
+    const job = await this.getJob(claimedRow.id);
+    if (!job) {
+      return null;
+    }
+
+    return {
+      claimedFromStatus: claimedRow.claimed_from_status,
+      job,
+    };
+  }
+
+  async renewJobLease(jobId: string, leaseOwner: string, expectedAttemptCount: number, leaseDurationMs: number) {
+    const leaseExpiresAt = new Date(Date.now() + Math.max(leaseDurationMs, 1_000)).toISOString();
+    const lastHeartbeatAt = nowIso();
+    const renewed = await this.db.query<{ id: string }>(
+      `update jobs
+          set lease_expires_at = $3,
+              last_heartbeat_at = $4
+        where id = $1
+          and status in ('running', 'canceling')
+          and finished_at is null
+          and lease_owner = $2
+          and attempt_count = $5
+      returning id`,
+      [jobId, leaseOwner, leaseExpiresAt, lastHeartbeatAt, expectedAttemptCount],
+    );
+
+    return Boolean(renewed.rows[0]?.id);
+  }
+
+  async updateClaimedJob(
+    jobId: string,
+    leaseOwner: string,
+    expectedAttemptCount: number,
+    input: UpdateJobInput,
+  ) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const existing = await this.getJob(jobId);
+      if (
+        !existing ||
+        existing.finishedAt ||
+        existing.leaseOwner !== leaseOwner ||
+        existing.attemptCount !== expectedAttemptCount
+      ) {
+        return null;
+      }
+
+      const payload = mergeJobPayload(existing.payload, input.payload);
+      const nextStatus = pickUpdateValue(input, "status", existing.status) as JobStatus;
+      const nextApprovalState = pickUpdateValue(input, "approvalState", existing.approvalState) as ApprovalState;
+      const nextStartedAt = pickUpdateValue(input, "startedAt", existing.startedAt);
+      const nextFinishedAt = pickUpdateValue(input, "finishedAt", existing.finishedAt);
+      const nextLeaseOwner = pickUpdateValue(input, "leaseOwner", existing.leaseOwner);
+      const nextLeaseExpiresAt = pickUpdateValue(input, "leaseExpiresAt", existing.leaseExpiresAt);
+      const nextLastHeartbeatAt = pickUpdateValue(input, "lastHeartbeatAt", existing.lastHeartbeatAt);
+      const nextAttemptCount = pickUpdateValue(input, "attemptCount", existing.attemptCount);
+      const nextErrorCode = pickUpdateValue(input, "errorCode", existing.errorCode);
+      const nextErrorMessage = pickUpdateValue(input, "errorMessage", existing.errorMessage);
+      const shouldClearLease = isTerminalJobStatus(nextStatus);
+
+      const updated = await this.db.query<{ id: string }>(
+        `update jobs
+            set status = $2,
+                approval_state = $3,
+                started_at = $4,
+                finished_at = $5,
+                lease_owner = case when $15 then null else $6 end,
+                lease_expires_at = case when $15 then null else $7 end,
+                last_heartbeat_at = case when $15 then null else $8 end,
+                attempt_count = $9,
+                error_code = $10,
+                error_message = $11,
+                payload = $12::jsonb,
+                updated_at = $13
+          where id = $1
+            and lease_owner = $14
+            and attempt_count = $16
+            and finished_at is null
+            and updated_at = $17
+        returning id`,
+        [
+          jobId,
+          nextStatus,
+          nextApprovalState,
+          nextStartedAt,
+          nextFinishedAt,
+          nextLeaseOwner,
+          nextLeaseExpiresAt,
+          nextLastHeartbeatAt,
+          nextAttemptCount,
+          nextErrorCode,
+          nextErrorMessage,
+          stringifyJson(payload),
+          nowIso(),
+          leaseOwner,
+          shouldClearLease,
+          expectedAttemptCount,
+          existing.updatedAt,
+        ],
+      );
+
+      if (updated.rows[0]?.id) {
+        return this.getJob(jobId);
+      }
+    }
+
+    return null;
+  }
+
+  async patchJobRemoteExecution(
+    jobId: string,
+    leaseOwner: string,
+    expectedAttemptCount: number,
+    update: RemoteExecutionJournalUpdate,
+    fallbackCancelRequestedAt: string | null,
+  ) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const existing = await this.getJob(jobId);
+      if (
+        !existing ||
+        existing.finishedAt ||
+        existing.leaseOwner !== leaseOwner ||
+        existing.attemptCount !== expectedAttemptCount
+      ) {
+        return null;
+      }
+
+      const control = getJobControlPayload(existing.payload);
+      const nextRemote = mergeRemoteExecutionJournal(control.remoteExecution, update, fallbackCancelRequestedAt);
+      const nextPayload = mergeJobPayload(existing.payload, {
+        cancelRequestedAt:
+          control.cancelRequestedAt ?? nextRemote.cancelRequestedAt ?? fallbackCancelRequestedAt ?? null,
+        remoteExecution: nextRemote,
+      });
+      const updated = await this.db.query<{ id: string }>(
+        `update jobs
+            set payload = $2::jsonb,
+                updated_at = $3
+          where id = $1
+            and lease_owner = $4
+            and attempt_count = $5
+            and finished_at is null
+            and updated_at = $6
+        returning id`,
+        [jobId, stringifyJson(nextPayload), nowIso(), leaseOwner, expectedAttemptCount, existing.updatedAt],
+      );
+
+      if (updated.rows[0]?.id) {
+        return this.getJob(jobId);
+      }
+    }
+
+    return null;
   }
 
   async updateJob(jobId: string, input: UpdateJobInput) {
@@ -1407,28 +1845,49 @@ export class FlaudeStore {
       return null;
     }
 
-    const payload = input.payload ? { ...existing.payload, ...input.payload } : existing.payload;
+    const payload = mergeJobPayload(existing.payload, input.payload);
+    const nextStatus = pickUpdateValue(input, "status", existing.status) as JobStatus;
+    const nextApprovalState = pickUpdateValue(input, "approvalState", existing.approvalState) as ApprovalState;
+    const nextStartedAt = pickUpdateValue(input, "startedAt", existing.startedAt);
+    const nextFinishedAt = pickUpdateValue(input, "finishedAt", existing.finishedAt);
+    const nextLeaseOwner = pickUpdateValue(input, "leaseOwner", existing.leaseOwner);
+    const nextLeaseExpiresAt = pickUpdateValue(input, "leaseExpiresAt", existing.leaseExpiresAt);
+    const nextLastHeartbeatAt = pickUpdateValue(input, "lastHeartbeatAt", existing.lastHeartbeatAt);
+    const nextAttemptCount = pickUpdateValue(input, "attemptCount", existing.attemptCount);
+    const nextErrorCode = pickUpdateValue(input, "errorCode", existing.errorCode);
+    const nextErrorMessage = pickUpdateValue(input, "errorMessage", existing.errorMessage);
+    const shouldClearLease = isTerminalJobStatus(nextStatus);
+
     await this.db.query(
       `update jobs
          set status = $2,
              approval_state = $3,
              started_at = $4,
              finished_at = $5,
-             error_code = $6,
-             error_message = $7,
-             payload = $8::jsonb,
-             updated_at = $9
+             lease_owner = case when $14 then null else $6 end,
+             lease_expires_at = case when $14 then null else $7 end,
+             last_heartbeat_at = case when $14 then null else $8 end,
+             attempt_count = $9,
+             error_code = $10,
+             error_message = $11,
+             payload = $12::jsonb,
+             updated_at = $13
        where id = $1`,
       [
         jobId,
-        input.status ?? existing.status,
-        input.approvalState ?? existing.approvalState,
-        input.startedAt ?? existing.startedAt,
-        input.finishedAt ?? existing.finishedAt,
-        input.errorCode ?? existing.errorCode,
-        input.errorMessage ?? existing.errorMessage,
+        nextStatus,
+        nextApprovalState,
+        nextStartedAt,
+        nextFinishedAt,
+        nextLeaseOwner,
+        nextLeaseExpiresAt,
+        nextLastHeartbeatAt,
+        nextAttemptCount,
+        nextErrorCode,
+        nextErrorMessage,
         stringifyJson(payload),
         nowIso(),
+        shouldClearLease,
       ],
     );
 
@@ -3218,6 +3677,10 @@ export class FlaudeStore {
     updated_at: string;
     started_at: string | null;
     finished_at: string | null;
+    lease_owner: string | null;
+    lease_expires_at: string | null;
+    last_heartbeat_at: string | null;
+    attempt_count: number;
     error_code: string | null;
     error_message: string | null;
   }): Job {
@@ -3237,6 +3700,10 @@ export class FlaudeStore {
       updatedAt: row.updated_at,
       startedAt: row.started_at,
       finishedAt: row.finished_at,
+      leaseOwner: row.lease_owner,
+      leaseExpiresAt: row.lease_expires_at,
+      lastHeartbeatAt: row.last_heartbeat_at,
+      attemptCount: row.attempt_count,
       errorCode: row.error_code,
       errorMessage: row.error_message,
       payload: parseJson(row.payload, {}),

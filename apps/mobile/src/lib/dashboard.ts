@@ -74,6 +74,9 @@ export function formatRelativeTime(iso: string, reference = new Date()) {
 
 export function getJobStatusTone(status: string): "danger" | "neutral" | "primary" | "success" | "warning" {
   const normalized = status.toLowerCase();
+  if (normalized === "canceling") {
+    return "warning";
+  }
   if (normalized.includes("fail") || normalized.includes("error") || normalized.includes("cancel")) {
     return "danger";
   }
@@ -113,10 +116,13 @@ export function summarizeJobs(jobs: OverviewJob[]) {
 
   const activeCount = sorted.filter((job) => {
     const status = job.status.toLowerCase();
-    return status.includes("running") || status.includes("queued") || status.includes("active");
+    return status.includes("running") || status.includes("queued") || status.includes("active") || status === "canceling";
   }).length;
   const failedCount = sorted.filter((job) => {
     const status = job.status.toLowerCase();
+    if (status === "canceling") {
+      return false;
+    }
     return status.includes("fail") || status.includes("error") || status.includes("cancel");
   }).length;
   const completedCount = sorted.filter((job) => {

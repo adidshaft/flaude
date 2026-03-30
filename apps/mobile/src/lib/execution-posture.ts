@@ -194,6 +194,9 @@ export function getRunScreenTitle(health?: ApiHealth | null) {
 }
 
 export function getRunErrorLabel(errorCode: string | null, status: string) {
+  if (status === "canceling") {
+    return "Cancel requested";
+  }
   if (status === "canceled") {
     return "Canceled";
   }

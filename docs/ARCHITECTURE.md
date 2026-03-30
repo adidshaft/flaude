@@ -59,7 +59,10 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - The control plane is implemented in `apps/api` with Fastify routes for auth, workspaces, projects, chat, runs, builds, deploys, usage, notifications, provider keys, artifacts, and operator actions.
 - The control plane now also exposes workspace admin workspace inspection, patch, and suspend endpoints, plus job inspection and cancel endpoints for active work.
 - The execution plane is implemented as shared orchestration plus a worker entrypoint in `apps/worker`. Local development defaults to an embedded worker loop inside the API for simplicity; production can run the worker as a separate Cloud Run service with its own health endpoint, minimum instance floor, and CPU kept allocated so the polling loop remains live even when no requests are in flight.
+- The worker now claims jobs with explicit leases instead of a fire-and-forget queue transition. Queued jobs move to `running` when first claimed, expired remote `running` or `canceling` jobs can be reclaimed safely, and lease heartbeat metadata (`leaseOwner`, `leaseExpiresAt`, `lastHeartbeatAt`, `attemptCount`) stays on the job record for operator diagnosis and retry control.
+- Claim-sensitive writes now use compare-and-swap style guards. Remote execution journal patches and terminal job updates only apply when the same `leaseOwner` and `attemptCount` still own the claim, which prevents an older worker attempt from overwriting a reclaimed job after restart or lease expiry.
 - Remote command execution now has a first-class service boundary in `apps/sandbox`. The worker signs requests to the sandbox service, attaches a Cloud Run identity token when the target is a private `run.app` service, routes traffic through a serverless VPC path when the sandbox remains internal-only, the sandbox verifies timestamped nonces before execution, persists execution state under its own storage root, and the worker polls durable execution state instead of executing untrusted commands inline.
+- Remote sandbox jobs now persist a control-plane `remoteExecution` journal on the job payload. That journal records acceptance, remote execution id, cursor, poll timestamps, remote status, and cancel handoff timing so the worker can resume polling after process loss without blindly replaying a command.
 - Durable data now supports both file-backed PGlite for local development and PostgreSQL DSNs for production control-plane deployment.
 - Artifact storage now supports both local disk and Google Cloud Storage. Execution still uses local scratch space for short-lived workspaces, but completed previews and deploy artifacts can be promoted into shared object storage so API and worker do not need the same filesystem.
 - Usage reporting now exposes estimated versus settled cost, reconciliation drift, category breakdowns, and live thresholds so mobile surfaces can show budget posture instead of a single opaque total.
@@ -98,9 +101,12 @@ The execution plane is untrusted. It does not receive direct database access, lo
 
 All long-running operations append structured events with sequence numbers before broadcasting them. Clients rehydrate from durable records rather than fragile local state.
 
+Job cancellation is intentionally two-stage for sandbox work. `POST /v1/jobs/:id/cancel` moves a live sandbox job into `canceling` and appends `job.cancel_requested`; only the worker's eventual remote confirmation moves the job into the terminal `canceled` state and appends `job.canceled`. Queued jobs can still be canceled synchronously because no execution side effects have started yet.
+
 ### Control Surfaces
 
 - `GET /v1/jobs/:id` and `POST /v1/jobs/:id/cancel` let the app inspect or stop a job without depending on local client state.
+- Job inspection now exposes enough state for recovery-aware UX: `status=canceling`, payload `cancelRequestedAt`, and remote execution journal metadata can all be rendered from the durable job record after reconnect or worker restart.
 - `GET /v1/usage/live` returns a reconciliation view with summary, breakdown, thresholds, and ledger metadata.
 - `GET /v1/admin/workspaces/:id` and `PATCH /v1/admin/workspaces/:id` support workspace-level operator review, cap changes, and suspend/reactivate flows.
 - `GET /v1/devices/notifications` and `POST /v1/devices/notifications` establish the device registry needed for push delivery and deep-link recovery.

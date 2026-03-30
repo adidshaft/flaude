@@ -25,6 +25,13 @@ describe("mobile dashboard helpers", () => {
     const jobs = summarizeJobs([
       { command: "npm test", createdAt: "2026-03-30T10:00:00.000Z", id: "job_2", status: "succeeded", type: "build" },
       {
+        command: "kill",
+        createdAt: "2026-03-30T11:30:00.000Z",
+        id: "job_4",
+        status: "canceling",
+        type: "sandbox_command",
+      },
+      {
         command: "ls",
         createdAt: "2026-03-30T12:00:00.000Z",
         id: "job_1",
@@ -40,7 +47,7 @@ describe("mobile dashboard helpers", () => {
       },
     ]);
 
-    expect(jobs.activeCount).toBe(1);
+    expect(jobs.activeCount).toBe(2);
     expect(jobs.failedCount).toBe(1);
     expect(jobs.completedCount).toBe(1);
     expect(jobs.latestJob?.id).toBe("job_1");

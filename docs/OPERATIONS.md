@@ -11,6 +11,7 @@
 
 - request id, stream id, run id, workspace id, device id
 - job queue depth and retry counts
+- job lease owner, lease expiry, last heartbeat, and reclaim count
 - token estimate vs settled delta
 - provider request id and settlement source
 - policy-block counts
@@ -55,6 +56,14 @@
 6. Confirm any non-default egress request either ran on a managed adapter or failed closed with `network_unavailable`.
 7. Distinguish worker failure from sandbox failure before resuming traffic. A healthy worker with an unhealthy sandbox should still block command execution.
 
+### Worker Recovery Incident
+
+1. Inspect jobs stuck in `running` or `canceling` with expired `leaseExpiresAt`; those are the candidates for safe reclaim.
+2. Confirm the affected job carries a `payload.remoteExecution` journal before allowing reclaim. Remote command jobs without a persisted execution journal should fail closed as `stale_state`, not be replayed.
+3. If a user already requested cancel, expect `job.cancel_requested` first and `job.canceled` only after the remote sandbox confirms termination.
+4. Watch `attemptCount` growth. Repeated reclaim of the same job is a signal to pause new execution and investigate worker or sandbox liveness before cost or duplicate side effects climb.
+5. Treat stale-writer rejection as a safety signal, not a retry signal. If a worker can no longer patch remote execution state or finalize a claimed job because `leaseOwner` or `attemptCount` changed, another worker already owns recovery and the older attempt should be left to die quietly.
+
 ### Billing Anomaly
 
 1. Freeze workspace spend escalation.
@@ -85,8 +94,10 @@
 12. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
 13. Confirm the sandbox service is deployed, reports healthy posture, and still rejects unsigned or replayed handoffs.
 14. If the sandbox service restarts mid-run, the next poll should surface a terminal `sandbox_interrupted` failure instead of `execution_not_found`. That indicates the durability path is working and the operator is seeing an honest interruption reason.
-14. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
-15. Review the current release constraints before any store submission or billing change.
+15. Confirm a live sandbox cancel shows `canceling` or “cancel requested” until the worker receives terminal remote state; the UI must not claim a terminal cancel too early.
+16. Confirm reclaimed remote jobs emit a recovery-flavored `job.updated` event rather than a second `job.started` event.
+17. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
+18. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 
@@ -203,6 +214,7 @@ Environment contract:
 - Worker notification delivery and receipt-polling coverage live in `apps/worker/src/notification-loop.ts` and `apps/worker/src/notification-loop.test.ts`.
 - Mobile dashboard helpers for jobs and usage live in `apps/mobile/src/lib/dashboard.ts`, `apps/mobile/src/lib/jobs.ts`, and `apps/mobile/src/lib/usage.ts` with corresponding tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.
+- Remote execution recovery coverage now spans `packages/db/src/index.test.ts`, `packages/execution/src/index.test.ts`, `packages/orchestrator/src/index.test.ts`, and `apps/api/src/server.launch.test.ts`.
 - Deployment scaffolding lives in `Dockerfile.api`, `Dockerfile.worker`, `Dockerfile.sandbox`, `deploy/gcp/cloudbuild.yaml`, `deploy/gcp/deploy-sandbox.sh`, `deploy/gcp/deploy-api.sh`, and `deploy/gcp/deploy-worker.sh`.
 - GCP rollout verification now also depends on `deploy/gcp/provision-network.sh`, `deploy/gcp/provision-sql.sh`, and `deploy/gcp/smoke-test.sh` to confirm private service networking, Cloud SQL posture, and internal sandbox rollout.
 - Treat these tests as the minimum evidence set before shipping a new control-plane change.

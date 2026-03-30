@@ -4,6 +4,7 @@ type JobLike = {
   command: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
+  payload?: Record<string, unknown>;
   status: string;
   type: string;
 };
@@ -30,12 +31,37 @@ export function getJobTone(status: string): "primary" | "secondary" | "danger" {
   return "secondary";
 }
 
-export function getJobStatusLabel(status: string) {
+export function isJobCancelRequested(job: Pick<JobLike, "payload" | "status"> | null | undefined) {
+  if (!job) {
+    return false;
+  }
+
+  const payload = job.payload ?? {};
+  if (typeof payload.cancelRequestedAt === "string") {
+    return true;
+  }
+
+  const remoteExecution =
+    payload.remoteExecution && typeof payload.remoteExecution === "object"
+      ? (payload.remoteExecution as Record<string, unknown>)
+      : null;
+  return typeof remoteExecution?.cancelRequestedAt === "string";
+}
+
+export function getJobStatusLabel(status: string, job?: Pick<JobLike, "payload" | "status"> | null) {
+  if (status === "canceling") {
+    return "cancel requested";
+  }
+
+  if (status === "running" && isJobCancelRequested(job)) {
+    return "cancel requested";
+  }
+
   return status.replaceAll("_", " ");
 }
 
 export function buildJobSummary(job: JobLike) {
-  const base = `${job.type.replaceAll("_", " ")} · ${getJobStatusLabel(job.status)}`;
+  const base = `${job.type.replaceAll("_", " ")} · ${getJobStatusLabel(job.status, job)}`;
   if (job.command) {
     return `${base} · ${job.command}`;
   }
@@ -55,8 +81,18 @@ export function summarizeJobEvent(event: EventLike) {
       return "Worker started the job.";
     case "job.completed":
       return "Job completed successfully.";
+    case "job.cancel_requested":
+      return "Cancellation requested. Waiting for sandbox confirmation.";
     case "job.canceled":
       return "Job was canceled before completion.";
+    case "job.updated":
+      if (event.payload.cancelRequested === true || typeof event.payload.cancelRequestedAt === "string") {
+        return "Cancellation requested. Waiting for sandbox confirmation.";
+      }
+      if (typeof event.payload.status === "string") {
+        return `Status updated to ${String(event.payload.status).replaceAll("_", " ")}.`;
+      }
+      return "Job state updated.";
     case "job.failed":
       return summarizeFailedJobEvent(event.payload);
     case "policy.blocked":

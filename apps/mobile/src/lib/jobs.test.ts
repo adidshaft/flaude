@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildJobSummary, getJobTone, isTerminalJobStatus, summarizeJobEvent } from "./jobs";
+import {
+  buildJobSummary,
+  getJobTone,
+  getJobStatusLabel,
+  isJobCancelRequested,
+  isTerminalJobStatus,
+  summarizeJobEvent,
+} from "./jobs";
 
 describe("job helpers", () => {
   it("marks terminal statuses correctly", () => {
@@ -17,10 +24,24 @@ describe("job helpers", () => {
     expect(
       buildJobSummary({
         command: "pnpm build",
+        payload: {},
         status: "running",
         type: "sandbox_command",
       }),
     ).toContain("pnpm build");
+  });
+
+  it("surfaces cancel requested state before the job becomes terminal", () => {
+    const job = {
+      payload: {
+        cancelRequestedAt: new Date().toISOString(),
+      },
+      status: "running",
+    };
+
+    expect(isJobCancelRequested(job)).toBe(true);
+    expect(getJobStatusLabel(job.status, job)).toBe("cancel requested");
+    expect(getJobStatusLabel("canceling", job)).toBe("cancel requested");
   });
 
   it("summarizes usage update events", () => {
@@ -43,6 +64,20 @@ describe("job helpers", () => {
     ).toContain("canceled");
   });
 
+  it("summarizes explicit cancel request events clearly", () => {
+    expect(
+      summarizeJobEvent({
+        createdAt: new Date().toISOString(),
+        eventType: "job.cancel_requested",
+        payload: {
+          cancelRequested: true,
+          cancelRequestedAt: new Date().toISOString(),
+          status: "canceling",
+        },
+      }),
+    ).toContain("Cancellation requested");
+  });
+
   it("summarizes execution failures with a stable label", () => {
     expect(
       summarizeJobEvent({
@@ -55,5 +90,19 @@ describe("job helpers", () => {
         },
       }),
     ).toBe("Sandbox command failed. Command exited with status 1.");
+  });
+
+  it("summarizes cancel-request updates clearly", () => {
+    expect(
+      summarizeJobEvent({
+        createdAt: new Date().toISOString(),
+        eventType: "job.updated",
+        payload: {
+          cancelRequested: true,
+          cancelRequestedAt: new Date().toISOString(),
+          status: "running",
+        },
+      }),
+    ).toContain("Cancellation requested");
   });
 });

@@ -164,6 +164,206 @@ describe("@flaude/db notifications", () => {
   });
 });
 
+describe("@flaude/db jobs", () => {
+  it("claims queued jobs and reclaims expired remote sandbox jobs with leases", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-jobs-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "jobs@example.com",
+        name: "Jobs",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Jobs Workspace",
+        ownerUserId: user.id,
+      });
+
+      const queuedJob = await store.createJob({
+        idempotencyKey: "job-queued-1",
+        requestedBy: user.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+
+      const firstClaim = await store.claimNextRunnableJob("worker_a", 5_000);
+      expect(firstClaim).toMatchObject({
+        claimedFromStatus: "queued",
+        job: {
+          id: queuedJob.id,
+          status: "running",
+        },
+      });
+      expect(firstClaim?.job.attemptCount).toBe(1);
+      expect(firstClaim?.job.leaseOwner).toBe("worker_a");
+      expect(firstClaim?.job.leaseExpiresAt).toEqual(expect.any(String));
+      expect(await store.renewJobLease(queuedJob.id, "worker_a", 1, 5_000)).toBe(true);
+
+      const reclaimedSource = await store.createJob({
+        idempotencyKey: "job-reclaim-1",
+        requestedBy: user.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+      const staleLeaseTime = new Date(Date.now() - 60_000).toISOString();
+      await store.updateJob(reclaimedSource.id, {
+        attemptCount: 1,
+        leaseExpiresAt: staleLeaseTime,
+        leaseOwner: "worker_stale",
+        lastHeartbeatAt: staleLeaseTime,
+        payload: {
+          remoteExecution: {
+            acceptedAt: staleLeaseTime,
+            adapterKind: "managed_vendor",
+            cancelDispatchedAt: null,
+            cancelRequestedAt: null,
+            cursor: 3,
+            executionId: "sandbox_exec_123",
+            executorKind: "local_process",
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            lastPolledAt: staleLeaseTime,
+            remoteStatus: "running",
+          },
+        },
+        startedAt: staleLeaseTime,
+        status: "running",
+      });
+
+      const reclaimed = await store.claimNextRunnableJob("worker_b", 5_000);
+      expect(reclaimed).toMatchObject({
+        claimedFromStatus: "running",
+        job: {
+          id: reclaimedSource.id,
+          status: "running",
+        },
+      });
+      expect(reclaimed?.job.attemptCount).toBe(2);
+      expect(reclaimed?.job.leaseOwner).toBe("worker_b");
+      expect(reclaimed?.job.payload).toMatchObject({
+        remoteExecution: {
+          executionId: "sandbox_exec_123",
+        },
+      });
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("rejects stale lease writers and preserves monotonic remote execution state", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-job-concurrency-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "jobs-concurrency@example.com",
+        name: "Jobs Concurrency",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Concurrency Workspace",
+        ownerUserId: user.id,
+      });
+
+      const remoteJob = await store.createJob({
+        command: "echo durable",
+        idempotencyKey: "job-concurrency-1",
+        payload: {
+          cancelRequestedAt: "2026-03-31T00:00:00.000Z",
+          remoteExecution: {
+            acceptedAt: "2026-03-31T00:00:00.000Z",
+            adapterKind: "managed_vendor",
+            cancelDispatchedAt: null,
+            cancelRequestedAt: "2026-03-31T00:00:00.000Z",
+            cursor: 3,
+            executionId: "sandbox_exec_concurrency",
+            executorKind: "local_process",
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            lastPolledAt: "2026-03-31T00:00:01.000Z",
+            remoteStatus: "running",
+          },
+        },
+        requestedBy: user.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+
+      const staleLeaseTime = new Date(Date.now() - 60_000).toISOString();
+      await store.updateJob(remoteJob.id, {
+        attemptCount: 1,
+        lastHeartbeatAt: staleLeaseTime,
+        leaseExpiresAt: staleLeaseTime,
+        leaseOwner: "worker_old",
+        startedAt: staleLeaseTime,
+        status: "running",
+      });
+
+      const reclaimed = await store.claimNextRunnableJob("worker_new", 5_000);
+      expect(reclaimed).toMatchObject({
+        claimedFromStatus: "running",
+        job: {
+          id: remoteJob.id,
+          leaseOwner: "worker_new",
+          status: "canceling",
+        },
+      });
+      expect(reclaimed?.job.attemptCount).toBe(2);
+
+      expect(await store.renewJobLease(remoteJob.id, "worker_old", 1, 5_000)).toBe(false);
+      expect(
+        await store.updateClaimedJob(remoteJob.id, "worker_old", 1, {
+          finishedAt: new Date().toISOString(),
+          status: "succeeded",
+        }),
+      ).toBeNull();
+
+      await store.patchJobRemoteExecution(
+        remoteJob.id,
+        "worker_new",
+        reclaimed!.job.attemptCount,
+        {
+          cursor: 5,
+          executionId: "sandbox_exec_concurrency",
+          executorKind: "local_process",
+          lastPolledAt: "2026-03-31T00:00:05.000Z",
+          remoteStatus: "running",
+        },
+        null,
+      );
+      await store.patchJobRemoteExecution(
+        remoteJob.id,
+        "worker_new",
+        reclaimed!.job.attemptCount,
+        {
+          cursor: 4,
+          executionId: "sandbox_exec_concurrency",
+          executorKind: "local_process",
+          lastPolledAt: "2026-03-31T00:00:04.000Z",
+          remoteStatus: "queued",
+        },
+        null,
+      );
+
+      const latest = await store.getJob(remoteJob.id);
+      expect(latest?.payload).toMatchObject({
+        cancelRequestedAt: "2026-03-31T00:00:00.000Z",
+        remoteExecution: {
+          cursor: 5,
+          executionId: "sandbox_exec_concurrency",
+          remoteStatus: "running",
+        },
+      });
+      expect((latest?.payload.remoteExecution as Record<string, unknown>).lastPolledAt).toBe("2026-03-31T00:00:05.000Z");
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("@flaude/db risk events", () => {
   it("lists bounded risk events, acknowledges them, and resolves them with operator notes", async () => {
     const root = await mkdtemp(join(tmpdir(), "flaude-db-risk-events-"));
@@ -259,6 +459,96 @@ describe("@flaude/db risk events", () => {
         status: "resolved",
       });
       expect(resolvedOnly.map((event) => event.id)).toEqual([first.id]);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("@flaude/db job leases", () => {
+  it("reclaims only managed remote executions and preserves canceling state", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-job-leases-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "owner-jobs@example.com",
+        name: "Owner",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Lease Workspace",
+        ownerUserId: user.id,
+      });
+
+      const localJob = await store.createJob({
+        command: "echo local",
+        idempotencyKey: "job-local-running",
+        requestedBy: user.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+      const remoteJob = await store.createJob({
+        command: "echo remote",
+        idempotencyKey: "job-remote-canceling",
+        payload: {
+          cancelRequestedAt: "2026-03-31T00:00:00.000Z",
+          remoteExecution: {
+            acceptedAt: "2026-03-31T00:00:00.000Z",
+            adapterKind: "managed_vendor",
+            cancelDispatchedAt: null,
+            cancelRequestedAt: "2026-03-31T00:00:00.000Z",
+            cursor: 2,
+            executionId: "remote_exec_1",
+            executorKind: "local_process",
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            lastPolledAt: "2026-03-31T00:00:01.000Z",
+            remoteStatus: "running",
+          },
+        },
+        requestedBy: user.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+
+      await store.updateJob(localJob.id, {
+        attemptCount: 1,
+        lastHeartbeatAt: "2026-03-31T00:00:01.000Z",
+        leaseExpiresAt: "2026-03-31T00:00:02.000Z",
+        leaseOwner: "worker_old",
+        startedAt: "2026-03-31T00:00:00.000Z",
+        status: "running",
+      });
+      const staleLeaseTime = new Date(Date.now() - 60_000).toISOString();
+      await store.updateJob(remoteJob.id, {
+        attemptCount: 1,
+        lastHeartbeatAt: staleLeaseTime,
+        leaseExpiresAt: staleLeaseTime,
+        leaseOwner: "worker_old",
+        startedAt: staleLeaseTime,
+        status: "canceling",
+      });
+
+      const claimed = await store.claimNextRunnableJob("worker_new", 60_000);
+      expect(claimed).toMatchObject({
+        claimedFromStatus: "canceling",
+        job: {
+          id: remoteJob.id,
+          leaseOwner: "worker_new",
+          status: "canceling",
+        },
+      });
+      expect(claimed?.job.attemptCount).toBe(2);
+
+      const untouchedLocalJob = await store.getJob(localJob.id);
+      expect(untouchedLocalJob).toMatchObject({
+        id: localJob.id,
+        leaseOwner: "worker_old",
+        status: "running",
+      });
+      expect(untouchedLocalJob?.attemptCount).toBe(1);
     } finally {
       await store.close();
     }

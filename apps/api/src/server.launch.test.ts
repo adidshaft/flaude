@@ -448,12 +448,15 @@ describe("Flaude launch safeguards", () => {
       url: `/v1/jobs/${runBody.job.id}/cancel`,
     });
     expect(cancelRunResponse.statusCode).toBe(200);
-    expect(cancelRunResponse.json()).toMatchObject({
+    const cancelRunBody = cancelRunResponse.json() as {
       job: {
-        id: runBody.job.id,
-        status: "canceled",
-      },
-    });
+        id: string;
+        payload: Record<string, unknown>;
+        status: string;
+      };
+    };
+    expect(cancelRunBody.job.id).toBe(runBody.job.id);
+    expect(["canceling", "canceled"]).toContain(cancelRunBody.job.status);
 
     await waitFor(async () => {
       const job = await app.inject({
@@ -471,13 +474,13 @@ describe("Flaude launch safeguards", () => {
       url: `/v1/jobs/${runBody.job.id}/events`,
     });
     expect(canceledRunEvents.statusCode).toBe(200);
-    expect(canceledRunEvents.json()).toMatchObject({
-      events: expect.arrayContaining([
-        expect.objectContaining({
-          eventType: "job.canceled",
-        }),
-      ]),
-    });
+    const canceledRunEventsBody = canceledRunEvents.json() as {
+      events: Array<{ eventType: string }>;
+    };
+    if (cancelRunBody.job.status !== "canceled") {
+      expect(canceledRunEventsBody.events.some((event) => event.eventType === "job.cancel_requested")).toBe(true);
+    }
+    expect(canceledRunEventsBody.events.some((event) => event.eventType === "job.canceled")).toBe(true);
 
     const deployResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),

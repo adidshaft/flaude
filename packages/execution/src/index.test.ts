@@ -190,6 +190,7 @@ describe("@flaude/execution", () => {
   it("dispatches managed vendor executions through the remote sandbox service", async () => {
     const root = await makeTempRoot();
     const requests: Array<{ method?: string; url?: string }> = [];
+    const lifecycleUpdates: Array<Record<string, unknown>> = [];
     let pollCount = 0;
     const server = createServer((request, response) => {
       requests.push({ method: request.method, url: request.url });
@@ -291,6 +292,17 @@ describe("@flaude/execution", () => {
         async (line) => {
           logs.push(line);
         },
+        undefined,
+        {
+          lifecycle: {
+            onAccepted: async (journal) => {
+              lifecycleUpdates.push({ phase: "accepted", ...journal });
+            },
+            onPoll: async (update) => {
+              lifecycleUpdates.push({ phase: "poll", ...update });
+            },
+          },
+        },
       );
 
       expect(result.adapterKind).toBe("managed_vendor");
@@ -300,6 +312,316 @@ describe("@flaude/execution", () => {
         "POST:/v1/executions",
         "GET:/v1/executions/job_remote?cursor=0",
         "GET:/v1/executions/job_remote?cursor=1",
+      ]);
+      expect(lifecycleUpdates).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            acceptedAt: expect.any(String),
+            executionId: "job_remote",
+            phase: "accepted",
+            remoteStatus: "running",
+          }),
+          expect.objectContaining({
+            cursor: 1,
+            executionId: "job_remote",
+            phase: "poll",
+            remoteStatus: "running",
+          }),
+          expect.objectContaining({
+            cursor: 1,
+            executionId: "job_remote",
+            phase: "poll",
+            remoteStatus: "succeeded",
+          }),
+        ]),
+      );
+    } finally {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
+  });
+
+  it("resumes managed vendor polling from persisted remote execution state without creating a second run", async () => {
+    const root = await makeTempRoot();
+    const requests: Array<{ method?: string; url?: string }> = [];
+    const lifecycleUpdates: Array<Record<string, unknown>> = [];
+    let pollCount = 0;
+    const server = createServer((request, response) => {
+      requests.push({ method: request.method, url: request.url });
+
+      if (request.method === "GET" && request.url?.startsWith("/v1/executions/job_remote_resume")) {
+        pollCount += 1;
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify(
+            pollCount === 1
+              ? {
+                  execution: {
+                    allowlistEgressSupported: false,
+                    executorKind: "local_process",
+                    id: "job_remote_resume",
+                    status: "running",
+                  },
+                  logs: ["resumed remote log"],
+                  nextCursor: 5,
+                }
+              : {
+                  execution: {
+                    allowlistEgressSupported: false,
+                    executorKind: "local_process",
+                    id: "job_remote_resume",
+                    status: "succeeded",
+                  },
+                  logs: [],
+                  nextCursor: 5,
+                  result: {
+                    adapterKind: "local_process",
+                    canceled: false,
+                    cleanupError: null,
+                    cleanupStatus: "completed",
+                    durationMs: 11,
+                    executorKind: "local_process",
+                    executionPolicy: createDenyAllExecutionPolicy("remote_default"),
+                    exitCode: 0,
+                    logBytes: 18,
+                    manifestPath: join(root, "runs", "job_remote_resume", "manifest.json"),
+                    timedOut: false,
+                    truncated: false,
+                    workingDirectory: join(root, "runs", "job_remote_resume", "workspace"),
+                  },
+                },
+          ),
+        );
+        return;
+      }
+
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "not_found", message: "not found" } }));
+    });
+
+    const address = await new Promise<{ port: number }>((resolvePromise, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        resolvePromise(server.address() as { port: number });
+      });
+    });
+
+    try {
+      const logs: string[] = [];
+      const result = await executeSandboxCommand(
+        {
+          adapterKind: "managed_vendor",
+          managedVendor: {
+            allowlistEgressSupported: false,
+            executorKind: "local_process",
+            pollIntervalMs: 1,
+            requestTimeoutMs: 5_000,
+            serviceUrl: `http://127.0.0.1:${address.port}`,
+            sharedSecret: "sandbox-shared-secret-123456",
+          },
+          storageRoot: root,
+        },
+        {
+          command: "echo hello",
+          executionPolicy: createDenyAllExecutionPolicy("remote_default"),
+          files: [],
+          jobId: "job_remote_resume",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+        async (line) => {
+          logs.push(line);
+        },
+        undefined,
+        {
+          lifecycle: {
+            onPoll: async (update) => {
+              lifecycleUpdates.push(update);
+            },
+          },
+          resumeRemoteExecution: {
+            cancelDispatchedAt: null,
+            cursor: 4,
+            executionId: "job_remote_resume",
+          },
+        },
+      );
+
+      expect(result.adapterKind).toBe("managed_vendor");
+      expect(logs).toContain("resumed remote log");
+      expect(requests.map((request) => `${request.method}:${request.url}`)).toEqual([
+        "GET:/v1/executions/job_remote_resume?cursor=4",
+        "GET:/v1/executions/job_remote_resume?cursor=5",
+      ]);
+      expect(lifecycleUpdates).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            cursor: 5,
+            executionId: "job_remote_resume",
+            remoteStatus: "running",
+          }),
+          expect.objectContaining({
+            cursor: 5,
+            executionId: "job_remote_resume",
+            remoteStatus: "succeeded",
+          }),
+        ]),
+      );
+    } finally {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
+  });
+
+  it("retries remote cancel until the sandbox confirms dispatch", async () => {
+    const root = await makeTempRoot();
+    const requests: Array<{ method?: string; url?: string }> = [];
+    const cancelUpdates: Array<Record<string, unknown>> = [];
+    let pollCount = 0;
+    let cancelAttempts = 0;
+    const server = createServer((request, response) => {
+      requests.push({ method: request.method, url: request.url });
+
+      if (request.method === "POST" && request.url === "/v1/executions") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            execution: {
+              allowlistEgressSupported: false,
+              executorKind: "local_process",
+              id: "job_remote_cancel_retry",
+              status: "running",
+            },
+          }),
+        );
+        return;
+      }
+
+      if (request.method === "POST" && request.url === "/v1/executions/job_remote_cancel_retry/cancel") {
+        cancelAttempts += 1;
+        if (cancelAttempts === 1) {
+          response.writeHead(500, { "content-type": "application/json" });
+          response.end(JSON.stringify({ error: { code: "temporary_failure", message: "retry cancel" } }));
+          return;
+        }
+
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            execution: {
+              allowlistEgressSupported: false,
+              executorKind: "local_process",
+              id: "job_remote_cancel_retry",
+              status: "running",
+            },
+          }),
+        );
+        return;
+      }
+
+      if (request.method === "GET" && request.url?.startsWith("/v1/executions/job_remote_cancel_retry")) {
+        pollCount += 1;
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify(
+            pollCount < 3
+              ? {
+                  execution: {
+                    allowlistEgressSupported: false,
+                    executorKind: "local_process",
+                    id: "job_remote_cancel_retry",
+                    status: "running",
+                  },
+                  logs: [],
+                  nextCursor: 0,
+                }
+              : {
+                  execution: {
+                    allowlistEgressSupported: false,
+                    executorKind: "local_process",
+                    id: "job_remote_cancel_retry",
+                    status: "canceled",
+                  },
+                  logs: [],
+                  nextCursor: 0,
+                  result: {
+                    adapterKind: "local_process",
+                    canceled: true,
+                    cleanupError: null,
+                    cleanupStatus: "completed",
+                    durationMs: 20,
+                    executorKind: "local_process",
+                    executionPolicy: createDenyAllExecutionPolicy("remote_default"),
+                    exitCode: 137,
+                    logBytes: 0,
+                    manifestPath: join(root, "runs", "job_remote_cancel_retry", "manifest.json"),
+                    timedOut: false,
+                    truncated: false,
+                    workingDirectory: join(root, "runs", "job_remote_cancel_retry", "workspace"),
+                  },
+                },
+          ),
+        );
+        return;
+      }
+
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "not_found", message: "not found" } }));
+    });
+
+    const address = await new Promise<{ port: number }>((resolvePromise, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        resolvePromise(server.address() as { port: number });
+      });
+    });
+
+    try {
+      const result = await executeSandboxCommand(
+        {
+          adapterKind: "managed_vendor",
+          managedVendor: {
+            allowlistEgressSupported: false,
+            executorKind: "local_process",
+            pollIntervalMs: 1,
+            requestTimeoutMs: 5_000,
+            serviceUrl: `http://127.0.0.1:${address.port}`,
+            sharedSecret: "sandbox-shared-secret-123456",
+          },
+          storageRoot: root,
+        },
+        {
+          command: "echo hello",
+          executionPolicy: createDenyAllExecutionPolicy("remote_default"),
+          files: [],
+          jobId: "job_remote_cancel_retry",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+        async () => {},
+        async () => true,
+        {
+          lifecycle: {
+            onCancelSent: async (update) => {
+              cancelUpdates.push(update);
+            },
+          },
+        },
+      );
+
+      expect(result.canceled).toBe(true);
+      expect(cancelAttempts).toBe(2);
+      expect(cancelUpdates).toEqual([
+        expect.objectContaining({
+          cancelDispatchedAt: expect.any(String),
+          executionId: "job_remote_cancel_retry",
+        }),
+      ]);
+      expect(requests.map((request) => `${request.method}:${request.url}`)).toEqual([
+        "POST:/v1/executions",
+        "POST:/v1/executions/job_remote_cancel_retry/cancel",
+        "GET:/v1/executions/job_remote_cancel_retry?cursor=0",
+        "POST:/v1/executions/job_remote_cancel_retry/cancel",
+        "GET:/v1/executions/job_remote_cancel_retry?cursor=0",
+        "GET:/v1/executions/job_remote_cancel_retry?cursor=0",
       ]);
     } finally {
       await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));

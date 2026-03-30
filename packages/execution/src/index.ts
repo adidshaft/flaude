@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import type { Project, ProjectFile } from "@flaude/contracts";
+import type { Project, ProjectFile, RemoteExecutionJournal } from "@flaude/contracts";
 import {
   classifyCommand,
   createSignedRequestHeaders,
@@ -47,8 +47,24 @@ type NormalizedSandboxRunInput = SandboxRunInput & {
 
 type SandboxAdapterExecutionContext = {
   classification: ReturnType<typeof classifyCommand>;
+  lifecycle?: SandboxExecutionLifecycleCallbacks;
   onLog: (line: string) => Promise<void> | void;
+  resumeRemoteExecution?: ResumableRemoteExecution | null;
   shouldCancel?: () => Promise<boolean> | boolean;
+};
+
+export type RemoteExecutionLifecycleUpdate = Partial<RemoteExecutionJournal> &
+  Pick<RemoteExecutionJournal, "executionId">;
+
+export type ResumableRemoteExecution = Pick<
+  RemoteExecutionJournal,
+  "cancelDispatchedAt" | "cursor" | "executionId"
+>;
+
+export type SandboxExecutionLifecycleCallbacks = {
+  onAccepted?: (journal: RemoteExecutionJournal) => Promise<void> | void;
+  onCancelSent?: (update: RemoteExecutionLifecycleUpdate) => Promise<void> | void;
+  onPoll?: (update: RemoteExecutionLifecycleUpdate) => Promise<void> | void;
 };
 
 type ResolvedExecutionConfig = {
@@ -516,22 +532,46 @@ function createManagedVendorSandboxAdapter(config: ManagedVendorExecutionConfig)
         );
       }
 
-      const createResponse = await managedVendorRequest<ManagedVendorExecutionResponse>(config, "POST", "/v1/executions", {
-        input,
-      });
-      const executionId = createResponse.execution.id;
-      let cursor = 0;
-      let cancelSent = false;
+      let executionId = context.resumeRemoteExecution?.executionId ?? null;
+      let cursor = context.resumeRemoteExecution?.cursor ?? 0;
+      let cancelSent = Boolean(context.resumeRemoteExecution?.cancelDispatchedAt);
+
+      if (!executionId) {
+        const createResponse = await managedVendorRequest<ManagedVendorExecutionResponse>(config, "POST", "/v1/executions", {
+          input,
+        });
+        executionId = createResponse.execution.id;
+        await context.lifecycle?.onAccepted?.({
+          acceptedAt: new Date().toISOString(),
+          adapterKind: "managed_vendor",
+          cancelDispatchedAt: null,
+          cancelRequestedAt: null,
+          cursor,
+          executionId,
+          executorKind: createResponse.execution.executorKind,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          lastPolledAt: null,
+          remoteStatus: createResponse.execution.status,
+        });
+      }
 
       while (true) {
         if (!cancelSent && context.shouldCancel && (await Promise.resolve(context.shouldCancel()))) {
-          cancelSent = true;
           await managedVendorRequest<ManagedVendorExecutionResponse>(
             config,
             "POST",
             `${buildManagedVendorPath(executionId)}/cancel`,
             {},
-          ).catch(() => undefined);
+          )
+            .then(async () => {
+              cancelSent = true;
+              await context.lifecycle?.onCancelSent?.({
+                cancelDispatchedAt: new Date().toISOString(),
+                executionId,
+              });
+            })
+            .catch(() => undefined);
         }
 
         const response = await managedVendorRequest<ManagedVendorExecutionResponse>(
@@ -543,6 +583,17 @@ function createManagedVendorSandboxAdapter(config: ManagedVendorExecutionConfig)
           await context.onLog(line);
         }
         cursor = response.nextCursor ?? cursor;
+        const polledAt = new Date().toISOString();
+
+        await context.lifecycle?.onPoll?.({
+          cursor,
+          executionId,
+          executorKind: response.execution.executorKind,
+          lastErrorCode: response.error?.code ?? null,
+          lastErrorMessage: response.error?.message ?? null,
+          lastPolledAt: polledAt,
+          remoteStatus: response.execution.status,
+        });
 
         if (response.error) {
           throw createExecutionError(response.error.code, response.error.message);
@@ -602,6 +653,10 @@ export async function executeSandboxCommand(
   input: SandboxRunInput,
   onLog: (line: string) => Promise<void> | void,
   shouldCancel?: () => Promise<boolean> | boolean,
+  options?: {
+    lifecycle?: SandboxExecutionLifecycleCallbacks;
+    resumeRemoteExecution?: ResumableRemoteExecution | null;
+  },
 ): Promise<SandboxRunResult> {
   const resolved = getConfig(config);
   const executionPolicy = normalizeExecutionPolicy(resolved.adapterKind, input.executionPolicy);
@@ -621,7 +676,9 @@ export async function executeSandboxCommand(
     },
     {
       classification,
+      lifecycle: options?.lifecycle,
       onLog,
+      resumeRemoteExecution: options?.resumeRemoteExecution ?? null,
       shouldCancel,
     },
   );

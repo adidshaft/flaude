@@ -29,6 +29,7 @@ Flaude should not launch without:
 - workspace isolation
 - chat turn submission and streaming
 - run creation, cancel, resume
+- lease-scoped job reclaim and stale-writer rejection
 - job inspection and event replay from the API
 - usage ledger estimate and settlement
 - usage reconciliation views with breakdown and threshold states
@@ -63,6 +64,8 @@ Flaude should not launch without:
 - sandbox service replay attempts and signature mismatch
 - sandbox service restart with persisted terminal execution state
 - sandbox service restart while an execution is still in-flight, expecting a terminal `sandbox_interrupted` failure on the next poll
+- reclaimed remote execution where an older worker attempt tries to heartbeat or finalize after lease loss
+- remote cancel request where the first `/cancel` dispatch fails and the worker must retry before recording `cancelDispatchedAt`
 - provider outage
 - live provider mode with zero configured provider secrets
 - worker VPC `all-traffic` egress without Cloud NAT while live providers are enabled
@@ -93,6 +96,7 @@ Flaude should not launch without:
 - Unit tests also cover mobile notification routing, token/platform normalization helpers, push receipt handling, worker notification delivery loops, and local artifact-store behavior.
 - Unit and integration tests now also cover signed managed-vendor dispatch, sandbox-service execution polling, and replay blocking.
 - Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, workspace suspension, workspace admin inspection/update, and job inspection/cancel through the Fastify API and embedded worker loop.
+- Integration and worker-layer testing now also covers remote execution resume from durable journal state, monotonic journal patching, stale lease-writer rejection, and the `canceling -> canceled` transition for remote sandbox work.
 - Operator rollout coverage now also checks bounded admin risk-event reads and the activation summary returned by `GET /v1/admin/workspaces/:id/runtime-posture`.
 - API and worker health endpoints now report database posture, which is required for verifying the private-IP rollout and surfacing it correctly in the mobile control surface.
 - GCP deployment scripts now provision VPC networking, private service networking, Cloud SQL posture, and smoke checks for the API/worker/sandbox private path.

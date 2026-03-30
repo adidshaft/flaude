@@ -79,6 +79,7 @@ describe("execution posture helpers", () => {
   it("maps execution failure codes into short labels", () => {
     expect(getRunErrorLabel("adapter_unavailable", "failed")).toBe("Remote adapter unavailable");
     expect(getRunErrorLabel("network_unavailable", "failed")).toBe("Egress unsupported");
+    expect(getRunErrorLabel(null, "canceling")).toBe("Cancel requested");
     expect(getRunErrorLabel(null, "canceled")).toBe("Canceled");
   });
 

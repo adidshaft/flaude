@@ -40,6 +40,7 @@ export type JobType = z.infer<typeof jobTypeSchema>;
 export const jobStatusSchema = z.enum([
   "queued",
   "running",
+  "canceling",
   "awaiting_input",
   "succeeded",
   "failed",
@@ -48,6 +49,16 @@ export const jobStatusSchema = z.enum([
   "blocked_by_policy",
 ]);
 export type JobStatus = z.infer<typeof jobStatusSchema>;
+
+export const remoteExecutionStatusSchema = z.enum([
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "timed_out",
+  "canceled",
+]);
+export type RemoteExecutionStatus = z.infer<typeof remoteExecutionStatusSchema>;
 
 export const approvalStateSchema = z.enum(["not_required", "pending", "approved", "rejected"]);
 export type ApprovalState = z.infer<typeof approvalStateSchema>;
@@ -58,6 +69,7 @@ export type UsageStatus = z.infer<typeof usageStatusSchema>;
 export const eventTypeSchema = z.enum([
   "job.queued",
   "job.started",
+  "job.cancel_requested",
   "job.canceled",
   "job.updated",
   "job.completed",
@@ -196,6 +208,27 @@ export const chatMessageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
+export const remoteExecutionJournalSchema = z.object({
+  acceptedAt: z.string(),
+  adapterKind: z.literal("managed_vendor"),
+  cancelDispatchedAt: z.string().nullable(),
+  cancelRequestedAt: z.string().nullable(),
+  cursor: z.number().int().nonnegative(),
+  executionId: z.string(),
+  executorKind: z.enum(["local_process", "managed_vendor"]),
+  lastErrorCode: z.string().nullable(),
+  lastErrorMessage: z.string().nullable(),
+  lastPolledAt: z.string().nullable(),
+  remoteStatus: remoteExecutionStatusSchema,
+});
+export type RemoteExecutionJournal = z.infer<typeof remoteExecutionJournalSchema>;
+
+export const jobControlPayloadSchema = z.object({
+  cancelRequestedAt: z.string().nullable().optional(),
+  remoteExecution: remoteExecutionJournalSchema.nullable().optional(),
+});
+export type JobControlPayload = z.infer<typeof jobControlPayloadSchema>;
+
 export const jobSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
@@ -212,6 +245,10 @@ export const jobSchema = z.object({
   updatedAt: z.string(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
+  leaseOwner: z.string().nullable(),
+  leaseExpiresAt: z.string().nullable(),
+  lastHeartbeatAt: z.string().nullable(),
+  attemptCount: z.number().int().nonnegative(),
   errorCode: z.string().nullable(),
   errorMessage: z.string().nullable(),
   payload: z.record(z.string(), z.any()).default({}),

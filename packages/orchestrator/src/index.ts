@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FlaudeStore } from "@flaude/db";
 import {
   buildStaticPreview,
@@ -5,8 +6,10 @@ import {
   createDeployArtifact,
   executeSandboxCommand,
   type ExecutionConfig,
+  type RemoteExecutionLifecycleUpdate,
   type SandboxExecutionPolicy,
 } from "@flaude/execution";
+import type { RemoteExecutionJournal } from "@flaude/contracts";
 import { streamChatResponse, type RuntimeProviderConfig } from "@flaude/runtime";
 import { decryptSecret } from "@flaude/security";
 import type { ArtifactStore } from "@flaude/storage";
@@ -19,6 +22,9 @@ type OrchestratorConfig = {
   encryptionSecret: string;
   pollIntervalMs?: number;
   previewBasePath?: string;
+  workerId?: string;
+  jobLeaseDurationMs?: number;
+  jobLeaseHeartbeatMs?: number;
 };
 
 type WorkerLoop = {
@@ -27,6 +33,16 @@ type WorkerLoop = {
 
 type JobSummary = {
   payload: Record<string, unknown>;
+};
+
+type ClaimedJobContext = {
+  attemptCount: number;
+  leaseOwner: string;
+};
+
+type NormalizedJobControlPayload = {
+  cancelRequestedAt: string | null;
+  remoteExecution: RemoteExecutionJournal | null;
 };
 
 function getExecutionPolicyFromPayload(payload: Record<string, unknown>): SandboxExecutionPolicy {
@@ -56,6 +72,7 @@ function getExecutionPolicyFromPayload(payload: Record<string, unknown>): Sandbo
 }
 
 export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
+  const workerId = config.workerId ?? `worker_${randomUUID()}`;
   let stopped = false;
   let active = false;
 
@@ -67,7 +84,10 @@ export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
     active = true;
     try {
       while (!stopped) {
-        const processed = await processNextJob(config);
+        const processed = await processNextJob({
+          ...config,
+          workerId,
+        });
         if (!processed) {
           break;
         }
@@ -93,20 +113,60 @@ export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
 }
 
 export async function processNextJob(config: OrchestratorConfig) {
-  const job = await config.store.claimNextQueuedJob();
-  if (!job) {
+  const workerId = config.workerId ?? "worker_default";
+  const jobLeaseDurationMs = config.jobLeaseDurationMs ?? 15_000;
+  const jobLeaseHeartbeatMs = Math.max(
+    1_000,
+    Math.min(config.jobLeaseHeartbeatMs ?? Math.floor(jobLeaseDurationMs / 3), jobLeaseDurationMs - 1_000),
+  );
+  const claimed = await config.store.claimNextRunnableJob(workerId, jobLeaseDurationMs);
+  if (!claimed) {
     return false;
   }
+  const { claimedFromStatus, job } = claimed;
+  const claimContext: ClaimedJobContext = {
+    attemptCount: job.attemptCount,
+    leaseOwner: workerId,
+  };
 
-  await config.store.appendEvent({
-    workspaceId: job.workspaceId,
-    entityType: "job",
-    entityId: job.id,
-    eventType: "job.started",
-    payload: { type: job.type },
-  });
+  const leaseHeartbeat = startJobLeaseHeartbeat(
+    config.store,
+    job.id,
+    claimContext.leaseOwner,
+    claimContext.attemptCount,
+    jobLeaseDurationMs,
+    jobLeaseHeartbeatMs,
+  );
 
   try {
+    await config.store.appendEvent(
+      claimedFromStatus === "queued"
+        ? {
+            workspaceId: job.workspaceId,
+            entityType: "job",
+            entityId: job.id,
+            eventType: "job.started",
+            payload: {
+              attemptCount: job.attemptCount,
+              leaseOwner: job.leaseOwner,
+              type: job.type,
+            },
+          }
+        : {
+            workspaceId: job.workspaceId,
+            entityType: "job",
+            entityId: job.id,
+            eventType: "job.updated",
+            payload: {
+              attemptCount: job.attemptCount,
+              leaseOwner: job.leaseOwner,
+              recovered: true,
+              status: job.status,
+              type: job.type,
+            },
+          },
+    );
+
     let summary: JobSummary | null = null;
 
     switch (job.type) {
@@ -114,7 +174,7 @@ export async function processNextJob(config: OrchestratorConfig) {
         summary = await handleChatJob(config, job);
         break;
       case "sandbox_command":
-        summary = await handleCommandJob(config, job);
+        summary = await handleCommandJob(config, job, claimContext);
         break;
       case "build":
         summary = await handleBuildJob(config, job, false);
@@ -131,10 +191,18 @@ export async function processNextJob(config: OrchestratorConfig) {
       return true;
     }
 
-    await config.store.updateJob(job.id, {
+    const completed = await config.store.updateClaimedJob(job.id, claimContext.leaseOwner, claimContext.attemptCount, {
+      errorCode: null,
+      errorMessage: null,
       finishedAt: new Date().toISOString(),
+      leaseExpiresAt: null,
+      leaseOwner: null,
+      payload: summary?.payload,
       status: "succeeded",
     });
+    if (!completed) {
+      return true;
+    }
 
     await config.store.appendEvent({
       workspaceId: job.workspaceId,
@@ -179,12 +247,17 @@ export async function processNextJob(config: OrchestratorConfig) {
             ? "canceled"
             : "failed";
 
-    await config.store.updateJob(job.id, {
+    const failed = await config.store.updateClaimedJob(job.id, claimContext.leaseOwner, claimContext.attemptCount, {
       errorCode: code,
       errorMessage: message,
       finishedAt: new Date().toISOString(),
+      leaseExpiresAt: null,
+      leaseOwner: null,
       status,
     });
+    if (!failed) {
+      return true;
+    }
 
     await config.store.appendEvent({
       workspaceId: job.workspaceId,
@@ -231,6 +304,8 @@ export async function processNextJob(config: OrchestratorConfig) {
     });
 
     return true;
+  } finally {
+    leaseHeartbeat.stop();
   }
 }
 
@@ -345,10 +420,30 @@ async function handleChatJob(
 async function handleCommandJob(
   config: OrchestratorConfig,
   job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never,
+  claimContext: ClaimedJobContext,
 ): Promise<JobSummary> {
   const project = job.projectId ? await config.store.getProject(job.projectId) : null;
   const files = project ? await config.store.listProjectFiles(project.id) : [];
   const executionPolicy = getExecutionPolicyFromPayload(job.payload);
+  const control = getJobControlPayload(job.payload);
+  const usageEntryId = String(job.payload.usageEntryId ?? "");
+
+  if (job.attemptCount > 1 && !control.remoteExecution) {
+    throw Object.assign(
+      new Error("Worker restarted before the sandbox execution handle could be persisted safely."),
+      { code: "stale_state" },
+    );
+  }
+
+  if (control.cancelRequestedAt && !control.remoteExecution) {
+    if (usageEntryId) {
+      await config.store.settleUsageEntry(usageEntryId, 0, 0, "reversed", {
+        settlementSource: "canceled",
+      });
+    }
+
+    throw Object.assign(new Error("Run canceled by user."), { code: "job_canceled" });
+  }
 
   const startedAt = Date.now();
   const result = await executeSandboxCommand(
@@ -370,10 +465,29 @@ async function handleCommandJob(
         payload: { line },
       });
     },
-    async () => (await config.store.getJob(job.id))?.status === "canceled",
+    async () => isJobCancelRequested(await config.store.getJob(job.id)),
+    {
+      lifecycle: {
+        onAccepted: async (journal) => {
+          await persistJobRemoteExecution(config.store, job.id, claimContext, journal, control.cancelRequestedAt ?? null);
+        },
+        onCancelSent: async (update) => {
+          await persistJobRemoteExecution(config.store, job.id, claimContext, update, control.cancelRequestedAt ?? null);
+        },
+        onPoll: async (update) => {
+          await persistJobRemoteExecution(config.store, job.id, claimContext, update, control.cancelRequestedAt ?? null);
+        },
+      },
+      resumeRemoteExecution: control.remoteExecution
+        ? {
+            cancelDispatchedAt: control.remoteExecution.cancelDispatchedAt,
+            cursor: control.remoteExecution.cursor,
+            executionId: control.remoteExecution.executionId,
+          }
+        : null,
+    },
   );
 
-  const usageEntryId = String(job.payload.usageEntryId ?? "");
   if (result.canceled) {
     if (usageEntryId) {
       await config.store.settleUsageEntry(usageEntryId, 0, 0, "reversed", {
@@ -414,6 +528,7 @@ async function handleCommandJob(
       exitCode: result.exitCode,
       logBytes: result.logBytes,
       manifestPath: result.manifestPath,
+      remoteExecution: getJobControlPayload((await config.store.getJob(job.id))?.payload ?? {}).remoteExecution,
       timedOut: result.timedOut,
       truncated: result.truncated,
       usageEntryId: usageEntryId || null,
@@ -590,4 +705,94 @@ function getErrorCode(error: unknown) {
     return error.code;
   }
   return "job_failed";
+}
+
+function getJobControlPayload(payload: Record<string, unknown>): NormalizedJobControlPayload {
+  const rawRemote = payload.remoteExecution;
+  const remoteExecution =
+    rawRemote && typeof rawRemote === "object" && isRemoteExecutionJournal(rawRemote as Record<string, unknown>)
+      ? (rawRemote as RemoteExecutionJournal)
+      : null;
+  const cancelRequestedAt =
+    typeof payload.cancelRequestedAt === "string"
+      ? payload.cancelRequestedAt
+      : remoteExecution?.cancelRequestedAt ?? null;
+
+  return {
+    cancelRequestedAt,
+    remoteExecution,
+  };
+}
+
+function isRemoteExecutionJournal(value: Record<string, unknown>): value is RemoteExecutionJournal {
+  return (
+    value.adapterKind === "managed_vendor" &&
+    (value.cancelDispatchedAt === null || typeof value.cancelDispatchedAt === "string") &&
+    (value.cancelRequestedAt === null || typeof value.cancelRequestedAt === "string") &&
+    typeof value.executionId === "string" &&
+    typeof value.cursor === "number" &&
+    (value.executorKind === "local_process" || value.executorKind === "managed_vendor") &&
+    (value.remoteStatus === "queued" ||
+      value.remoteStatus === "running" ||
+      value.remoteStatus === "succeeded" ||
+      value.remoteStatus === "failed" ||
+      value.remoteStatus === "timed_out" ||
+      value.remoteStatus === "canceled") &&
+    typeof value.acceptedAt === "string"
+  );
+}
+
+function isJobCancelRequested(
+  job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? T : never,
+) {
+  if (!job) {
+    return false;
+  }
+
+  return Boolean(getJobControlPayload(job.payload).cancelRequestedAt || job.status === "canceling");
+}
+
+async function persistJobRemoteExecution(
+  store: FlaudeStore,
+  jobId: string,
+  claimContext: ClaimedJobContext,
+  update: RemoteExecutionJournal | RemoteExecutionLifecycleUpdate,
+  fallbackCancelRequestedAt: string | null,
+) {
+  const patched = await store.patchJobRemoteExecution(
+    jobId,
+    claimContext.leaseOwner,
+    claimContext.attemptCount,
+    update,
+    fallbackCancelRequestedAt,
+  );
+  if (!patched) {
+    throw Object.assign(new Error("Job lost its remote execution lease before journal persistence."), {
+      code: "stale_state",
+    });
+  }
+}
+
+function startJobLeaseHeartbeat(
+  store: FlaudeStore,
+  jobId: string,
+  leaseOwner: string,
+  expectedAttemptCount: number,
+  leaseDurationMs: number,
+  heartbeatMs: number,
+) {
+  const interval = setInterval(() => {
+    void store.renewJobLease(jobId, leaseOwner, expectedAttemptCount, leaseDurationMs).then((renewed) => {
+      if (!renewed) {
+        clearInterval(interval);
+      }
+    });
+  }, heartbeatMs);
+  interval.unref();
+
+  return {
+    stop: () => {
+      clearInterval(interval);
+    },
+  };
 }

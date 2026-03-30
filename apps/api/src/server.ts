@@ -6,6 +6,7 @@ import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { jwtVerify, SignJWT } from "jose";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { remoteExecutionJournalSchema } from "@flaude/contracts";
 import type { ProviderId, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
 import { createDenyAllExecutionPolicy } from "@flaude/execution";
@@ -1219,25 +1220,85 @@ export async function buildServer(configInput?: AppConfig) {
     if (["succeeded", "failed", "canceled", "timed_out", "blocked_by_policy"].includes(job.status)) {
       return { job };
     }
+
+    if ((job.status === "running" || job.status === "canceling" || job.status === "awaiting_input") && job.type !== "sandbox_command") {
+      throwApiError(request, 409, "cancel_unsupported", "This running job type cannot be canceled safely yet.");
+    }
+
+    if (job.status === "queued") {
+      const updated = await store.updateJob(job.id, {
+        errorCode: "job_canceled",
+        errorMessage: "Run canceled by user.",
+        finishedAt: new Date().toISOString(),
+        status: "canceled",
+      });
+      await store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityId: job.id,
+        entityType: "job",
+        eventType: "job.updated",
+        payload: { status: "canceled" },
+      });
+      await store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityId: job.id,
+        entityType: "job",
+        eventType: "job.canceled",
+        payload: { status: "canceled" },
+      });
+      return { job: updated };
+    }
+
+    const existingCancelRequestedAt = getJobCancelRequestedAt(job.payload);
+    if (existingCancelRequestedAt) {
+      if (job.status === "running" || job.status === "awaiting_input") {
+        const remoteExecution = getRemoteExecutionPayload(job.payload);
+        const updated = await store.updateJob(job.id, {
+          status: "canceling",
+          payload: {
+            cancelRequestedAt: existingCancelRequestedAt,
+            ...(remoteExecution
+              ? {
+                  remoteExecution: {
+                    ...remoteExecution,
+                    cancelRequestedAt: existingCancelRequestedAt,
+                  },
+                }
+              : {}),
+          },
+        });
+        return { job: updated };
+      }
+
+      return { job };
+    }
+
+    const cancelRequestedAt = new Date().toISOString();
+    const remoteExecution = getRemoteExecutionPayload(job.payload);
     const updated = await store.updateJob(job.id, {
-      errorCode: "job_canceled",
-      errorMessage: "Run canceled by user.",
-      finishedAt: new Date().toISOString(),
-      status: "canceled",
+      status: "canceling",
+      payload: {
+        cancelRequestedAt,
+        ...(remoteExecution
+          ? {
+              remoteExecution: {
+                ...remoteExecution,
+                cancelRequestedAt,
+              },
+            }
+          : {}),
+      },
     });
     await store.appendEvent({
       workspaceId: job.workspaceId,
       entityId: job.id,
       entityType: "job",
-      eventType: "job.updated",
-      payload: { status: "canceled" },
-    });
-    await store.appendEvent({
-      workspaceId: job.workspaceId,
-      entityId: job.id,
-      entityType: "job",
-      eventType: "job.canceled",
-      payload: { status: "canceled" },
+      eventType: "job.cancel_requested",
+      payload: {
+        cancelRequested: true,
+        cancelRequestedAt,
+        status: updated?.status ?? "canceling",
+      },
     });
     return { job: updated };
   });
@@ -1563,7 +1624,7 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     return {
-      activeJobCount: jobs.filter((job) => ["queued", "running", "awaiting_input"].includes(job.status)).length,
+      activeJobCount: jobs.filter((job) => ["queued", "running", "canceling", "awaiting_input"].includes(job.status)).length,
       recentJobs: jobs.slice(0, 10),
       recentRiskEvents: riskEvents.slice(0, 10),
       usageSummary,
@@ -1952,4 +2013,18 @@ function getQueryParam(request: FastifyRequest, key: string, fallback?: string |
 function getIdempotencyKey(request: FastifyRequest) {
   const header = request.headers["idempotency-key"];
   return typeof header === "string" ? header : `generated_${request.id}`;
+}
+
+function getJobCancelRequestedAt(payload: Record<string, unknown>) {
+  if (typeof payload.cancelRequestedAt === "string") {
+    return payload.cancelRequestedAt;
+  }
+
+  const remoteExecution = getRemoteExecutionPayload(payload);
+  return typeof remoteExecution?.cancelRequestedAt === "string" ? remoteExecution.cancelRequestedAt : null;
+}
+
+function getRemoteExecutionPayload(payload: Record<string, unknown>) {
+  const parsed = remoteExecutionJournalSchema.safeParse(payload.remoteExecution);
+  return parsed.success ? parsed.data : null;
 }

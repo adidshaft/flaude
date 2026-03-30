@@ -32,7 +32,13 @@ import {
   getWorkerModeLabel,
 } from "../../src/lib/execution-posture";
 import { draftStore } from "../../src/lib/drafts";
-import { buildJobSummary, getJobStatusLabel, isTerminalJobStatus, summarizeJobEvent } from "../../src/lib/jobs";
+import {
+  buildJobSummary,
+  getJobStatusLabel,
+  isJobCancelRequested,
+  isTerminalJobStatus,
+  summarizeJobEvent,
+} from "../../src/lib/jobs";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
@@ -47,6 +53,8 @@ function getRunProgress(status: string | null) {
       return 0.18;
     case "running":
       return 0.62;
+    case "canceling":
+      return 0.76;
     case "awaiting_input":
       return 0.82;
     case "succeeded":
@@ -203,6 +211,7 @@ export default function RunsScreen() {
     jobsQuery.data?.jobs.find((job) => job.id === activeJobId) ??
     jobsQuery.data?.jobs[0] ??
     null;
+  const activeJobCancelRequested = isJobCancelRequested(activeJob);
   const health = healthQuery.data ?? null;
   const selectedJobErrorLabel = getRunErrorLabel(activeJob?.errorCode ?? null, activeJob?.status ?? "");
 
@@ -274,8 +283,8 @@ export default function RunsScreen() {
 
       <Card variant="subtle">
         <InlineRow>
-          <Pill tone={activeJob ? getJobStatusTone(activeJob.status) : "neutral"}>
-            {activeJob ? getJobStatusLabel(activeJob.status) : "no run selected"}
+          <Pill tone={activeJob ? (activeJobCancelRequested ? "warning" : getJobStatusTone(activeJob.status)) : "neutral"}>
+            {activeJob ? getJobStatusLabel(activeJob.status, activeJob) : "no run selected"}
           </Pill>
           <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
           <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
@@ -316,19 +325,21 @@ export default function RunsScreen() {
                 ? activeJob.errorMessage
                 : activeJob?.payload.previewUrl
                   ? String(activeJob.payload.previewUrl)
+                  : activeJobCancelRequested
+                    ? "Cancellation was requested. Flaude is waiting for the sandbox to confirm termination."
                   : "Queued, running, and completed states stream from the job record."
           }
           label="Selected job"
-          tone={activeJob ? getJobStatusTone(activeJob.status) : "neutral"}
+          tone={activeJob ? (activeJobCancelRequested ? "warning" : getJobStatusTone(activeJob.status)) : "neutral"}
           value={getRunProgress(activeJob?.status ?? null)}
         />
         <InlineRow>
           <ActionButton
-            disabled={canceling || !activeJob || isTerminalJobStatus(activeJob.status)}
+            disabled={canceling || !activeJob || isTerminalJobStatus(activeJob.status) || activeJobCancelRequested}
             onPress={() => void cancelActiveJob()}
             tone="danger"
           >
-            {canceling ? "Canceling..." : "Cancel run"}
+            {canceling ? "Canceling..." : activeJobCancelRequested ? "Cancellation pending" : "Cancel run"}
           </ActionButton>
           <ActionButton
             onPress={() =>
