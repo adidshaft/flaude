@@ -78,3 +78,14 @@ Policies:
 - `policy_blocked`
 - `sandbox_failed`
 - `network_unavailable`
+
+## Current Support Matrix
+
+| Provider | Status In Repo | Notes |
+| --- | --- | --- |
+| `mock` | fully implemented | Default end-to-end path for tests and local verification, including streaming and usage settlement. |
+| `openai` | catalog + config wiring | Selectable in UI and runtime catalog; live invocation is intentionally gated behind env and adapter hardening. |
+| `anthropic` | catalog + config wiring | Same posture as OpenAI for MVP codebase. |
+| `gemini` | catalog + config wiring | Same posture as OpenAI for MVP codebase. |
+
+The current repo therefore demonstrates the full product loop with the mock provider while preserving the provider-neutral abstractions and settings surface required for real keyed adapters.

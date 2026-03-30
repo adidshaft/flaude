@@ -1,0 +1,1965 @@
+import { mkdir } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import type {
+  ApprovalState,
+  ChatMessage,
+  ChatSession,
+  Job,
+  JobStatus,
+  JobType,
+  Notification,
+  Project,
+  ProjectFile,
+  ProviderId,
+  RiskEvent,
+  Role,
+  StreamEvent,
+  UsageLedgerEntry,
+  UsageStatus,
+  User,
+  Workspace,
+  WorkspaceStatus,
+} from "@flaude/contracts";
+import { defaultWorkspaceLimits, hashToken } from "@flaude/security";
+
+type JsonRecord = Record<string, unknown>;
+
+type SessionRecord = {
+  id: string;
+  userId: string;
+  deviceId: string;
+  refreshTokenHash: string;
+  createdAt: string;
+  expiresAt: string;
+  lastSeenAt: string;
+  revokedAt: string | null;
+  stepUpUntil: string | null;
+  lastIp: string | null;
+  lastUserAgent: string | null;
+  riskScore: number;
+};
+
+type ProviderKeyRecord = {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  providerId: ProviderId;
+  label: string;
+  secretCiphertext: string;
+  secretHint: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type ArtifactRecord = {
+  id: string;
+  workspaceId: string;
+  projectId: string | null;
+  jobId: string | null;
+  kind: "preview" | "build" | "deploy" | "log";
+  path: string;
+  contentType: string;
+  sizeBytes: number;
+  createdAt: string;
+  expiresAt: string | null;
+  metadata: JsonRecord;
+};
+
+type IdempotencyRecord = {
+  id: string;
+  scope: string;
+  keyHash: string;
+  requestHash: string;
+  responseJson: JsonRecord | null;
+  createdAt: string;
+};
+
+type CreateWorkspaceInput = {
+  name: string;
+  ownerUserId: string;
+  dailyBudgetCents?: number;
+  dailyTokenLimit?: number;
+};
+
+type CreateProjectInput = {
+  workspaceId: string;
+  name: string;
+  type: Project["type"];
+  previewUrl?: string | null;
+};
+
+type CreateChatSessionInput = {
+  workspaceId: string;
+  projectId?: string | null;
+  title: string;
+  providerId: ProviderId;
+  modelId: string;
+};
+
+type CreateJobInput = {
+  workspaceId: string;
+  projectId?: string | null;
+  chatSessionId?: string | null;
+  type: JobType;
+  requestedBy: string;
+  command?: string | null;
+  providerId?: ProviderId | null;
+  modelId?: string | null;
+  approvalState?: ApprovalState;
+  idempotencyKey: string;
+  payload?: JsonRecord;
+};
+
+type UpdateJobInput = {
+  status?: JobStatus;
+  approvalState?: ApprovalState;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  payload?: JsonRecord;
+};
+
+type CreateUsageEntryInput = {
+  workspaceId: string;
+  userId: string;
+  jobId?: string | null;
+  providerId?: ProviderId | null;
+  modelId?: string | null;
+  category: UsageLedgerEntry["category"];
+  estimateTokens?: number;
+  actualTokens?: number;
+  estimateCostCents?: number;
+  actualCostCents?: number;
+  status?: UsageStatus;
+};
+
+type CreateNotificationInput = {
+  workspaceId: string;
+  userId: string;
+  title: string;
+  body: string;
+  kind: Notification["kind"];
+  entityType: Notification["entityType"];
+  entityId: string;
+  payload?: JsonRecord;
+};
+
+type CreateRiskEventInput = {
+  workspaceId: string;
+  userId?: string | null;
+  jobId?: string | null;
+  severity: RiskEvent["severity"];
+  score: number;
+  reason: string;
+  action: RiskEvent["action"];
+  payload?: JsonRecord;
+};
+
+type AppendEventInput = {
+  workspaceId: string;
+  entityType: StreamEvent["entityType"];
+  entityId: string;
+  eventType: StreamEvent["eventType"];
+  payload?: JsonRecord;
+};
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function dateKey(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+
+function parseJson<T>(value: unknown, fallback: T): T {
+  if (value === null || value === undefined) {
+    return fallback;
+  }
+
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  if (typeof value === "object") {
+    return value as T;
+  }
+
+  return fallback;
+}
+
+function stringifyJson(value: unknown) {
+  return JSON.stringify(value ?? {});
+}
+
+export class FlaudeStore {
+  private constructor(private readonly db: PGlite) {}
+
+  static async create(dataDir: string) {
+    const resolved = resolve(dataDir);
+    await mkdir(dirname(resolved), { recursive: true });
+    const db = new PGlite(resolved);
+    const store = new FlaudeStore(db);
+    await store.init();
+    return store;
+  }
+
+  async close() {
+    await this.db.close();
+  }
+
+  private async init() {
+    await this.db.exec(`
+      create table if not exists users (
+        id text primary key,
+        email text not null unique,
+        name text not null,
+        role text not null,
+        password_hash text not null,
+        created_at text not null
+      );
+
+      create table if not exists sessions (
+        id text primary key,
+        user_id text not null,
+        device_id text not null,
+        refresh_token_hash text not null unique,
+        created_at text not null,
+        expires_at text not null,
+        last_seen_at text not null,
+        revoked_at text,
+        step_up_until text,
+        last_ip text,
+        last_user_agent text,
+        risk_score integer not null default 0
+      );
+
+      create table if not exists workspaces (
+        id text primary key,
+        name text not null,
+        status text not null,
+        daily_budget_cents integer not null,
+        daily_token_limit integer not null,
+        created_at text not null
+      );
+
+      create table if not exists memberships (
+        id text primary key,
+        workspace_id text not null,
+        user_id text not null,
+        role text not null,
+        created_at text not null,
+        unique(workspace_id, user_id)
+      );
+
+      create table if not exists projects (
+        id text primary key,
+        workspace_id text not null,
+        name text not null,
+        type text not null,
+        preview_url text,
+        created_at text not null
+      );
+
+      create table if not exists project_files (
+        id text primary key,
+        project_id text not null,
+        path text not null,
+        content text not null,
+        updated_at text not null,
+        unique(project_id, path)
+      );
+
+      create table if not exists chat_sessions (
+        id text primary key,
+        workspace_id text not null,
+        project_id text,
+        title text not null,
+        provider_id text not null,
+        model_id text not null,
+        created_at text not null,
+        updated_at text not null
+      );
+
+      create table if not exists messages (
+        id text primary key,
+        chat_session_id text not null,
+        role text not null,
+        content text not null,
+        metadata jsonb not null default '{}'::jsonb,
+        created_at text not null
+      );
+
+      create table if not exists jobs (
+        id text primary key,
+        workspace_id text not null,
+        project_id text,
+        chat_session_id text,
+        type text not null,
+        status text not null,
+        approval_state text not null,
+        command text,
+        provider_id text,
+        model_id text,
+        requested_by text not null,
+        idempotency_key text not null,
+        payload jsonb not null default '{}'::jsonb,
+        created_at text not null,
+        updated_at text not null,
+        started_at text,
+        finished_at text,
+        error_code text,
+        error_message text
+      );
+
+      create index if not exists idx_jobs_status_created_at on jobs(status, created_at);
+      create index if not exists idx_jobs_workspace_created_at on jobs(workspace_id, created_at);
+
+      create table if not exists events (
+        id text primary key,
+        workspace_id text not null,
+        entity_type text not null,
+        entity_id text not null,
+        seq integer not null,
+        event_type text not null,
+        payload jsonb not null default '{}'::jsonb,
+        created_at text not null,
+        unique(entity_type, entity_id, seq)
+      );
+
+      create index if not exists idx_events_entity on events(entity_type, entity_id, seq);
+
+      create table if not exists usage_entries (
+        id text primary key,
+        workspace_id text not null,
+        user_id text not null,
+        job_id text,
+        provider_id text,
+        model_id text,
+        category text not null,
+        estimate_tokens integer not null default 0,
+        actual_tokens integer not null default 0,
+        estimate_cost_cents integer not null default 0,
+        actual_cost_cents integer not null default 0,
+        status text not null,
+        created_at text not null
+      );
+
+      create index if not exists idx_usage_workspace_created_at on usage_entries(workspace_id, created_at);
+
+      create table if not exists notifications (
+        id text primary key,
+        workspace_id text not null,
+        user_id text not null,
+        title text not null,
+        body text not null,
+        kind text not null,
+        entity_type text not null,
+        entity_id text not null,
+        read_at text,
+        created_at text not null,
+        payload jsonb not null default '{}'::jsonb
+      );
+
+      create table if not exists risk_events (
+        id text primary key,
+        workspace_id text not null,
+        user_id text,
+        job_id text,
+        severity text not null,
+        score integer not null,
+        reason text not null,
+        action text not null,
+        created_at text not null,
+        payload jsonb not null default '{}'::jsonb
+      );
+
+      create table if not exists provider_keys (
+        id text primary key,
+        workspace_id text not null,
+        user_id text not null,
+        provider_id text not null,
+        label text not null,
+        secret_ciphertext text not null,
+        secret_hint text not null,
+        created_at text not null,
+        updated_at text not null,
+        unique(workspace_id, provider_id)
+      );
+
+      create table if not exists artifacts (
+        id text primary key,
+        workspace_id text not null,
+        project_id text,
+        job_id text,
+        kind text not null,
+        path text not null,
+        content_type text not null,
+        size_bytes integer not null,
+        created_at text not null,
+        expires_at text,
+        metadata jsonb not null default '{}'::jsonb
+      );
+
+      create table if not exists idempotency_keys (
+        id text primary key,
+        scope text not null,
+        key_hash text not null,
+        request_hash text not null,
+        response_json jsonb,
+        created_at text not null,
+        unique(scope, key_hash)
+      );
+    `);
+  }
+
+  async registerUser(input: { email: string; name: string; passwordHash: string; role?: Role }) {
+    const existing = await this.getUserByEmail(input.email);
+    if (existing) {
+      throw new Error("USER_EXISTS");
+    }
+
+    const createdAt = nowIso();
+    const user: User = {
+      id: `user_${randomUUID()}`,
+      email: input.email.toLowerCase(),
+      name: input.name,
+      role: input.role ?? "owner",
+      createdAt,
+    };
+
+    await this.db.query(
+      `insert into users (id, email, name, role, password_hash, created_at)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [user.id, user.email, user.name, user.role, input.passwordHash, createdAt],
+    );
+
+    return user;
+  }
+
+  async getUserByEmail(email: string) {
+    const result = await this.db.query<{
+      id: string;
+      email: string;
+      name: string;
+      role: Role;
+      created_at: string;
+      password_hash: string;
+    }>(
+      `select id, email, name, role, created_at, password_hash from users where email = $1 limit 1`,
+      [email.toLowerCase()],
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      return null;
+    }
+
+    return {
+      passwordHash: row.password_hash,
+      user: {
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        role: row.role,
+        createdAt: row.created_at,
+      } satisfies User,
+    };
+  }
+
+  async getUserById(userId: string) {
+    const result = await this.db.query<{ id: string; email: string; name: string; role: Role; created_at: string }>(
+      `select id, email, name, role, created_at from users where id = $1 limit 1`,
+      [userId],
+    );
+    const row = result.rows[0];
+    return row
+      ? ({
+          id: row.id,
+          email: row.email,
+          name: row.name,
+          role: row.role,
+          createdAt: row.created_at,
+        } satisfies User)
+      : null;
+  }
+
+  async getUserAuthById(userId: string) {
+    const result = await this.db.query<{
+      id: string;
+      email: string;
+      name: string;
+      role: Role;
+      created_at: string;
+      password_hash: string;
+    }>(`select id, email, name, role, created_at, password_hash from users where id = $1 limit 1`, [userId]);
+
+    const row = result.rows[0];
+    if (!row) {
+      return null;
+    }
+
+    return {
+      passwordHash: row.password_hash,
+      user: {
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        role: row.role,
+        createdAt: row.created_at,
+      } satisfies User,
+    };
+  }
+
+  async createSession(input: {
+    userId: string;
+    deviceId: string;
+    refreshToken: string;
+    expiresAt: string;
+    ip?: string | null;
+    userAgent?: string | null;
+  }) {
+    const now = nowIso();
+    const session: SessionRecord = {
+      id: `session_${randomUUID()}`,
+      userId: input.userId,
+      deviceId: input.deviceId,
+      refreshTokenHash: hashToken(input.refreshToken),
+      createdAt: now,
+      expiresAt: input.expiresAt,
+      lastSeenAt: now,
+      revokedAt: null,
+      stepUpUntil: null,
+      lastIp: input.ip ?? null,
+      lastUserAgent: input.userAgent ?? null,
+      riskScore: 0,
+    };
+
+    await this.db.query(
+      `insert into sessions (
+        id, user_id, device_id, refresh_token_hash, created_at, expires_at, last_seen_at,
+        revoked_at, step_up_until, last_ip, last_user_agent, risk_score
+      ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        session.id,
+        session.userId,
+        session.deviceId,
+        session.refreshTokenHash,
+        session.createdAt,
+        session.expiresAt,
+        session.lastSeenAt,
+        session.revokedAt,
+        session.stepUpUntil,
+        session.lastIp,
+        session.lastUserAgent,
+        session.riskScore,
+      ],
+    );
+
+    return session;
+  }
+
+  async getSessionById(sessionId: string) {
+    const result = await this.db.query<{
+      id: string;
+      user_id: string;
+      device_id: string;
+      refresh_token_hash: string;
+      created_at: string;
+      expires_at: string;
+      last_seen_at: string;
+      revoked_at: string | null;
+      step_up_until: string | null;
+      last_ip: string | null;
+      last_user_agent: string | null;
+      risk_score: number;
+    }>(`select * from sessions where id = $1 limit 1`, [sessionId]);
+
+    const row = result.rows[0];
+    return row ? this.mapSession(row) : null;
+  }
+
+  async getSessionByRefreshToken(refreshToken: string) {
+    const result = await this.db.query<{
+      id: string;
+      user_id: string;
+      device_id: string;
+      refresh_token_hash: string;
+      created_at: string;
+      expires_at: string;
+      last_seen_at: string;
+      revoked_at: string | null;
+      step_up_until: string | null;
+      last_ip: string | null;
+      last_user_agent: string | null;
+      risk_score: number;
+    }>(`select * from sessions where refresh_token_hash = $1 limit 1`, [hashToken(refreshToken)]);
+
+    const row = result.rows[0];
+    return row ? this.mapSession(row) : null;
+  }
+
+  async rotateSessionRefreshToken(sessionId: string, refreshToken: string, expiresAt: string) {
+    const now = nowIso();
+    await this.db.query(
+      `update sessions
+         set refresh_token_hash = $2, expires_at = $3, last_seen_at = $4
+       where id = $1`,
+      [sessionId, hashToken(refreshToken), expiresAt, now],
+    );
+  }
+
+  async markSessionStepUp(sessionId: string, stepUpUntil: string) {
+    await this.db.query(`update sessions set step_up_until = $2 where id = $1`, [sessionId, stepUpUntil]);
+  }
+
+  async touchSession(sessionId: string, ip?: string | null, userAgent?: string | null) {
+    await this.db.query(
+      `update sessions
+         set last_seen_at = $2, last_ip = $3, last_user_agent = $4
+       where id = $1`,
+      [sessionId, nowIso(), ip ?? null, userAgent ?? null],
+    );
+  }
+
+  async revokeSession(sessionId: string) {
+    await this.db.query(`update sessions set revoked_at = $2 where id = $1`, [sessionId, nowIso()]);
+  }
+
+  async listWorkspacesForUser(userId: string) {
+    const result = await this.db.query<{
+      id: string;
+      name: string;
+      status: WorkspaceStatus;
+      daily_budget_cents: number;
+      daily_token_limit: number;
+      created_at: string;
+    }>(
+      `select w.*
+         from workspaces w
+         inner join memberships m on m.workspace_id = w.id
+        where m.user_id = $1
+        order by w.created_at asc`,
+      [userId],
+    );
+
+    return result.rows.map((row) => this.mapWorkspace(row));
+  }
+
+  async createWorkspace(input: CreateWorkspaceInput) {
+    const createdAt = nowIso();
+    const workspace: Workspace = {
+      id: `workspace_${randomUUID()}`,
+      name: input.name,
+      status: "active",
+      dailyBudgetCents: input.dailyBudgetCents ?? defaultWorkspaceLimits.dailyBudgetCents,
+      dailyTokenLimit: input.dailyTokenLimit ?? defaultWorkspaceLimits.dailyTokenLimit,
+      createdAt,
+    };
+
+    await this.db.query(
+      `insert into workspaces (id, name, status, daily_budget_cents, daily_token_limit, created_at)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [
+        workspace.id,
+        workspace.name,
+        workspace.status,
+        workspace.dailyBudgetCents,
+        workspace.dailyTokenLimit,
+        workspace.createdAt,
+      ],
+    );
+
+    await this.db.query(
+      `insert into memberships (id, workspace_id, user_id, role, created_at)
+       values ($1, $2, $3, $4, $5)`,
+      [`membership_${randomUUID()}`, workspace.id, input.ownerUserId, "owner", createdAt],
+    );
+
+    return workspace;
+  }
+
+  async getWorkspaceById(workspaceId: string) {
+    const result = await this.db.query<{
+      id: string;
+      name: string;
+      status: WorkspaceStatus;
+      daily_budget_cents: number;
+      daily_token_limit: number;
+      created_at: string;
+    }>(`select * from workspaces where id = $1 limit 1`, [workspaceId]);
+
+    const row = result.rows[0];
+    return row ? this.mapWorkspace(row) : null;
+  }
+
+  async getMembership(userId: string, workspaceId: string) {
+    const result = await this.db.query<{ role: Role }>(
+      `select role from memberships where user_id = $1 and workspace_id = $2 limit 1`,
+      [userId, workspaceId],
+    );
+
+    return result.rows[0]?.role ?? null;
+  }
+
+  async suspendWorkspace(workspaceId: string) {
+    await this.db.query(`update workspaces set status = 'suspended' where id = $1`, [workspaceId]);
+  }
+
+  async listProjects(workspaceId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      name: string;
+      type: Project["type"];
+      preview_url: string | null;
+      created_at: string;
+    }>(`select * from projects where workspace_id = $1 order by created_at asc`, [workspaceId]);
+
+    return result.rows.map((row) => this.mapProject(row));
+  }
+
+  async getProject(projectId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      name: string;
+      type: Project["type"];
+      preview_url: string | null;
+      created_at: string;
+    }>(`select * from projects where id = $1 limit 1`, [projectId]);
+    const row = result.rows[0];
+    return row ? this.mapProject(row) : null;
+  }
+
+  async createProject(input: CreateProjectInput) {
+    const project: Project = {
+      id: `project_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      name: input.name,
+      type: input.type,
+      previewUrl: input.previewUrl ?? null,
+      createdAt: nowIso(),
+    };
+
+    await this.db.query(
+      `insert into projects (id, workspace_id, name, type, preview_url, created_at)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [project.id, project.workspaceId, project.name, project.type, project.previewUrl, project.createdAt],
+    );
+
+    return project;
+  }
+
+  async updateProjectPreview(projectId: string, previewUrl: string | null) {
+    await this.db.query(`update projects set preview_url = $2 where id = $1`, [projectId, previewUrl]);
+  }
+
+  async listProjectFiles(projectId: string) {
+    const result = await this.db.query<{
+      id: string;
+      project_id: string;
+      path: string;
+      content: string;
+      updated_at: string;
+    }>(`select * from project_files where project_id = $1 order by path asc`, [projectId]);
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      projectId: row.project_id,
+      path: row.path,
+      content: row.content,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  async upsertProjectFile(projectId: string, path: string, content: string) {
+    const existing = await this.db.query<{ id: string }>(
+      `select id from project_files where project_id = $1 and path = $2 limit 1`,
+      [projectId, path],
+    );
+    const updatedAt = nowIso();
+    const id = existing.rows[0]?.id ?? `file_${randomUUID()}`;
+    if (existing.rows[0]) {
+      await this.db.query(
+        `update project_files set content = $3, updated_at = $4 where id = $1 and project_id = $2`,
+        [id, projectId, content, updatedAt],
+      );
+    } else {
+      await this.db.query(
+        `insert into project_files (id, project_id, path, content, updated_at)
+         values ($1, $2, $3, $4, $5)`,
+        [id, projectId, path, content, updatedAt],
+      );
+    }
+
+    return {
+      id,
+      projectId,
+      path,
+      content,
+      updatedAt,
+    } satisfies ProjectFile;
+  }
+
+  async createChatSession(input: CreateChatSessionInput) {
+    const createdAt = nowIso();
+    const session: ChatSession = {
+      id: `chat_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      projectId: input.projectId ?? null,
+      title: input.title,
+      providerId: input.providerId,
+      modelId: input.modelId,
+      createdAt,
+      updatedAt: createdAt,
+    };
+
+    await this.db.query(
+      `insert into chat_sessions (id, workspace_id, project_id, title, provider_id, model_id, created_at, updated_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        session.id,
+        session.workspaceId,
+        session.projectId,
+        session.title,
+        session.providerId,
+        session.modelId,
+        session.createdAt,
+        session.updatedAt,
+      ],
+    );
+
+    return session;
+  }
+
+  async getChatSession(chatSessionId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      title: string;
+      provider_id: ProviderId;
+      model_id: string;
+      created_at: string;
+      updated_at: string;
+    }>(`select * from chat_sessions where id = $1 limit 1`, [chatSessionId]);
+    const row = result.rows[0];
+    return row ? this.mapChatSession(row) : null;
+  }
+
+  async listChatSessions(workspaceId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      title: string;
+      provider_id: ProviderId;
+      model_id: string;
+      created_at: string;
+      updated_at: string;
+    }>(`select * from chat_sessions where workspace_id = $1 order by updated_at desc`, [workspaceId]);
+
+    return result.rows.map((row) => this.mapChatSession(row));
+  }
+
+  async listChatMessages(chatSessionId: string) {
+    const result = await this.db.query<{
+      id: string;
+      chat_session_id: string;
+      role: ChatMessage["role"];
+      content: string;
+      metadata: unknown;
+      created_at: string;
+    }>(`select * from messages where chat_session_id = $1 order by created_at asc`, [chatSessionId]);
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      chatSessionId: row.chat_session_id,
+      role: row.role,
+      content: row.content,
+      metadata: parseJson(row.metadata, {}),
+      createdAt: row.created_at,
+    }));
+  }
+
+  async createMessage(
+    chatSessionId: string,
+    role: ChatMessage["role"],
+    content: string,
+    metadata: JsonRecord = {},
+  ) {
+    const message: ChatMessage = {
+      id: `message_${randomUUID()}`,
+      chatSessionId,
+      role,
+      content,
+      metadata,
+      createdAt: nowIso(),
+    };
+
+    await this.db.query(
+      `insert into messages (id, chat_session_id, role, content, metadata, created_at)
+       values ($1, $2, $3, $4, $5::jsonb, $6)`,
+      [message.id, message.chatSessionId, message.role, message.content, stringifyJson(message.metadata), message.createdAt],
+    );
+
+    await this.db.query(`update chat_sessions set updated_at = $2 where id = $1`, [chatSessionId, message.createdAt]);
+
+    return message;
+  }
+
+  async createJob(input: CreateJobInput) {
+    const timestamp = nowIso();
+    const job: Job = {
+      id: `job_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      projectId: input.projectId ?? null,
+      chatSessionId: input.chatSessionId ?? null,
+      type: input.type,
+      status: "queued",
+      approvalState: input.approvalState ?? "not_required",
+      command: input.command ?? null,
+      providerId: input.providerId ?? null,
+      modelId: input.modelId ?? null,
+      requestedBy: input.requestedBy,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      startedAt: null,
+      finishedAt: null,
+      errorCode: null,
+      errorMessage: null,
+      payload: input.payload ?? {},
+    };
+
+    await this.db.query(
+      `insert into jobs (
+        id, workspace_id, project_id, chat_session_id, type, status, approval_state,
+        command, provider_id, model_id, requested_by, idempotency_key, payload,
+        created_at, updated_at, started_at, finished_at, error_code, error_message
+      ) values (
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, $13::jsonb,
+        $14, $15, $16, $17, $18, $19
+      )`,
+      [
+        job.id,
+        job.workspaceId,
+        job.projectId,
+        job.chatSessionId,
+        job.type,
+        job.status,
+        job.approvalState,
+        job.command,
+        job.providerId,
+        job.modelId,
+        job.requestedBy,
+        input.idempotencyKey,
+        stringifyJson(job.payload),
+        job.createdAt,
+        job.updatedAt,
+        job.startedAt,
+        job.finishedAt,
+        job.errorCode,
+        job.errorMessage,
+      ],
+    );
+
+    return job;
+  }
+
+  async findJobByIdempotency(workspaceId: string, idempotencyKey: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      chat_session_id: string | null;
+      type: JobType;
+      status: JobStatus;
+      approval_state: ApprovalState;
+      command: string | null;
+      provider_id: ProviderId | null;
+      model_id: string | null;
+      requested_by: string;
+      payload: unknown;
+      created_at: string;
+      updated_at: string;
+      started_at: string | null;
+      finished_at: string | null;
+      error_code: string | null;
+      error_message: string | null;
+    }>(
+      `select * from jobs where workspace_id = $1 and idempotency_key = $2 order by created_at desc limit 1`,
+      [workspaceId, idempotencyKey],
+    );
+
+    const row = result.rows[0];
+    return row ? this.mapJob(row) : null;
+  }
+
+  async getJob(jobId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      chat_session_id: string | null;
+      type: JobType;
+      status: JobStatus;
+      approval_state: ApprovalState;
+      command: string | null;
+      provider_id: ProviderId | null;
+      model_id: string | null;
+      requested_by: string;
+      payload: unknown;
+      created_at: string;
+      updated_at: string;
+      started_at: string | null;
+      finished_at: string | null;
+      error_code: string | null;
+      error_message: string | null;
+    }>(`select * from jobs where id = $1 limit 1`, [jobId]);
+    const row = result.rows[0];
+    return row ? this.mapJob(row) : null;
+  }
+
+  async listJobs(workspaceId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      chat_session_id: string | null;
+      type: JobType;
+      status: JobStatus;
+      approval_state: ApprovalState;
+      command: string | null;
+      provider_id: ProviderId | null;
+      model_id: string | null;
+      requested_by: string;
+      payload: unknown;
+      created_at: string;
+      updated_at: string;
+      started_at: string | null;
+      finished_at: string | null;
+      error_code: string | null;
+      error_message: string | null;
+    }>(
+      `select * from jobs where workspace_id = $1 order by created_at desc limit 100`,
+      [workspaceId],
+    );
+
+    return result.rows.map((row) => this.mapJob(row));
+  }
+
+  async countActiveJobs(workspaceId: string) {
+    const result = await this.db.query<{ count: number }>(
+      `select count(*)::int as count
+         from jobs
+        where workspace_id = $1 and status in ('queued', 'running', 'awaiting_input')`,
+      [workspaceId],
+    );
+    return result.rows[0]?.count ?? 0;
+  }
+
+  async countRecentMatchingMessages(workspaceId: string, content: string, withinMinutes = 30) {
+    const since = new Date(Date.now() - withinMinutes * 60_000).toISOString();
+    const result = await this.db.query<{ count: number }>(
+      `select count(*)::int as count
+         from messages m
+         inner join chat_sessions c on c.id = m.chat_session_id
+        where c.workspace_id = $1 and m.role = 'user' and m.content = $2 and m.created_at >= $3`,
+      [workspaceId, content, since],
+    );
+    return result.rows[0]?.count ?? 0;
+  }
+
+  async claimNextQueuedJob() {
+    const candidate = await this.db.query<{ id: string }>(
+      `select id from jobs where status = 'queued' order by created_at asc limit 1`,
+    );
+    const id = candidate.rows[0]?.id;
+    if (!id) {
+      return null;
+    }
+
+    const startedAt = nowIso();
+    await this.db.query(
+      `update jobs
+         set status = 'running', started_at = $2, updated_at = $2
+       where id = $1 and status = 'queued'`,
+      [id, startedAt],
+    );
+
+    return this.getJob(id);
+  }
+
+  async updateJob(jobId: string, input: UpdateJobInput) {
+    const existing = await this.getJob(jobId);
+    if (!existing) {
+      return null;
+    }
+
+    const payload = input.payload ? { ...existing.payload, ...input.payload } : existing.payload;
+    await this.db.query(
+      `update jobs
+         set status = $2,
+             approval_state = $3,
+             started_at = $4,
+             finished_at = $5,
+             error_code = $6,
+             error_message = $7,
+             payload = $8::jsonb,
+             updated_at = $9
+       where id = $1`,
+      [
+        jobId,
+        input.status ?? existing.status,
+        input.approvalState ?? existing.approvalState,
+        input.startedAt ?? existing.startedAt,
+        input.finishedAt ?? existing.finishedAt,
+        input.errorCode ?? existing.errorCode,
+        input.errorMessage ?? existing.errorMessage,
+        stringifyJson(payload),
+        nowIso(),
+      ],
+    );
+
+    return this.getJob(jobId);
+  }
+
+  async appendEvent(input: AppendEventInput) {
+    const seqResult = await this.db.query<{ seq: number }>(
+      `select coalesce(max(seq), -1)::int + 1 as seq
+         from events
+        where entity_type = $1 and entity_id = $2`,
+      [input.entityType, input.entityId],
+    );
+    const seq = seqResult.rows[0]?.seq ?? 0;
+    const event: StreamEvent = {
+      id: `event_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      seq,
+      eventType: input.eventType,
+      createdAt: nowIso(),
+      payload: input.payload ?? {},
+    };
+
+    await this.db.query(
+      `insert into events (id, workspace_id, entity_type, entity_id, seq, event_type, payload, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+      [
+        event.id,
+        event.workspaceId,
+        event.entityType,
+        event.entityId,
+        event.seq,
+        event.eventType,
+        stringifyJson(event.payload),
+        event.createdAt,
+      ],
+    );
+
+    return event;
+  }
+
+  async listEvents(entityType: StreamEvent["entityType"], entityId: string, afterSeq = -1) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      entity_type: StreamEvent["entityType"];
+      entity_id: string;
+      seq: number;
+      event_type: StreamEvent["eventType"];
+      payload: unknown;
+      created_at: string;
+    }>(
+      `select *
+         from events
+        where entity_type = $1 and entity_id = $2 and seq > $3
+        order by seq asc
+        limit 200`,
+      [entityType, entityId, afterSeq],
+    );
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      seq: row.seq,
+      eventType: row.event_type,
+      createdAt: row.created_at,
+      payload: parseJson(row.payload, {}),
+    }));
+  }
+
+  async createUsageEntry(input: CreateUsageEntryInput) {
+    const entry: UsageLedgerEntry = {
+      id: `usage_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      jobId: input.jobId ?? null,
+      providerId: input.providerId ?? null,
+      modelId: input.modelId ?? null,
+      category: input.category,
+      estimateTokens: input.estimateTokens ?? 0,
+      actualTokens: input.actualTokens ?? 0,
+      estimateCostCents: input.estimateCostCents ?? 0,
+      actualCostCents: input.actualCostCents ?? 0,
+      status: input.status ?? "estimated",
+      createdAt: nowIso(),
+    };
+
+    await this.db.query(
+      `insert into usage_entries (
+        id, workspace_id, user_id, job_id, provider_id, model_id, category,
+        estimate_tokens, actual_tokens, estimate_cost_cents, actual_cost_cents, status, created_at
+      ) values (
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, $13
+      )`,
+      [
+        entry.id,
+        entry.workspaceId,
+        entry.userId,
+        entry.jobId,
+        entry.providerId,
+        entry.modelId,
+        entry.category,
+        entry.estimateTokens,
+        entry.actualTokens,
+        entry.estimateCostCents,
+        entry.actualCostCents,
+        entry.status,
+        entry.createdAt,
+      ],
+    );
+
+    return entry;
+  }
+
+  async settleUsageEntry(
+    usageId: string,
+    actualTokens: number,
+    actualCostCents: number,
+    status: UsageStatus = "settled",
+  ) {
+    await this.db.query(
+      `update usage_entries
+         set actual_tokens = $2, actual_cost_cents = $3, status = $4
+       where id = $1`,
+      [usageId, actualTokens, actualCostCents, status],
+    );
+  }
+
+  async listUsageEntries(workspaceId: string, limit = 100) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string;
+      job_id: string | null;
+      provider_id: ProviderId | null;
+      model_id: string | null;
+      category: UsageLedgerEntry["category"];
+      estimate_tokens: number;
+      actual_tokens: number;
+      estimate_cost_cents: number;
+      actual_cost_cents: number;
+      status: UsageStatus;
+      created_at: string;
+    }>(
+      `select *
+         from usage_entries
+        where workspace_id = $1
+        order by created_at desc
+        limit $2`,
+      [workspaceId, limit],
+    );
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      userId: row.user_id,
+      jobId: row.job_id,
+      providerId: row.provider_id,
+      modelId: row.model_id,
+      category: row.category,
+      estimateTokens: row.estimate_tokens,
+      actualTokens: row.actual_tokens,
+      estimateCostCents: row.estimate_cost_cents,
+      actualCostCents: row.actual_cost_cents,
+      status: row.status,
+      createdAt: row.created_at,
+    }));
+  }
+
+  async getUsageSummary(workspaceId: string, day = dateKey()) {
+    const start = `${day}T00:00:00.000Z`;
+    const end = `${day}T23:59:59.999Z`;
+    const result = await this.db.query<{
+      estimated_cost_cents: number;
+      settled_cost_cents: number;
+      estimated_tokens: number;
+      settled_tokens: number;
+    }>(
+      `select
+         coalesce(sum(estimate_cost_cents), 0)::int as estimated_cost_cents,
+         coalesce(sum(actual_cost_cents), 0)::int as settled_cost_cents,
+         coalesce(sum(estimate_tokens), 0)::int as estimated_tokens,
+         coalesce(sum(actual_tokens), 0)::int as settled_tokens
+       from usage_entries
+       where workspace_id = $1 and created_at >= $2 and created_at <= $3`,
+      [workspaceId, start, end],
+    );
+
+    const workspace = await this.getWorkspaceById(workspaceId);
+    if (!workspace) {
+      return null;
+    }
+
+    const row = result.rows[0] ?? {
+      estimated_cost_cents: 0,
+      settled_cost_cents: 0,
+      estimated_tokens: 0,
+      settled_tokens: 0,
+    };
+
+    return {
+      workspaceId,
+      day,
+      estimatedCostCents: row.estimated_cost_cents,
+      settledCostCents: row.settled_cost_cents,
+      estimatedTokens: row.estimated_tokens,
+      settledTokens: row.settled_tokens,
+      dailyBudgetCents: workspace.dailyBudgetCents,
+      dailyTokenLimit: workspace.dailyTokenLimit,
+    };
+  }
+
+  async createNotification(input: CreateNotificationInput) {
+    const notification: Notification = {
+      id: `notification_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      title: input.title,
+      body: input.body,
+      kind: input.kind,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      readAt: null,
+      createdAt: nowIso(),
+      payload: input.payload ?? {},
+    };
+
+    await this.db.query(
+      `insert into notifications (
+        id, workspace_id, user_id, title, body, kind, entity_type, entity_id, read_at, created_at, payload
+      ) values (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb
+      )`,
+      [
+        notification.id,
+        notification.workspaceId,
+        notification.userId,
+        notification.title,
+        notification.body,
+        notification.kind,
+        notification.entityType,
+        notification.entityId,
+        notification.readAt,
+        notification.createdAt,
+        stringifyJson(notification.payload),
+      ],
+    );
+
+    return notification;
+  }
+
+  async listNotifications(userId: string, workspaceId?: string | null) {
+    const result = workspaceId
+      ? await this.db.query<{
+          id: string;
+          workspace_id: string;
+          user_id: string;
+          title: string;
+          body: string;
+          kind: Notification["kind"];
+          entity_type: Notification["entityType"];
+          entity_id: string;
+          read_at: string | null;
+          created_at: string;
+          payload: unknown;
+        }>(
+          `select *
+             from notifications
+            where user_id = $1 and workspace_id = $2
+            order by created_at desc`,
+          [userId, workspaceId],
+        )
+      : await this.db.query<{
+          id: string;
+          workspace_id: string;
+          user_id: string;
+          title: string;
+          body: string;
+          kind: Notification["kind"];
+          entity_type: Notification["entityType"];
+          entity_id: string;
+          read_at: string | null;
+          created_at: string;
+          payload: unknown;
+        }>(
+          `select *
+             from notifications
+            where user_id = $1
+            order by created_at desc`,
+          [userId],
+        );
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      userId: row.user_id,
+      title: row.title,
+      body: row.body,
+      kind: row.kind,
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      readAt: row.read_at,
+      createdAt: row.created_at,
+      payload: parseJson(row.payload, {}),
+    }));
+  }
+
+  async markNotificationRead(notificationId: string, userId: string) {
+    await this.db.query(`update notifications set read_at = $3 where id = $1 and user_id = $2`, [
+      notificationId,
+      userId,
+      nowIso(),
+    ]);
+  }
+
+  async createRiskEvent(input: CreateRiskEventInput) {
+    const riskEvent: RiskEvent = {
+      id: `risk_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      userId: input.userId ?? null,
+      jobId: input.jobId ?? null,
+      severity: input.severity,
+      score: input.score,
+      reason: input.reason,
+      action: input.action,
+      createdAt: nowIso(),
+    };
+
+    await this.db.query(
+      `insert into risk_events (
+        id, workspace_id, user_id, job_id, severity, score, reason, action, created_at, payload
+      ) values (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb
+      )`,
+      [
+        riskEvent.id,
+        riskEvent.workspaceId,
+        riskEvent.userId,
+        riskEvent.jobId,
+        riskEvent.severity,
+        riskEvent.score,
+        riskEvent.reason,
+        riskEvent.action,
+        riskEvent.createdAt,
+        stringifyJson(input.payload ?? {}),
+      ],
+    );
+
+    return riskEvent;
+  }
+
+  async listRiskEvents(workspaceId?: string | null) {
+    const result = workspaceId
+      ? await this.db.query<{
+          id: string;
+          workspace_id: string;
+          user_id: string | null;
+          job_id: string | null;
+          severity: RiskEvent["severity"];
+          score: number;
+          reason: string;
+          action: RiskEvent["action"];
+          created_at: string;
+        }>(`select * from risk_events where workspace_id = $1 order by created_at desc`, [workspaceId])
+      : await this.db.query<{
+          id: string;
+          workspace_id: string;
+          user_id: string | null;
+          job_id: string | null;
+          severity: RiskEvent["severity"];
+          score: number;
+          reason: string;
+          action: RiskEvent["action"];
+          created_at: string;
+        }>(`select * from risk_events order by created_at desc limit 200`);
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      userId: row.user_id,
+      jobId: row.job_id,
+      severity: row.severity,
+      score: row.score,
+      reason: row.reason,
+      action: row.action,
+      createdAt: row.created_at,
+    }));
+  }
+
+  async saveProviderKey(record: Omit<ProviderKeyRecord, "id" | "createdAt" | "updatedAt">) {
+    const existing = await this.db.query<{ id: string }>(
+      `select id from provider_keys where workspace_id = $1 and provider_id = $2 limit 1`,
+      [record.workspaceId, record.providerId],
+    );
+    const timestamp = nowIso();
+    const id = existing.rows[0]?.id ?? `provider_key_${randomUUID()}`;
+
+    if (existing.rows[0]) {
+      await this.db.query(
+        `update provider_keys
+           set user_id = $3,
+               label = $4,
+               secret_ciphertext = $5,
+               secret_hint = $6,
+               updated_at = $7
+         where id = $1 and workspace_id = $2`,
+        [
+          id,
+          record.workspaceId,
+          record.userId,
+          record.label,
+          record.secretCiphertext,
+          record.secretHint,
+          timestamp,
+        ],
+      );
+    } else {
+      await this.db.query(
+        `insert into provider_keys (
+          id, workspace_id, user_id, provider_id, label, secret_ciphertext, secret_hint, created_at, updated_at
+        ) values (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9
+        )`,
+        [
+          id,
+          record.workspaceId,
+          record.userId,
+          record.providerId,
+          record.label,
+          record.secretCiphertext,
+          record.secretHint,
+          timestamp,
+          timestamp,
+        ],
+      );
+    }
+
+    return this.getProviderKey(record.workspaceId, record.providerId);
+  }
+
+  async listProviderKeys(workspaceId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string;
+      provider_id: ProviderId;
+      label: string;
+      secret_hint: string;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `select id, workspace_id, user_id, provider_id, label, secret_hint, created_at, updated_at
+         from provider_keys
+        where workspace_id = $1
+        order by updated_at desc`,
+      [workspaceId],
+    );
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      userId: row.user_id,
+      providerId: row.provider_id,
+      label: row.label,
+      secretHint: row.secret_hint,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  async getProviderKey(workspaceId: string, providerId: ProviderId) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string;
+      provider_id: ProviderId;
+      label: string;
+      secret_ciphertext: string;
+      secret_hint: string;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `select * from provider_keys where workspace_id = $1 and provider_id = $2 limit 1`,
+      [workspaceId, providerId],
+    );
+    const row = result.rows[0];
+    return row
+      ? ({
+          id: row.id,
+          workspaceId: row.workspace_id,
+          userId: row.user_id,
+          providerId: row.provider_id,
+          label: row.label,
+          secretCiphertext: row.secret_ciphertext,
+          secretHint: row.secret_hint,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        } satisfies ProviderKeyRecord)
+      : null;
+  }
+
+  async getIdempotency(scope: string, key: string, requestHash: string) {
+    const result = await this.db.query<{
+      id: string;
+      scope: string;
+      key_hash: string;
+      request_hash: string;
+      response_json: unknown;
+      created_at: string;
+    }>(
+      `select * from idempotency_keys where scope = $1 and key_hash = $2 and request_hash = $3 limit 1`,
+      [scope, hashToken(key), requestHash],
+    );
+    const row = result.rows[0];
+    return row
+      ? ({
+          id: row.id,
+          scope: row.scope,
+          keyHash: row.key_hash,
+          requestHash: row.request_hash,
+          responseJson: parseJson(row.response_json, null),
+          createdAt: row.created_at,
+        } satisfies IdempotencyRecord)
+      : null;
+  }
+
+  async saveIdempotency(scope: string, key: string, requestHash: string, responseJson: JsonRecord | null) {
+    const record: IdempotencyRecord = {
+      id: `idem_${randomUUID()}`,
+      scope,
+      keyHash: hashToken(key),
+      requestHash,
+      responseJson,
+      createdAt: nowIso(),
+    };
+
+    await this.db.query(
+      `insert into idempotency_keys (id, scope, key_hash, request_hash, response_json, created_at)
+       values ($1, $2, $3, $4, $5::jsonb, $6)
+       on conflict (scope, key_hash) do update
+         set request_hash = excluded.request_hash,
+             response_json = excluded.response_json`,
+      [record.id, record.scope, record.keyHash, record.requestHash, stringifyJson(responseJson), record.createdAt],
+    );
+
+    return record;
+  }
+
+  async createArtifact(record: Omit<ArtifactRecord, "id" | "createdAt">) {
+    const artifact: ArtifactRecord = {
+      id: `artifact_${randomUUID()}`,
+      workspaceId: record.workspaceId,
+      projectId: record.projectId,
+      jobId: record.jobId,
+      kind: record.kind,
+      path: record.path,
+      contentType: record.contentType,
+      sizeBytes: record.sizeBytes,
+      createdAt: nowIso(),
+      expiresAt: record.expiresAt,
+      metadata: record.metadata,
+    };
+
+    await this.db.query(
+      `insert into artifacts (
+        id, workspace_id, project_id, job_id, kind, path, content_type, size_bytes, created_at, expires_at, metadata
+      ) values (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb
+      )`,
+      [
+        artifact.id,
+        artifact.workspaceId,
+        artifact.projectId,
+        artifact.jobId,
+        artifact.kind,
+        artifact.path,
+        artifact.contentType,
+        artifact.sizeBytes,
+        artifact.createdAt,
+        artifact.expiresAt,
+        stringifyJson(artifact.metadata),
+      ],
+    );
+
+    return artifact;
+  }
+
+  async listArtifacts(projectId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      job_id: string | null;
+      kind: ArtifactRecord["kind"];
+      path: string;
+      content_type: string;
+      size_bytes: number;
+      created_at: string;
+      expires_at: string | null;
+      metadata: unknown;
+    }>(`select * from artifacts where project_id = $1 order by created_at desc`, [projectId]);
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      projectId: row.project_id,
+      jobId: row.job_id,
+      kind: row.kind,
+      path: row.path,
+      contentType: row.content_type,
+      sizeBytes: row.size_bytes,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      metadata: parseJson(row.metadata, {}),
+    }));
+  }
+
+  async getArtifact(artifactId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      job_id: string | null;
+      kind: ArtifactRecord["kind"];
+      path: string;
+      content_type: string;
+      size_bytes: number;
+      created_at: string;
+      expires_at: string | null;
+      metadata: unknown;
+    }>(`select * from artifacts where id = $1 limit 1`, [artifactId]);
+    const row = result.rows[0];
+    return row
+      ? ({
+          id: row.id,
+          workspaceId: row.workspace_id,
+          projectId: row.project_id,
+          jobId: row.job_id,
+          kind: row.kind,
+          path: row.path,
+          contentType: row.content_type,
+          sizeBytes: row.size_bytes,
+          createdAt: row.created_at,
+          expiresAt: row.expires_at,
+          metadata: parseJson(row.metadata, {}),
+        } satisfies ArtifactRecord)
+      : null;
+  }
+
+  async seedStarterProject(workspaceId: string) {
+    const existing = await this.listProjects(workspaceId);
+    if (existing.length > 0) {
+      return existing[0];
+    }
+
+    const project = await this.createProject({
+      workspaceId,
+      name: "Starter Preview",
+      type: "website",
+    });
+
+    await this.upsertProjectFile(
+      project.id,
+      "index.html",
+      `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Flaude Starter</title>
+    <style>
+      body {
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        margin: 0;
+        background: linear-gradient(135deg, #fef6e8, #f7e6d3);
+        color: #1f1a17;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+      }
+      main {
+        background: rgba(255, 255, 255, 0.78);
+        padding: 2rem;
+        border-radius: 1.5rem;
+        max-width: 28rem;
+        box-shadow: 0 24px 64px rgba(96, 57, 31, 0.15);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p>Flaude preview artifact</p>
+      <h1>Hello from your mobile workspace.</h1>
+      <p>Edit project files, run build jobs, and reopen this preview from the phone.</p>
+    </main>
+  </body>
+</html>`,
+    );
+
+    return project;
+  }
+
+  private mapWorkspace(row: {
+    id: string;
+    name: string;
+    status: WorkspaceStatus;
+    daily_budget_cents: number;
+    daily_token_limit: number;
+    created_at: string;
+  }): Workspace {
+    return {
+      id: row.id,
+      name: row.name,
+      status: row.status,
+      dailyBudgetCents: row.daily_budget_cents,
+      dailyTokenLimit: row.daily_token_limit,
+      createdAt: row.created_at,
+    };
+  }
+
+  private mapProject(row: {
+    id: string;
+    workspace_id: string;
+    name: string;
+    type: Project["type"];
+    preview_url: string | null;
+    created_at: string;
+  }): Project {
+    return {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      name: row.name,
+      type: row.type,
+      previewUrl: row.preview_url,
+      createdAt: row.created_at,
+    };
+  }
+
+  private mapChatSession(row: {
+    id: string;
+    workspace_id: string;
+    project_id: string | null;
+    title: string;
+    provider_id: ProviderId;
+    model_id: string;
+    created_at: string;
+    updated_at: string;
+  }): ChatSession {
+    return {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      projectId: row.project_id,
+      title: row.title,
+      providerId: row.provider_id,
+      modelId: row.model_id,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private mapJob(row: {
+    id: string;
+    workspace_id: string;
+    project_id: string | null;
+    chat_session_id: string | null;
+    type: JobType;
+    status: JobStatus;
+    approval_state: ApprovalState;
+    command: string | null;
+    provider_id: ProviderId | null;
+    model_id: string | null;
+    requested_by: string;
+    payload: unknown;
+    created_at: string;
+    updated_at: string;
+    started_at: string | null;
+    finished_at: string | null;
+    error_code: string | null;
+    error_message: string | null;
+  }): Job {
+    return {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      projectId: row.project_id,
+      chatSessionId: row.chat_session_id,
+      type: row.type,
+      status: row.status,
+      approvalState: row.approval_state,
+      command: row.command,
+      providerId: row.provider_id,
+      modelId: row.model_id,
+      requestedBy: row.requested_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      startedAt: row.started_at,
+      finishedAt: row.finished_at,
+      errorCode: row.error_code,
+      errorMessage: row.error_message,
+      payload: parseJson(row.payload, {}),
+    };
+  }
+
+  private mapSession(row: {
+    id: string;
+    user_id: string;
+    device_id: string;
+    refresh_token_hash: string;
+    created_at: string;
+    expires_at: string;
+    last_seen_at: string;
+    revoked_at: string | null;
+    step_up_until: string | null;
+    last_ip: string | null;
+    last_user_agent: string | null;
+    risk_score: number;
+  }): SessionRecord {
+    return {
+      id: row.id,
+      userId: row.user_id,
+      deviceId: row.device_id,
+      refreshTokenHash: row.refresh_token_hash,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      lastSeenAt: row.last_seen_at,
+      revokedAt: row.revoked_at,
+      stepUpUntil: row.step_up_until,
+      lastIp: row.last_ip,
+      lastUserAgent: row.last_user_agent,
+      riskScore: row.risk_score,
+    };
+  }
+}

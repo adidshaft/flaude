@@ -1,0 +1,374 @@
+import type { FlaudeStore } from "@flaude/db";
+import {
+  buildStaticPreview,
+  createDeployArtifact,
+  executeSandboxCommand,
+  type ExecutionConfig,
+} from "@flaude/execution";
+import { streamChatResponse, type RuntimeProviderConfig } from "@flaude/runtime";
+
+type OrchestratorConfig = {
+  store: FlaudeStore;
+  runtimeConfig: RuntimeProviderConfig;
+  executionConfig: ExecutionConfig;
+  pollIntervalMs?: number;
+  previewBasePath?: string;
+};
+
+type WorkerLoop = {
+  stop: () => void;
+};
+
+export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
+  let stopped = false;
+  let active = false;
+
+  const tick = async () => {
+    if (stopped || active) {
+      return;
+    }
+
+    active = true;
+    try {
+      while (!stopped) {
+        const processed = await processNextJob(config);
+        if (!processed) {
+          break;
+        }
+      }
+    } finally {
+      active = false;
+    }
+
+    if (!stopped) {
+      setTimeout(() => {
+        void tick();
+      }, config.pollIntervalMs ?? 1000);
+    }
+  };
+
+  void tick();
+
+  return {
+    stop: () => {
+      stopped = true;
+    },
+  };
+}
+
+export async function processNextJob(config: OrchestratorConfig) {
+  const job = await config.store.claimNextQueuedJob();
+  if (!job) {
+    return false;
+  }
+
+  await config.store.appendEvent({
+    workspaceId: job.workspaceId,
+    entityType: "job",
+    entityId: job.id,
+    eventType: "job.started",
+    payload: { type: job.type },
+  });
+
+  try {
+    switch (job.type) {
+      case "chat_turn":
+        await handleChatJob(config, job);
+        break;
+      case "sandbox_command":
+        await handleCommandJob(config, job);
+        break;
+      case "build":
+        await handleBuildJob(config, job, false);
+        break;
+      case "deploy":
+        await handleBuildJob(config, job, true);
+        break;
+    }
+
+    await config.store.updateJob(job.id, {
+      finishedAt: new Date().toISOString(),
+      status: "succeeded",
+    });
+
+    await config.store.appendEvent({
+      workspaceId: job.workspaceId,
+      entityType: "job",
+      entityId: job.id,
+      eventType: "job.completed",
+      payload: { type: job.type },
+    });
+
+    await config.store.createNotification({
+      workspaceId: job.workspaceId,
+      userId: job.requestedBy,
+      title: `${capitalize(job.type)} completed`,
+      body: buildNotificationBody(job.type),
+      kind: "job",
+      entityType: "job",
+      entityId: job.id,
+    });
+
+    return true;
+  } catch (error) {
+    const code = getErrorCode(error);
+    const message = error instanceof Error ? error.message : "Unknown job failure.";
+    const status = code === "policy_blocked" ? "blocked_by_policy" : code === "timed_out" ? "timed_out" : "failed";
+
+    await config.store.updateJob(job.id, {
+      errorCode: code,
+      errorMessage: message,
+      finishedAt: new Date().toISOString(),
+      status,
+    });
+
+    await config.store.appendEvent({
+      workspaceId: job.workspaceId,
+      entityType: "job",
+      entityId: job.id,
+      eventType: code === "policy_blocked" ? "policy.blocked" : "job.failed",
+      payload: { message, code },
+    });
+
+    if (code === "policy_blocked") {
+      await config.store.createRiskEvent({
+        workspaceId: job.workspaceId,
+        userId: job.requestedBy,
+        jobId: job.id,
+        severity: "high",
+        score: 80,
+        reason: message,
+        action: "block",
+      });
+    }
+
+    await config.store.createNotification({
+      workspaceId: job.workspaceId,
+      userId: job.requestedBy,
+      title: `${capitalize(job.type)} failed`,
+      body: message,
+      kind: code === "policy_blocked" ? "policy" : "job",
+      entityType: "job",
+      entityId: job.id,
+      payload: { code },
+    });
+
+    return true;
+  }
+}
+
+async function handleChatJob(config: OrchestratorConfig, job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never) {
+  if (!job.chatSessionId) {
+    throw Object.assign(new Error("Chat job is missing a chat session."), { code: "stale_state" });
+  }
+
+  const chatSession = await config.store.getChatSession(job.chatSessionId);
+  const workspace = await config.store.getWorkspaceById(job.workspaceId);
+  const project = job.projectId ? await config.store.getProject(job.projectId) : null;
+  if (!chatSession || !workspace) {
+    throw Object.assign(new Error("Chat job lost its session or workspace state."), { code: "stale_state" });
+  }
+
+  const messages = await config.store.listChatMessages(chatSession.id);
+  const prompt = String(job.payload.prompt ?? "");
+
+  const result = await streamChatResponse(
+    {
+      providerId: job.providerId ?? chatSession.providerId,
+      modelId: job.modelId ?? chatSession.modelId,
+      prompt,
+      history: messages,
+      workspaceName: workspace.name,
+      projectName: project?.name ?? null,
+    },
+    config.runtimeConfig,
+    async (chunk) => {
+      await config.store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityType: "chat_session",
+        entityId: chatSession.id,
+        eventType: "chat.delta",
+        payload: {
+          jobId: job.id,
+          delta: chunk,
+        },
+      });
+    },
+  );
+
+  const message = await config.store.createMessage(chatSession.id, "assistant", result.content, {
+    jobId: job.id,
+    modelId: job.modelId,
+    providerId: job.providerId,
+  });
+
+  await config.store.appendEvent({
+    workspaceId: job.workspaceId,
+    entityType: "chat_session",
+    entityId: chatSession.id,
+    eventType: "chat.completed",
+    payload: {
+      jobId: job.id,
+      messageId: message.id,
+      content: result.content,
+    },
+  });
+
+  const usageEntryId = String(job.payload.usageEntryId ?? "");
+  if (usageEntryId) {
+    await config.store.settleUsageEntry(
+      usageEntryId,
+      result.usage.actualTotalTokens,
+      result.usage.actualCostCents,
+    );
+  }
+}
+
+async function handleCommandJob(config: OrchestratorConfig, job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never) {
+  const project = job.projectId ? await config.store.getProject(job.projectId) : null;
+  const files = project ? await config.store.listProjectFiles(project.id) : [];
+
+  const startedAt = Date.now();
+  const result = await executeSandboxCommand(
+    config.executionConfig,
+    {
+      workspaceId: job.workspaceId,
+      jobId: job.id,
+      command: job.command ?? "",
+      project,
+      files,
+    },
+    async (line) => {
+      await config.store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityType: "job",
+        entityId: job.id,
+        eventType: "run.log",
+        payload: { line },
+      });
+    },
+  );
+
+  if (result.timedOut) {
+    throw Object.assign(new Error("Command exceeded wall-time budget."), { code: "timed_out" });
+  }
+
+  if (result.exitCode !== 0) {
+    throw Object.assign(new Error(`Command exited with status ${result.exitCode}.`), { code: "sandbox_failed" });
+  }
+
+  const actualCostCents = Math.max(1, Math.ceil((Date.now() - startedAt) / 15_000));
+  const usageEntryId = String(job.payload.usageEntryId ?? "");
+  if (usageEntryId) {
+    await config.store.settleUsageEntry(
+      usageEntryId,
+      Math.max((job.command ?? "").length * 2, 32),
+      actualCostCents,
+    );
+  }
+}
+
+async function handleBuildJob(
+  config: OrchestratorConfig,
+  job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never,
+  deploy: boolean,
+) {
+  const project = job.projectId ? await config.store.getProject(job.projectId) : null;
+  if (!project) {
+    throw Object.assign(new Error("Build or deploy job is missing a project."), { code: "stale_state" });
+  }
+
+  const files = await config.store.listProjectFiles(project.id);
+  const build = await buildStaticPreview(
+    config.executionConfig,
+    job.id,
+    project,
+    files,
+    async (line) => {
+      await config.store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityType: "job",
+        entityId: job.id,
+        eventType: "run.log",
+        payload: { line },
+      });
+    },
+  );
+
+  const artifact = deploy
+    ? await (async () => {
+        const deployed = await createDeployArtifact(config.executionConfig, job.id, build.buildDirectory);
+        return config.store.createArtifact({
+          workspaceId: job.workspaceId,
+          projectId: project.id,
+          jobId: job.id,
+          kind: "deploy",
+          path: deployed.absolutePath,
+          contentType: "text/html",
+          sizeBytes: build.bytes,
+          expiresAt: null,
+          metadata: {
+            relativePath: deployed.relativePath,
+          },
+        });
+      })()
+    : await config.store.createArtifact({
+        workspaceId: job.workspaceId,
+        projectId: project.id,
+        jobId: job.id,
+        kind: "preview",
+        path: build.entryFile,
+        contentType: "text/html",
+        sizeBytes: build.bytes,
+        expiresAt: null,
+        metadata: {
+          buildDirectory: build.buildDirectory,
+        },
+      });
+
+  const previewUrl = `${config.previewBasePath ?? "/v1"}/artifacts/${artifact.id}/content`;
+  await config.store.updateProjectPreview(project.id, previewUrl);
+
+  await config.store.updateJob(job.id, {
+    payload: {
+      previewUrl,
+      artifactId: artifact.id,
+      artifactKind: deploy ? "deploy" : "preview",
+    },
+  });
+
+  const usageEntryId = String(job.payload.usageEntryId ?? "");
+  if (usageEntryId) {
+    await config.store.settleUsageEntry(
+      usageEntryId,
+      Math.max(files.reduce((sum, file) => sum + file.content.length, 0) / 4, 64),
+      deploy ? 25 : 12,
+    );
+  }
+}
+
+function capitalize(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
+}
+
+function buildNotificationBody(type: string) {
+  switch (type) {
+    case "chat_turn":
+      return "Your streamed response is ready for review.";
+    case "sandbox_command":
+      return "Your cloud-side command finished within the current safety policy.";
+    case "build":
+      return "A fresh preview artifact is available.";
+    case "deploy":
+      return "The latest deploy artifact is ready.";
+    default:
+      return "The requested job finished.";
+  }
+}
+
+function getErrorCode(error: unknown) {
+  if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
+    return error.code;
+  }
+  return "job_failed";
+}

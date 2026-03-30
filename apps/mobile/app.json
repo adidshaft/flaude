@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Flaude",
+    "slug": "flaude",
+    "scheme": "flaude",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "plugins": ["expo-router", "expo-secure-store", "expo-notifications"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

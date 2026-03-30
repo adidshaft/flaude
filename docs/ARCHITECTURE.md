@@ -50,6 +50,14 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - `packages/execution`: sandbox/build/deploy adapters and run lifecycle orchestration.
 - `packages/security`: quotas, idempotency, risk scoring, redaction, and policy helpers.
 
+## Current Repo Implementation
+
+- The control plane is implemented in `apps/api` with Fastify routes for auth, workspaces, projects, chat, runs, builds, deploys, usage, notifications, provider keys, artifacts, and operator actions.
+- The execution plane is implemented as shared orchestration plus a worker entrypoint in `apps/worker`. Local development defaults to an embedded worker loop inside the API for simplicity; the dedicated worker process can run separately when needed.
+- Local durable storage uses file-backed PGlite as a practical development stand-in for production Postgres. This is an explicit MVP tradeoff, not a claim that the local adapter matches production concurrency guarantees.
+- The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
+- Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the local runner later.
+
 ## Core Runtime Model
 
 ### Durable Objects

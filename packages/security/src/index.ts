@@ -1,0 +1,267 @@
+import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import { z } from "zod";
+
+const blockedCommandPatterns = [
+  /\bnmap\b/i,
+  /\bmasscan\b/i,
+  /\bnikto\b/i,
+  /\bhping3?\b/i,
+  /\biperf3?\b/i,
+  /\baircrack\b/i,
+  /\bhydra\b/i,
+  /\bhashcat\b/i,
+  /\bxmrig\b/i,
+  /\bminer\b/i,
+  /\bcurl\b/i,
+  /\bwget\b/i,
+  /\bnc\b/i,
+  /\bnetcat\b/i,
+  /\bssh\b/i,
+  /\bscp\b/i,
+  /\brsync\b/i,
+  /\bapt(-get)?\b/i,
+  /\byum\b/i,
+  /\bpacman\b/i,
+  /\bdocker\b/i,
+  /\bkubectl\b/i,
+];
+
+const approvalCommandPatterns = [
+  /\brm\b/i,
+  /\bgit\s+push\b/i,
+  /\bdeploy\b/i,
+  /\bnpm\s+publish\b/i,
+  /\bpnpm\s+publish\b/i,
+  /\bvercel\b/i,
+  /\bnetlify\b/i,
+];
+
+const allowedExecutables = new Set([
+  "ls",
+  "pwd",
+  "cat",
+  "echo",
+  "node",
+  "npm",
+  "pnpm",
+  "python",
+  "python3",
+  "git",
+  "find",
+  "rg",
+  "sed",
+  "sh",
+]);
+
+export const defaultWorkspaceLimits = {
+  dailyBudgetCents: 2500,
+  dailyTokenLimit: 500_000,
+  maxConcurrentJobs: 3,
+  maxProjectFiles: 200,
+  maxLogBytes: 256_000,
+  maxWallTimeMs: 120_000,
+  maxCommandLength: 512,
+};
+
+export type CommandClassification = {
+  allowed: boolean;
+  requiresApproval: boolean;
+  riskFlags: string[];
+  reason?: string;
+};
+
+export function fingerprintIdempotency(
+  scope: string,
+  key: string,
+  requestHash: string,
+): string {
+  return createHash("sha256").update(`${scope}:${key}:${requestHash}`).digest("hex");
+}
+
+export function hashToken(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const [salt, hash] = stored.split(":");
+  if (!salt || !hash) {
+    return false;
+  }
+  const candidate = scryptSync(password, salt, 64).toString("hex");
+  return candidate === hash;
+}
+
+export function classifyCommand(command: string): CommandClassification {
+  const trimmed = command.trim();
+  const riskFlags: string[] = [];
+
+  if (trimmed.length === 0) {
+    return {
+      allowed: false,
+      requiresApproval: false,
+      riskFlags: ["empty_command"],
+      reason: "Command cannot be empty.",
+    };
+  }
+
+  if (trimmed.length > defaultWorkspaceLimits.maxCommandLength) {
+    return {
+      allowed: false,
+      requiresApproval: false,
+      riskFlags: ["command_too_long"],
+      reason: "Command exceeds maximum length.",
+    };
+  }
+
+  for (const pattern of blockedCommandPatterns) {
+    if (pattern.test(trimmed)) {
+      return {
+        allowed: false,
+        requiresApproval: false,
+        riskFlags: ["blocked_pattern"],
+        reason: "Command matches a blocked network or abuse pattern.",
+      };
+    }
+  }
+
+  const executable = trimmed.split(/\s+/)[0] ?? "";
+  if (!allowedExecutables.has(executable)) {
+    return {
+      allowed: false,
+      requiresApproval: false,
+      riskFlags: ["unknown_executable"],
+      reason: `Executable '${executable}' is not permitted in the MVP sandbox policy.`,
+    };
+  }
+
+  const requiresApproval = approvalCommandPatterns.some((pattern) => pattern.test(trimmed));
+  if (requiresApproval) {
+    riskFlags.push("requires_approval");
+  }
+
+  return {
+    allowed: true,
+    requiresApproval,
+    riskFlags,
+  };
+}
+
+export type RiskScoreInput = {
+  estimatedTokens: number;
+  concurrentJobs: number;
+  repeatedPromptCount: number;
+  isStepUpFresh: boolean;
+  commandClassification?: CommandClassification;
+};
+
+export type RiskAction = "observe" | "step_up" | "block" | "suspend";
+export type RiskSeverity = "low" | "medium" | "high" | "critical";
+
+export function calculateRiskScore(input: RiskScoreInput) {
+  let score = 0;
+  const reasons: string[] = [];
+
+  if (input.estimatedTokens > 100_000) {
+    score += 30;
+    reasons.push("large_estimated_token_burn");
+  }
+
+  if (input.concurrentJobs >= defaultWorkspaceLimits.maxConcurrentJobs) {
+    score += 25;
+    reasons.push("concurrency_pressure");
+  }
+
+  if (input.repeatedPromptCount >= 3) {
+    score += 15;
+    reasons.push("repeated_expensive_requests");
+  }
+
+  if (!input.isStepUpFresh) {
+    score += 10;
+    reasons.push("missing_fresh_step_up");
+  }
+
+  if (input.commandClassification && !input.commandClassification.allowed) {
+    score += 40;
+    reasons.push("blocked_command");
+  }
+
+  if (input.commandClassification?.requiresApproval) {
+    score += 15;
+    reasons.push("approval_required");
+  }
+
+  const action: RiskAction =
+    score >= 80 ? "suspend" : score >= 60 ? "block" : score >= 35 ? "step_up" : "observe";
+  const severity: RiskSeverity =
+    score >= 80 ? "critical" : score >= 60 ? "high" : score >= 35 ? "medium" : "low";
+  return {
+    action,
+    reasons,
+    score: Math.min(score, 100),
+    severity,
+  };
+}
+
+export function checkBudget(input: {
+  estimatedCostCents: number;
+  estimatedTokens: number;
+  settledCostCents: number;
+  settledTokens: number;
+  dailyBudgetCents: number;
+  dailyTokenLimit: number;
+}) {
+  const nextCost = input.settledCostCents + input.estimatedCostCents;
+  const nextTokens = input.settledTokens + input.estimatedTokens;
+  return {
+    allowed: nextCost <= input.dailyBudgetCents && nextTokens <= input.dailyTokenLimit,
+    nextCost,
+    nextTokens,
+    costRemainingCents: Math.max(input.dailyBudgetCents - nextCost, 0),
+    tokensRemaining: Math.max(input.dailyTokenLimit - nextTokens, 0),
+  };
+}
+
+const secretRegexes = [
+  /sk-[a-z0-9]{16,}/gi,
+  /api[_-]?key["']?\s*[:=]\s*["'][^"']+["']/gi,
+  /Bearer\s+[A-Za-z0-9._-]+/g,
+];
+
+export function redactSensitiveText(value: string): string {
+  return secretRegexes.reduce((acc, regex) => acc.replace(regex, "[REDACTED]"), value);
+}
+
+export function encryptSecret(secret: string, encryptionKey: string): string {
+  const key = createHash("sha256").update(encryptionKey).digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, encrypted]).toString("base64");
+}
+
+export function decryptSecret(payload: string, encryptionKey: string): string {
+  const key = createHash("sha256").update(encryptionKey).digest();
+  const buffer = Buffer.from(payload, "base64");
+  const iv = buffer.subarray(0, 12);
+  const tag = buffer.subarray(12, 28);
+  const encrypted = buffer.subarray(28);
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return `${decipher.update(encrypted)}${decipher.final("utf8")}`;
+}
+
+const envSchema = z.object({
+  FLAUDE_JWT_SECRET: z.string().min(16),
+});
+
+export function validateSecurityEnv(input: unknown) {
+  return envSchema.parse(input);
+}

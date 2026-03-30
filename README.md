@@ -21,7 +21,14 @@ This repository is a greenfield MVP monorepo built around:
 
 1. Copy `.env.example` to `.env`.
 2. Install dependencies with `pnpm install`.
-3. Start the API and worker with `pnpm dev`.
-4. Start the mobile app from `apps/mobile`.
+3. Start the API with `pnpm --filter @flaude/api dev`.
+4. Start the worker separately with `pnpm --filter @flaude/worker dev`, or leave `FLAUDE_ENABLE_EMBEDDED_WORKER=true` for a single-process local loop.
+5. Start the mobile app with `pnpm --filter @flaude/mobile dev`.
+
+## Verification
+
+- `pnpm typecheck`
+- `pnpm test`
+- `pnpm build`
 
 The initial implementation defaults to local development adapters for storage and execution while preserving production-oriented boundaries for Postgres, managed sandbox vendors, and object storage.

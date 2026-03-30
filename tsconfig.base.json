@@ -18,6 +18,7 @@
       "@flaude/contracts": ["packages/contracts/src/index.ts"],
       "@flaude/db": ["packages/db/src/index.ts"],
       "@flaude/execution": ["packages/execution/src/index.ts"],
+      "@flaude/orchestrator": ["packages/orchestrator/src/index.ts"],
       "@flaude/runtime": ["packages/runtime/src/index.ts"],
       "@flaude/security": ["packages/security/src/index.ts"]
     }

@@ -1,0 +1,249 @@
+import { z } from "zod";
+
+export const providerIdSchema = z.enum(["mock", "openai", "anthropic", "gemini"]);
+export type ProviderId = z.infer<typeof providerIdSchema>;
+
+export const roleSchema = z.enum(["owner", "member", "operator"]);
+export type Role = z.infer<typeof roleSchema>;
+
+export const workspaceStatusSchema = z.enum(["active", "suspended"]);
+export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
+
+export const jobTypeSchema = z.enum(["chat_turn", "sandbox_command", "build", "deploy"]);
+export type JobType = z.infer<typeof jobTypeSchema>;
+
+export const jobStatusSchema = z.enum([
+  "queued",
+  "running",
+  "awaiting_input",
+  "succeeded",
+  "failed",
+  "canceled",
+  "timed_out",
+  "blocked_by_policy",
+]);
+export type JobStatus = z.infer<typeof jobStatusSchema>;
+
+export const approvalStateSchema = z.enum(["not_required", "pending", "approved", "rejected"]);
+export type ApprovalState = z.infer<typeof approvalStateSchema>;
+
+export const usageStatusSchema = z.enum(["estimated", "settled", "reversed"]);
+export type UsageStatus = z.infer<typeof usageStatusSchema>;
+
+export const eventTypeSchema = z.enum([
+  "job.queued",
+  "job.started",
+  "job.updated",
+  "job.completed",
+  "job.failed",
+  "chat.delta",
+  "chat.completed",
+  "run.log",
+  "usage.updated",
+  "notification.created",
+  "policy.blocked",
+]);
+export type EventType = z.infer<typeof eventTypeSchema>;
+
+export const deviceContextSchema = z.object({
+  deviceId: z.string(),
+  platform: z.string().default("mobile"),
+});
+export type DeviceContext = z.infer<typeof deviceContextSchema>;
+
+export const sessionTokensSchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  expiresAt: z.string(),
+  sessionId: z.string(),
+  deviceId: z.string(),
+});
+export type SessionTokens = z.infer<typeof sessionTokensSchema>;
+
+export const userSchema = z.object({
+  id: z.string(),
+  email: z.string().email(),
+  name: z.string(),
+  role: roleSchema,
+  createdAt: z.string(),
+});
+export type User = z.infer<typeof userSchema>;
+
+export const workspaceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: workspaceStatusSchema,
+  dailyBudgetCents: z.number().int().nonnegative(),
+  dailyTokenLimit: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+export type Workspace = z.infer<typeof workspaceSchema>;
+
+export const projectSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  name: z.string(),
+  type: z.enum(["website", "cloud-service", "mobile-app"]),
+  previewUrl: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type Project = z.infer<typeof projectSchema>;
+
+export const projectFileSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  path: z.string(),
+  content: z.string(),
+  updatedAt: z.string(),
+});
+export type ProjectFile = z.infer<typeof projectFileSchema>;
+
+export const capabilityProfileSchema = z.object({
+  streaming: z.boolean(),
+  toolUse: z.enum(["native", "simulated", "none"]),
+  structuredOutput: z.boolean(),
+  imagesIn: z.boolean(),
+  imagesOut: z.boolean(),
+  maxInputTokens: z.number().int().positive(),
+  maxOutputTokens: z.number().int().positive(),
+});
+export type CapabilityProfile = z.infer<typeof capabilityProfileSchema>;
+
+export const providerModelSchema = z.object({
+  providerId: providerIdSchema,
+  modelId: z.string(),
+  label: z.string(),
+  byokSupported: z.boolean(),
+  platformManagedSupported: z.boolean(),
+  capabilities: capabilityProfileSchema,
+  costTier: z.enum(["low", "medium", "high"]),
+  status: z.enum(["enabled", "beta", "disabled"]),
+});
+export type ProviderModel = z.infer<typeof providerModelSchema>;
+
+export const chatSessionSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  projectId: z.string().nullable(),
+  title: z.string(),
+  providerId: providerIdSchema,
+  modelId: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ChatSession = z.infer<typeof chatSessionSchema>;
+
+export const messageRoleSchema = z.enum(["system", "user", "assistant", "tool"]);
+export type MessageRole = z.infer<typeof messageRoleSchema>;
+
+export const chatMessageSchema = z.object({
+  id: z.string(),
+  chatSessionId: z.string(),
+  role: messageRoleSchema,
+  content: z.string(),
+  metadata: z.record(z.string(), z.any()).default({}),
+  createdAt: z.string(),
+});
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+
+export const jobSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  projectId: z.string().nullable(),
+  chatSessionId: z.string().nullable(),
+  type: jobTypeSchema,
+  status: jobStatusSchema,
+  approvalState: approvalStateSchema,
+  command: z.string().nullable(),
+  providerId: providerIdSchema.nullable(),
+  modelId: z.string().nullable(),
+  requestedBy: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  payload: z.record(z.string(), z.any()).default({}),
+});
+export type Job = z.infer<typeof jobSchema>;
+
+export const streamEventSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  entityId: z.string(),
+  entityType: z.enum(["chat_session", "job", "notification"]),
+  seq: z.number().int().nonnegative(),
+  eventType: eventTypeSchema,
+  createdAt: z.string(),
+  payload: z.record(z.string(), z.any()).default({}),
+});
+export type StreamEvent = z.infer<typeof streamEventSchema>;
+
+export const usageLedgerEntrySchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  userId: z.string(),
+  jobId: z.string().nullable(),
+  providerId: providerIdSchema.nullable(),
+  modelId: z.string().nullable(),
+  category: z.enum(["chat", "run", "build", "deploy", "storage"]),
+  estimateTokens: z.number().int().nonnegative(),
+  actualTokens: z.number().int().nonnegative(),
+  estimateCostCents: z.number().int().nonnegative(),
+  actualCostCents: z.number().int().nonnegative(),
+  status: usageStatusSchema,
+  createdAt: z.string(),
+});
+export type UsageLedgerEntry = z.infer<typeof usageLedgerEntrySchema>;
+
+export const notificationSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  userId: z.string(),
+  title: z.string(),
+  body: z.string(),
+  kind: z.enum(["job", "usage", "policy", "security"]),
+  entityType: z.enum(["job", "workspace", "chat_session"]),
+  entityId: z.string(),
+  readAt: z.string().nullable(),
+  createdAt: z.string(),
+  payload: z.record(z.string(), z.any()).default({}),
+});
+export type Notification = z.infer<typeof notificationSchema>;
+
+export const riskEventSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  userId: z.string().nullable(),
+  jobId: z.string().nullable(),
+  severity: z.enum(["low", "medium", "high", "critical"]),
+  score: z.number().min(0).max(100),
+  reason: z.string(),
+  action: z.enum(["observe", "step_up", "block", "suspend"]),
+  createdAt: z.string(),
+});
+export type RiskEvent = z.infer<typeof riskEventSchema>;
+
+export const usageSummarySchema = z.object({
+  workspaceId: z.string(),
+  day: z.string(),
+  estimatedCostCents: z.number().int().nonnegative(),
+  settledCostCents: z.number().int().nonnegative(),
+  estimatedTokens: z.number().int().nonnegative(),
+  settledTokens: z.number().int().nonnegative(),
+  dailyBudgetCents: z.number().int().nonnegative(),
+  dailyTokenLimit: z.number().int().nonnegative(),
+});
+export type UsageSummary = z.infer<typeof usageSummarySchema>;
+
+export const apiErrorSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    details: z.record(z.string(), z.any()).optional(),
+    retryable: z.boolean().default(false),
+    requestId: z.string(),
+  }),
+});
+export type ApiError = z.infer<typeof apiErrorSchema>;

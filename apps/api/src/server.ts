@@ -1,0 +1,1105 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import websocket from "@fastify/websocket";
+import { jwtVerify, SignJWT } from "jose";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { User } from "@flaude/contracts";
+import { FlaudeStore } from "@flaude/db";
+import { getModelCatalog, estimateTokens } from "@flaude/runtime";
+import { startWorkerLoop } from "@flaude/orchestrator";
+import {
+  calculateRiskScore,
+  checkBudget,
+  classifyCommand,
+  decryptSecret,
+  encryptSecret,
+  hashPassword,
+  redactSensitiveText,
+  verifyPassword,
+} from "@flaude/security";
+import { loadConfig, type AppConfig } from "./config.js";
+
+type SessionLike = NonNullable<Awaited<ReturnType<FlaudeStore["getSessionById"]>>>;
+
+type AuthContext = {
+  session: SessionLike;
+  user: User;
+};
+
+declare module "fastify" {
+  interface FastifyRequest {
+    authContext?: AuthContext;
+  }
+}
+
+export async function buildServer(configInput?: AppConfig) {
+  const config = configInput ?? loadConfig();
+  await mkdir(config.storageRoot, { recursive: true });
+
+  const store = await FlaudeStore.create(config.dbPath);
+  const app = Fastify({
+    logger: {
+      level: config.nodeEnv === "production" ? "info" : "debug",
+      serializers: {
+        req(request) {
+          return {
+            id: request.id,
+            method: request.method,
+            url: request.url,
+          };
+        },
+      },
+    },
+  });
+
+  const encoder = new TextEncoder();
+  const jwtSecret = encoder.encode(config.jwtSecret);
+  const worker = config.enableEmbeddedWorker
+    ? startWorkerLoop({
+        executionConfig: {
+          storageRoot: config.storageRoot,
+        },
+        previewBasePath: "/v1",
+        runtimeConfig: config.providerConfig,
+        store,
+      })
+    : null;
+
+  await app.register(cors, {
+    origin: true,
+    credentials: true,
+  });
+  await app.register(websocket);
+
+  app.decorate("store", store);
+  app.decorate("config", config);
+
+  app.addHook("onClose", async () => {
+    worker?.stop();
+    await store.close();
+  });
+
+  async function signAccessToken(user: User, session: SessionLike) {
+    return new SignJWT({
+      did: session.deviceId,
+      role: user.role,
+      sid: session.id,
+    })
+      .setProtectedHeader({ alg: "HS256" })
+      .setSubject(user.id)
+      .setIssuedAt()
+      .setExpirationTime("15m")
+      .sign(jwtSecret);
+  }
+
+  async function issueTokens(user: User, deviceId: string, ip?: string | null, userAgent?: string | null) {
+    const refreshToken = `refresh_${randomUUID()}_${randomUUID()}`;
+    const session = await store.createSession({
+      deviceId,
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      ip,
+      refreshToken,
+      userAgent,
+      userId: user.id,
+    });
+    const accessToken = await signAccessToken(user, session);
+
+    return {
+      accessToken,
+      deviceId,
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+      refreshToken,
+      sessionId: session.id,
+    };
+  }
+
+  async function authenticate(request: FastifyRequest) {
+    const header = request.headers.authorization;
+    const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
+    if (!token) {
+      throwApiError(request, 401, "auth_missing", "Authorization token is required.");
+    }
+
+    const verified = await jwtVerify(token!, jwtSecret).catch(() => null);
+    if (!verified?.payload?.sub || typeof verified.payload.sid !== "string") {
+      throwApiError(request, 401, "auth_invalid", "Session token is invalid or expired.");
+    }
+
+    const session = await store.getSessionById(verified.payload.sid);
+    if (!session || session.revokedAt || Date.parse(session.expiresAt) <= Date.now()) {
+      throwApiError(request, 401, "auth_expired", "Session is no longer active.");
+    }
+
+    const user = await store.getUserById(verified.payload.sub);
+    if (!user) {
+      throwApiError(request, 401, "auth_invalid", "Session user does not exist.");
+    }
+
+    request.authContext = { session, user };
+    await store.touchSession(session.id, request.ip, request.headers["user-agent"] ?? null);
+    return request.authContext;
+  }
+
+  async function authenticateFromAnyToken(request: FastifyRequest) {
+    const header = request.headers.authorization;
+    const authorizationToken = header?.startsWith("Bearer ") ? header.slice(7) : null;
+    const queryToken =
+      request.query && typeof request.query === "object" && "accessToken" in request.query
+        ? String(request.query.accessToken)
+        : null;
+    const token = authorizationToken ?? queryToken;
+
+    if (!token) {
+      throwApiError(request, 401, "auth_missing", "Access token is required.");
+    }
+
+    const verified = await jwtVerify(token, jwtSecret).catch(() => null);
+    if (!verified?.payload?.sub || typeof verified.payload.sid !== "string") {
+      throwApiError(request, 401, "auth_invalid", "Session token is invalid or expired.");
+    }
+
+    const session = await store.getSessionById(verified.payload.sid);
+    const user = session ? await store.getUserById(verified.payload.sub) : null;
+    if (!session || !user || session.revokedAt || Date.parse(session.expiresAt) <= Date.now()) {
+      throwApiError(request, 401, "auth_expired", "Session is no longer active.");
+    }
+
+    request.authContext = { session, user };
+    return request.authContext;
+  }
+
+  async function requireWorkspace(request: FastifyRequest, workspaceId: string) {
+    const auth = request.authContext ?? (await authenticate(request));
+    const workspace = await store.getWorkspaceById(workspaceId);
+    if (!workspace) {
+      throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
+
+    const role = await store.getMembership(auth.user.id, workspaceId);
+    if (!role) {
+      throwApiError(request, 403, "workspace_forbidden", "You do not have access to this workspace.");
+    }
+
+    if (workspace.status === "suspended") {
+      throwApiError(request, 423, "workspace_suspended", "Workspace is suspended.");
+    }
+
+    return { role, workspace };
+  }
+
+  function ensureStepUp(request: FastifyRequest) {
+    const session = request.authContext?.session;
+    if (!session?.stepUpUntil || Date.parse(session.stepUpUntil) <= Date.now()) {
+      throwApiError(request, 403, "step_up_required", "Fresh step-up auth is required for this action.");
+    }
+  }
+
+  async function withIdempotency<T extends Record<string, unknown>>(
+    request: FastifyRequest,
+    scope: string,
+    body: unknown,
+    action: () => Promise<T>,
+  ) {
+    const key = request.headers["idempotency-key"];
+    if (!key || Array.isArray(key)) {
+      return action();
+    }
+
+    const requestHash = createHash("sha256").update(JSON.stringify(body ?? {})).digest("hex");
+    const existing = await store.getIdempotency(scope, key, requestHash);
+    if (existing?.responseJson) {
+      return existing.responseJson as T;
+    }
+
+    const response = await action();
+    await store.saveIdempotency(scope, key, requestHash, response);
+    return response;
+  }
+
+  function throwApiError(
+    request: FastifyRequest,
+    statusCode: number,
+    code: string,
+    message: string,
+    details?: Record<string, unknown>,
+    retryable = false,
+  ): never {
+    const error = new Error(message) as Error & {
+      details?: Record<string, unknown>;
+      retryable?: boolean;
+      statusCode?: number;
+      code?: string;
+    };
+    error.code = code;
+    error.details = details;
+    error.retryable = retryable;
+    error.statusCode = statusCode;
+    throw error;
+  }
+
+  app.setErrorHandler((error, request, reply) => {
+    const errorShape =
+      error && typeof error === "object"
+        ? (error as {
+            code?: string;
+            details?: Record<string, unknown>;
+            message?: string;
+            retryable?: boolean;
+            statusCode?: number;
+          })
+        : {};
+    const statusCode = typeof errorShape.statusCode === "number" ? errorShape.statusCode : 500;
+    reply.code(statusCode).send({
+      error: {
+        code: typeof errorShape.code === "string" ? errorShape.code : "internal_error",
+        details: typeof errorShape.details === "object" ? errorShape.details : undefined,
+        message: typeof errorShape.message === "string" ? errorShape.message : "Unexpected server error.",
+        requestId: request.id,
+        retryable: Boolean(errorShape.retryable),
+      },
+    });
+  });
+
+  app.get("/health", async () => ({
+    ok: true,
+    worker: config.enableEmbeddedWorker ? "embedded" : "external",
+  }));
+
+  app.post("/v1/auth/register", async (request) => {
+    const body = parseBody(request.body, {
+      deviceId: "deviceId",
+      email: "email",
+      name: "name",
+      password: "password",
+    });
+
+    const user = await store.registerUser({
+      email: String(body.email),
+      name: String(body.name),
+      passwordHash: hashPassword(String(body.password)),
+    });
+
+    const workspace = await store.createWorkspace({
+      name: `${user.name}'s Workspace`,
+      ownerUserId: user.id,
+    });
+    const project = await store.seedStarterProject(workspace.id);
+    const tokens = await issueTokens(
+      user,
+      String(body.deviceId),
+      request.ip,
+      request.headers["user-agent"] ?? null,
+    );
+
+    return {
+      currentWorkspaceId: workspace.id,
+      project,
+      tokens,
+      user,
+      workspaces: [workspace],
+    };
+  });
+
+  app.post("/v1/auth/login", async (request) => {
+    const body = parseBody(request.body, {
+      deviceId: "deviceId",
+      email: "email",
+      password: "password",
+    });
+
+    const existing = await store.getUserByEmail(String(body.email));
+    if (!existing || !verifyPassword(String(body.password), existing.passwordHash)) {
+      throwApiError(request, 401, "auth_invalid", "Email or password was incorrect.");
+    }
+
+    const workspaces = await store.listWorkspacesForUser(existing.user.id);
+    const starterWorkspace = workspaces[0] ?? (await store.createWorkspace({
+      name: `${existing.user.name}'s Workspace`,
+      ownerUserId: existing.user.id,
+    }));
+
+    await store.seedStarterProject(starterWorkspace.id);
+    const tokens = await issueTokens(
+      existing.user,
+      String(body.deviceId),
+      request.ip,
+      request.headers["user-agent"] ?? null,
+    );
+
+    return {
+      currentWorkspaceId: starterWorkspace.id,
+      tokens,
+      user: existing.user,
+      workspaces: await store.listWorkspacesForUser(existing.user.id),
+    };
+  });
+
+  app.post("/v1/auth/refresh", async (request) => {
+    const body = parseBody(request.body, {
+      deviceId: "deviceId",
+      refreshToken: "refreshToken",
+    });
+    const session = await store.getSessionByRefreshToken(String(body.refreshToken));
+    if (!session || session.revokedAt || Date.parse(session.expiresAt) <= Date.now()) {
+      throwApiError(request, 401, "auth_expired", "Refresh token is no longer valid.");
+    }
+
+    if (session.deviceId !== String(body.deviceId)) {
+      throwApiError(request, 401, "auth_invalid", "Refresh token does not match this device.");
+    }
+
+    const user = await store.getUserById(session.userId);
+    if (!user) {
+      throwApiError(request, 401, "auth_invalid", "Session user does not exist.");
+    }
+
+    const nextRefreshToken = `refresh_${randomUUID()}_${randomUUID()}`;
+    const nextExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    await store.rotateSessionRefreshToken(session.id, nextRefreshToken, nextExpiry);
+    const refreshedSession = await store.getSessionById(session.id);
+    if (!refreshedSession) {
+      throwApiError(request, 500, "session_missing", "Session could not be refreshed.");
+    }
+
+    return {
+      accessToken: await signAccessToken(user, refreshedSession),
+      deviceId: refreshedSession.deviceId,
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+      refreshToken: nextRefreshToken,
+      sessionId: refreshedSession.id,
+    };
+  });
+
+  app.post("/v1/auth/logout", async (request) => {
+    const auth = await authenticate(request);
+    await store.revokeSession(auth.session.id);
+    return { ok: true };
+  });
+
+  app.post("/v1/auth/step-up", async (request) => {
+    const auth = await authenticate(request);
+    const body = parseBody(request.body, { password: "password" });
+    const userAuth = await store.getUserAuthById(auth.user.id);
+    if (!userAuth || !verifyPassword(String(body.password), userAuth.passwordHash)) {
+      throwApiError(request, 401, "auth_invalid", "Password confirmation failed.");
+    }
+
+    const stepUpUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    await store.markSessionStepUp(auth.session.id, stepUpUntil);
+    return { ok: true, stepUpUntil };
+  });
+
+  app.get("/v1/me", async (request) => {
+    const auth = await authenticate(request);
+    const workspaces = await store.listWorkspacesForUser(auth.user.id);
+    return {
+      currentWorkspaceId: workspaces[0]?.id ?? null,
+      session: {
+        deviceId: auth.session.deviceId,
+        expiresAt: auth.session.expiresAt,
+        sessionId: auth.session.id,
+        stepUpUntil: auth.session.stepUpUntil,
+      },
+      user: auth.user,
+      workspaces,
+    };
+  });
+
+  app.get("/v1/catalog/providers", async () => ({
+    providers: getModelCatalog(config.providerConfig),
+  }));
+
+  app.get("/v1/workspaces", async (request) => {
+    const auth = await authenticate(request);
+    return {
+      workspaces: await store.listWorkspacesForUser(auth.user.id),
+    };
+  });
+
+  app.post("/v1/workspaces", async (request) => {
+    const auth = await authenticate(request);
+    const body = parseBody(request.body, { name: "name" });
+
+    const response = await withIdempotency(request, `workspace:${auth.user.id}`, body, async () => {
+      const workspace = await store.createWorkspace({
+        name: String(body.name),
+        ownerUserId: auth.user.id,
+      });
+      const project = await store.seedStarterProject(workspace.id);
+      return { project, workspace };
+    });
+
+    return response;
+  });
+
+  app.get("/v1/workspaces/:id/overview", async (request) => {
+    const auth = await authenticate(request);
+    const workspaceId = getRouteParam(request, "id");
+    const { workspace } = await requireWorkspace(request, workspaceId);
+    const [projects, jobs, chatSessions, usageSummary, notifications] = await Promise.all([
+      store.listProjects(workspace.id),
+      store.listJobs(workspace.id),
+      store.listChatSessions(workspace.id),
+      store.getUsageSummary(workspace.id),
+      store.listNotifications(auth.user.id, workspace.id),
+    ]);
+
+    return {
+      chatSessions,
+      jobs,
+      notifications: notifications.slice(0, 10),
+      projects,
+      usageSummary,
+      workspace,
+    };
+  });
+
+  app.get("/v1/projects", async (request) => {
+    await authenticate(request);
+    const workspaceId = getQueryParam(request, "workspaceId");
+    await requireWorkspace(request, workspaceId);
+    return {
+      projects: await store.listProjects(workspaceId),
+    };
+  });
+
+  app.post("/v1/projects", async (request) => {
+    const auth = await authenticate(request);
+    const body = parseBody(request.body, {
+      name: "name",
+      type: "type",
+      workspaceId: "workspaceId",
+    });
+    await requireWorkspace(request, String(body.workspaceId));
+
+    const response = await withIdempotency(
+      request,
+      `project:${body.workspaceId}`,
+      body,
+      async () => {
+        const project = await store.createProject({
+          name: String(body.name),
+          type: String(body.type) as "website" | "cloud-service" | "mobile-app",
+          workspaceId: String(body.workspaceId),
+        });
+
+        if (project.type === "website") {
+          await store.upsertProjectFile(
+            project.id,
+            "index.html",
+            `<!doctype html><html><body><h1>${project.name}</h1><p>Created from Flaude mobile.</p></body></html>`,
+          );
+        }
+
+        await store.createNotification({
+          workspaceId: project.workspaceId,
+          userId: auth.user.id,
+          title: "Project created",
+          body: `Project '${project.name}' is ready.`,
+          kind: "job",
+          entityType: "workspace",
+          entityId: project.workspaceId,
+        });
+
+        return { project };
+      },
+    );
+
+    return response;
+  });
+
+  app.get("/v1/projects/:id", async (request) => {
+    await authenticate(request);
+    const project = await store.getProject(getRouteParam(request, "id"));
+    if (!project) {
+      throwApiError(request, 404, "project_not_found", "Project does not exist.");
+    }
+    await requireWorkspace(request, project.workspaceId);
+    return {
+      artifacts: await store.listArtifacts(project.id),
+      files: await store.listProjectFiles(project.id),
+      project,
+    };
+  });
+
+  app.post("/v1/projects/:id/files", async (request) => {
+    await authenticate(request);
+    const project = await store.getProject(getRouteParam(request, "id"));
+    if (!project) {
+      throwApiError(request, 404, "project_not_found", "Project does not exist.");
+    }
+    await requireWorkspace(request, project.workspaceId);
+    const body = parseBody(request.body, { content: "content", path: "path" });
+
+    const response = await withIdempotency(
+      request,
+      `project-file:${project.id}`,
+      body,
+      async () => ({
+        file: await store.upsertProjectFile(project.id, String(body.path), String(body.content)),
+      }),
+    );
+
+    return response;
+  });
+
+  app.post("/v1/chat/sessions", async (request) => {
+    await authenticate(request);
+    const body = parseBody(request.body, {
+      modelId: "modelId",
+      providerId: "providerId",
+      title: "title",
+      workspaceId: "workspaceId",
+    });
+    const projectId = typeof (body as Record<string, unknown>).projectId === "string" ? String((body as Record<string, unknown>).projectId) : null;
+    await requireWorkspace(request, String(body.workspaceId));
+
+    const response = await withIdempotency(
+      request,
+      `chat-session:${body.workspaceId}`,
+      body,
+      async () => ({
+        chatSession: await store.createChatSession({
+          modelId: String(body.modelId),
+          projectId,
+          providerId: String(body.providerId) as "mock" | "openai" | "anthropic" | "gemini",
+          title: String(body.title),
+          workspaceId: String(body.workspaceId),
+        }),
+      }),
+    );
+
+    return response;
+  });
+
+  app.get("/v1/chat/sessions/:id", async (request) => {
+    await authenticate(request);
+    const chatSession = await store.getChatSession(getRouteParam(request, "id"));
+    if (!chatSession) {
+      throwApiError(request, 404, "chat_not_found", "Chat session does not exist.");
+    }
+    await requireWorkspace(request, chatSession.workspaceId);
+    return {
+      chatSession,
+      messages: await store.listChatMessages(chatSession.id),
+    };
+  });
+
+  app.post("/v1/chat/sessions/:id/messages", async (request) => {
+    const auth = await authenticate(request);
+    const chatSession = await store.getChatSession(getRouteParam(request, "id"));
+    if (!chatSession) {
+      throwApiError(request, 404, "chat_not_found", "Chat session does not exist.");
+    }
+
+    const { workspace } = await requireWorkspace(request, chatSession.workspaceId);
+    const body = parseBody(request.body, { content: "content" });
+    const content = String(body.content);
+
+    const response = await withIdempotency(
+      request,
+      `chat-message:${chatSession.id}`,
+      body,
+      async () => {
+        const history = await store.listChatMessages(chatSession.id);
+        const estimate = estimateTokens([content, ...history.map((message) => message.content)]);
+        const usageSummary = await store.getUsageSummary(workspace.id);
+        if (!usageSummary) {
+          throwApiError(request, 500, "usage_missing", "Usage summary could not be computed.");
+        }
+
+        const budget = checkBudget({
+          dailyBudgetCents: usageSummary.dailyBudgetCents,
+          dailyTokenLimit: usageSummary.dailyTokenLimit,
+          estimatedCostCents: Math.ceil(estimate.estimatedTotalTokens / 1000),
+          estimatedTokens: estimate.estimatedTotalTokens,
+          settledCostCents: usageSummary.settledCostCents,
+          settledTokens: usageSummary.settledTokens,
+        });
+        if (!budget.allowed) {
+          throwApiError(request, 402, "quota_exceeded", "Daily workspace limit would be exceeded.", budget);
+        }
+
+        const risk = calculateRiskScore({
+          concurrentJobs: await store.countActiveJobs(workspace.id),
+          estimatedTokens: estimate.estimatedTotalTokens,
+          isStepUpFresh: Boolean(
+            auth.session.stepUpUntil && Date.parse(auth.session.stepUpUntil) > Date.now(),
+          ),
+          repeatedPromptCount: await store.countRecentMatchingMessages(workspace.id, content),
+        });
+
+        if (risk.action === "suspend") {
+          await store.suspendWorkspace(workspace.id);
+        }
+        if (risk.action === "block" || risk.action === "suspend") {
+          await store.createRiskEvent({
+            action: risk.action,
+            jobId: null,
+            reason: risk.reasons.join(", "),
+            score: risk.score,
+            severity: risk.severity,
+            userId: auth.user.id,
+            workspaceId: workspace.id,
+          });
+          throwApiError(request, 403, "policy_blocked", "Prompt was blocked by risk controls.", risk);
+        }
+
+        const message = await store.createMessage(chatSession.id, "user", content, {
+          deviceId: auth.session.deviceId,
+        });
+
+        const usageEntry = await store.createUsageEntry({
+          category: "chat",
+          estimateCostCents: Math.ceil(estimate.estimatedTotalTokens / 1000),
+          estimateTokens: estimate.estimatedTotalTokens,
+          jobId: null,
+          modelId: chatSession.modelId,
+          providerId: chatSession.providerId,
+          userId: auth.user.id,
+          workspaceId: workspace.id,
+        });
+
+        const job = await store.createJob({
+          chatSessionId: chatSession.id,
+          idempotencyKey: getIdempotencyKey(request),
+          modelId: chatSession.modelId,
+          payload: {
+            prompt: content,
+            usageEntryId: usageEntry.id,
+          },
+          projectId: chatSession.projectId,
+          providerId: chatSession.providerId,
+          requestedBy: auth.user.id,
+          type: "chat_turn",
+          workspaceId: workspace.id,
+        });
+
+        await store.appendEvent({
+          workspaceId: workspace.id,
+          entityId: job.id,
+          entityType: "job",
+          eventType: "job.queued",
+          payload: {
+            type: job.type,
+          },
+        });
+
+        return { estimate, job, message, usageSummary };
+      },
+    );
+
+    return response;
+  });
+
+  app.post("/v1/runs", async (request) => {
+    const auth = await authenticate(request);
+    const body = parseBody(request.body, {
+      command: "command",
+      projectId: "projectId",
+      workspaceId: "workspaceId",
+    });
+    const workspaceId = String(body.workspaceId);
+    await requireWorkspace(request, workspaceId);
+
+    const command = String(body.command);
+    const classification = classifyCommand(command);
+    if (!classification.allowed) {
+      await store.createRiskEvent({
+        action: "block",
+        reason: classification.reason ?? "Command blocked.",
+        score: 90,
+        severity: "high",
+        userId: auth.user.id,
+        workspaceId,
+      });
+      throwApiError(request, 403, "policy_blocked", classification.reason ?? "Command blocked.");
+    }
+
+    if (classification.requiresApproval) {
+      ensureStepUp(request);
+    }
+
+    const response = await createJobMutation({
+      auth,
+      body,
+      category: "run",
+      command,
+      request,
+      type: "sandbox_command",
+      workspaceId,
+    });
+    return response;
+  });
+
+  app.post("/v1/builds", async (request) => {
+    const auth = await authenticate(request);
+    const body = parseBody(request.body, {
+      projectId: "projectId",
+      workspaceId: "workspaceId",
+    });
+    await requireWorkspace(request, String(body.workspaceId));
+    return createJobMutation({
+      auth,
+      body,
+      category: "build",
+      request,
+      type: "build",
+      workspaceId: String(body.workspaceId),
+    });
+  });
+
+  app.post("/v1/deploys", async (request) => {
+    const auth = await authenticate(request);
+    ensureStepUp(request);
+    const body = parseBody(request.body, {
+      projectId: "projectId",
+      workspaceId: "workspaceId",
+    });
+    await requireWorkspace(request, String(body.workspaceId));
+    return createJobMutation({
+      auth,
+      body,
+      category: "deploy",
+      request,
+      type: "deploy",
+      workspaceId: String(body.workspaceId),
+    });
+  });
+
+  app.get("/v1/jobs/:id", async (request) => {
+    await authenticate(request);
+    const job = await store.getJob(getRouteParam(request, "id"));
+    if (!job) {
+      throwApiError(request, 404, "job_not_found", "Job does not exist.");
+    }
+    await requireWorkspace(request, job.workspaceId);
+    return { job };
+  });
+
+  app.get("/v1/jobs/:id/events", async (request) => {
+    await authenticate(request);
+    const job = await store.getJob(getRouteParam(request, "id"));
+    if (!job) {
+      throwApiError(request, 404, "job_not_found", "Job does not exist.");
+    }
+    await requireWorkspace(request, job.workspaceId);
+    const cursor = Number(getQueryParam(request, "cursor", "-1"));
+    return {
+      events: await store.listEvents("job", job.id, Number.isNaN(cursor) ? -1 : cursor),
+      job,
+    };
+  });
+
+  app.post("/v1/jobs/:id/cancel", async (request) => {
+    await authenticate(request);
+    const job = await store.getJob(getRouteParam(request, "id"));
+    if (!job) {
+      throwApiError(request, 404, "job_not_found", "Job does not exist.");
+    }
+    await requireWorkspace(request, job.workspaceId);
+    const updated = await store.updateJob(job.id, {
+      finishedAt: new Date().toISOString(),
+      status: "canceled",
+    });
+    await store.appendEvent({
+      workspaceId: job.workspaceId,
+      entityId: job.id,
+      entityType: "job",
+      eventType: "job.updated",
+      payload: { status: "canceled" },
+    });
+    return { job: updated };
+  });
+
+  app.get("/v1/usage/live", async (request) => {
+    await authenticate(request);
+    const workspaceId = getQueryParam(request, "workspaceId");
+    await requireWorkspace(request, workspaceId);
+    return {
+      entries: await store.listUsageEntries(workspaceId, 50),
+      summary: await store.getUsageSummary(workspaceId),
+    };
+  });
+
+  app.get("/v1/notifications", async (request) => {
+    const auth = await authenticate(request);
+    const workspaceId = getQueryParam(request, "workspaceId", null);
+    if (workspaceId) {
+      await requireWorkspace(request, workspaceId);
+    }
+    return {
+      notifications: await store.listNotifications(auth.user.id, workspaceId),
+    };
+  });
+
+  app.post("/v1/notifications/:id/read", async (request) => {
+    const auth = await authenticate(request);
+    await store.markNotificationRead(getRouteParam(request, "id"), auth.user.id);
+    return { ok: true };
+  });
+
+  app.get("/v1/provider-keys", async (request) => {
+    await authenticate(request);
+    const workspaceId = getQueryParam(request, "workspaceId");
+    await requireWorkspace(request, workspaceId);
+    return {
+      providerKeys: await store.listProviderKeys(workspaceId),
+    };
+  });
+
+  app.post("/v1/provider-keys", async (request) => {
+    const auth = await authenticate(request);
+    ensureStepUp(request);
+    const body = parseBody(request.body, {
+      label: "label",
+      providerId: "providerId",
+      secret: "secret",
+      workspaceId: "workspaceId",
+    });
+    await requireWorkspace(request, String(body.workspaceId));
+
+    const secret = String(body.secret);
+    const saved = await store.saveProviderKey({
+      label: String(body.label),
+      providerId: String(body.providerId) as "mock" | "openai" | "anthropic" | "gemini",
+      secretCiphertext: encryptSecret(secret, config.jwtSecret),
+      secretHint: `${secret.slice(0, 4)}...${secret.slice(-4)}`,
+      userId: auth.user.id,
+      workspaceId: String(body.workspaceId),
+    });
+
+    return {
+      providerKey: saved
+        ? {
+            ...saved,
+            decryptedPreview: redactSensitiveText(decryptSecret(saved.secretCiphertext, config.jwtSecret)),
+          }
+        : null,
+    };
+  });
+
+  app.get("/v1/admin/risk-events", async (request) => {
+    const auth = await authenticate(request);
+    if (auth.user.role !== "operator" && auth.user.role !== "owner") {
+      throwApiError(request, 403, "admin_forbidden", "Operator access is required.");
+    }
+    const workspaceId = getQueryParam(request, "workspaceId", null);
+    return {
+      riskEvents: await store.listRiskEvents(workspaceId),
+    };
+  });
+
+  app.post("/v1/admin/workspaces/:id/suspend", async (request) => {
+    const auth = await authenticate(request);
+    if (auth.user.role !== "operator" && auth.user.role !== "owner") {
+      throwApiError(request, 403, "admin_forbidden", "Operator access is required.");
+    }
+    ensureStepUp(request);
+    const workspaceId = getRouteParam(request, "id");
+    await store.suspendWorkspace(workspaceId);
+    await store.createRiskEvent({
+      action: "suspend",
+      reason: "Workspace suspended by operator.",
+      score: 100,
+      severity: "critical",
+      userId: auth.user.id,
+      workspaceId,
+    });
+    return { ok: true };
+  });
+
+  app.get("/v1/artifacts/:id/content", async (request, reply) => {
+    await authenticateFromAnyToken(request);
+    const artifact = await store.getArtifact(getRouteParam(request, "id"));
+    if (!artifact) {
+      throwApiError(request, 404, "artifact_not_found", "Artifact does not exist.");
+    }
+    await requireWorkspace(request, artifact.workspaceId);
+    const content = await readFile(artifact.path);
+    reply.header("Cache-Control", "no-store");
+    reply.type(artifact.contentType);
+    return reply.send(content);
+  });
+
+  app.get("/v1/realtime", { websocket: true }, async (socket, request) => {
+    try {
+      await authenticateFromAnyToken(request);
+    } catch (error) {
+      socket.send(JSON.stringify({ type: "error", message: error instanceof Error ? error.message : "Unauthorized" }));
+      socket.close();
+      return;
+    }
+
+    const subscriptions = new Map<string, { cursor: number; entityId: string; entityType: "chat_session" | "job" | "notification" }>();
+    const poll = setInterval(async () => {
+      for (const [key, value] of subscriptions) {
+        const events = await store.listEvents(value.entityType, value.entityId, value.cursor);
+        for (const event of events) {
+          socket.send(JSON.stringify({ type: "event", event }));
+          subscriptions.set(key, {
+            ...value,
+            cursor: event.seq,
+          });
+        }
+      }
+    }, 1000);
+
+    socket.on("message", async (buffer: Buffer) => {
+      try {
+        const message = JSON.parse(buffer.toString("utf8")) as {
+          cursor?: number;
+          entityId?: string;
+          entityType?: "chat_session" | "job" | "notification";
+          type?: string;
+        };
+
+        if (message.type === "subscribe" && message.entityId && message.entityType) {
+          const key = `${message.entityType}:${message.entityId}`;
+          subscriptions.set(key, {
+            cursor: message.cursor ?? -1,
+            entityId: message.entityId,
+            entityType: message.entityType,
+          });
+          socket.send(JSON.stringify({ type: "subscribed", key }));
+        }
+
+        if (message.type === "unsubscribe" && message.entityId && message.entityType) {
+          subscriptions.delete(`${message.entityType}:${message.entityId}`);
+        }
+      } catch {
+        socket.send(JSON.stringify({ type: "error", message: "Malformed realtime message." }));
+      }
+    });
+
+    socket.on("close", () => {
+      clearInterval(poll);
+    });
+  });
+
+  async function createJobMutation(input: {
+    auth: AuthContext;
+    body: Record<string, unknown>;
+    category: "run" | "build" | "deploy";
+    command?: string;
+    request: FastifyRequest;
+    type: "sandbox_command" | "build" | "deploy";
+    workspaceId: string;
+  }) {
+    return withIdempotency(
+      input.request,
+      `job:${input.workspaceId}:${input.type}`,
+      input.body,
+      async () => {
+        const usageSummary = await store.getUsageSummary(input.workspaceId);
+        if (!usageSummary) {
+          throwApiError(input.request, 500, "usage_missing", "Usage summary could not be computed.");
+        }
+
+        const estimateCostCents = input.type === "deploy" ? 25 : input.type === "build" ? 12 : 2;
+        const estimateTokenCount = Math.max(JSON.stringify(input.body).length / 4, 64);
+
+        const budget = checkBudget({
+          dailyBudgetCents: usageSummary.dailyBudgetCents,
+          dailyTokenLimit: usageSummary.dailyTokenLimit,
+          estimatedCostCents: estimateCostCents,
+          estimatedTokens: estimateTokenCount,
+          settledCostCents: usageSummary.settledCostCents,
+          settledTokens: usageSummary.settledTokens,
+        });
+        if (!budget.allowed) {
+          throwApiError(input.request, 402, "quota_exceeded", "Daily workspace limit would be exceeded.", budget);
+        }
+
+        const risk = calculateRiskScore({
+          commandClassification: input.command ? classifyCommand(input.command) : undefined,
+          concurrentJobs: await store.countActiveJobs(input.workspaceId),
+          estimatedTokens: estimateTokenCount,
+          isStepUpFresh: Boolean(
+            input.auth.session.stepUpUntil && Date.parse(input.auth.session.stepUpUntil) > Date.now(),
+          ),
+          repeatedPromptCount: 0,
+        });
+        if (risk.action === "block" || risk.action === "suspend") {
+          await store.createRiskEvent({
+            action: risk.action,
+            reason: risk.reasons.join(", "),
+            score: risk.score,
+            severity: risk.severity,
+            userId: input.auth.user.id,
+            workspaceId: input.workspaceId,
+          });
+          throwApiError(input.request, 403, "policy_blocked", "Action blocked by risk controls.", risk);
+        }
+
+        const usageEntry = await store.createUsageEntry({
+          category: input.category,
+          estimateCostCents,
+          estimateTokens: estimateTokenCount,
+          jobId: null,
+          userId: input.auth.user.id,
+          workspaceId: input.workspaceId,
+        });
+
+        const job = await store.createJob({
+          command: input.command ?? null,
+          idempotencyKey: getIdempotencyKey(input.request),
+          payload: {
+            usageEntryId: usageEntry.id,
+          },
+          projectId:
+            typeof input.body.projectId === "string" ? String(input.body.projectId) : null,
+          requestedBy: input.auth.user.id,
+          type: input.type,
+          workspaceId: input.workspaceId,
+        });
+
+        await store.appendEvent({
+          workspaceId: input.workspaceId,
+          entityId: job.id,
+          entityType: "job",
+          eventType: "job.queued",
+          payload: {
+            type: job.type,
+          },
+        });
+
+        return { job, usageSummary };
+      },
+    );
+  }
+
+  return app;
+}
+
+function parseBody(body: unknown, required: Record<string, string>) {
+  if (!body || typeof body !== "object") {
+    throw new Error("Request body must be an object.");
+  }
+
+  for (const [field, label] of Object.entries(required)) {
+    if (!(field in body)) {
+      throw new Error(`Missing required field '${label}'.`);
+    }
+  }
+
+  return body as Record<string, unknown>;
+}
+
+function getRouteParam(request: FastifyRequest, key: string) {
+  const params = request.params as Record<string, string>;
+  return params[key];
+}
+
+function getQueryParam(request: FastifyRequest, key: string, fallback?: string | null) {
+  const query = request.query as Record<string, string | undefined>;
+  return query[key] ?? fallback ?? "";
+}
+
+function getIdempotencyKey(request: FastifyRequest) {
+  const header = request.headers["idempotency-key"];
+  return typeof header === "string" ? header : `generated_${request.id}`;
+}

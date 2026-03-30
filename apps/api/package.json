@@ -1,0 +1,27 @@
+{
+  "name": "@flaude/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/index.ts",
+    "format": "biome format --write src",
+    "lint": "biome check src",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.1.0",
+    "@fastify/websocket": "^11.2.0",
+    "@flaude/contracts": "workspace:*",
+    "@flaude/db": "workspace:*",
+    "@flaude/execution": "workspace:*",
+    "@flaude/orchestrator": "workspace:*",
+    "@flaude/runtime": "workspace:*",
+    "@flaude/security": "workspace:*",
+    "fastify": "^5.6.1",
+    "jose": "^6.1.0",
+    "zod": "^4.1.11"
+  }
+}

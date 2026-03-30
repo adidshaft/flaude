@@ -1,0 +1,100 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+
+type Tokens = {
+  accessToken: string | null;
+  refreshToken: string | null;
+  sessionId: string | null;
+};
+
+type SessionState = {
+  accessToken: string | null;
+  apiBaseUrl: string;
+  currentWorkspaceId: string | null;
+  deviceId: string;
+  hasHydrated: boolean;
+  refreshToken: string | null;
+  sessionId: string | null;
+  user: {
+    email: string;
+    id: string;
+    name: string;
+    role: string;
+  } | null;
+  bootstrap: () => Promise<void>;
+  clearSession: () => Promise<void>;
+  setApiBaseUrl: (value: string) => void;
+  setCurrentWorkspaceId: (value: string | null) => void;
+  setHydrated: (value: boolean) => void;
+  setSession: (tokens: Tokens, extras: { currentWorkspaceId?: string | null; user?: SessionState["user"] }) => Promise<void>;
+  setUser: (value: SessionState["user"]) => void;
+};
+
+const TOKENS_KEY = "flaude.tokens";
+
+function createDeviceId() {
+  return `device_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export const useSessionStore = create<SessionState>()(
+  persist(
+    (set, get) => ({
+      accessToken: null,
+      apiBaseUrl: "http://127.0.0.1:3000",
+      currentWorkspaceId: null,
+      deviceId: createDeviceId(),
+      hasHydrated: false,
+      refreshToken: null,
+      sessionId: null,
+      user: null,
+      bootstrap: async () => {
+        const tokensJson = await SecureStore.getItemAsync(TOKENS_KEY);
+        if (tokensJson) {
+          const tokens = JSON.parse(tokensJson) as Tokens;
+          set({
+            accessToken: tokens.accessToken,
+            refreshToken: tokens.refreshToken,
+            sessionId: tokens.sessionId,
+          });
+        }
+        set({ hasHydrated: true });
+      },
+      clearSession: async () => {
+        await SecureStore.deleteItemAsync(TOKENS_KEY);
+        set({
+          accessToken: null,
+          currentWorkspaceId: null,
+          refreshToken: null,
+          sessionId: null,
+          user: null,
+        });
+      },
+      setApiBaseUrl: (value) => set({ apiBaseUrl: value.trim() }),
+      setCurrentWorkspaceId: (value) => set({ currentWorkspaceId: value }),
+      setHydrated: (value) => set({ hasHydrated: value }),
+      setSession: async (tokens, extras) => {
+        await SecureStore.setItemAsync(TOKENS_KEY, JSON.stringify(tokens));
+        set({
+          accessToken: tokens.accessToken,
+          currentWorkspaceId: extras.currentWorkspaceId ?? get().currentWorkspaceId,
+          refreshToken: tokens.refreshToken,
+          sessionId: tokens.sessionId,
+          user: extras.user ?? get().user,
+        });
+      },
+      setUser: (value) => set({ user: value }),
+    }),
+    {
+      name: "flaude.session",
+      partialize: (state) => ({
+        apiBaseUrl: state.apiBaseUrl,
+        currentWorkspaceId: state.currentWorkspaceId,
+        deviceId: state.deviceId,
+        user: state.user,
+      }),
+      storage: createJSONStorage(() => AsyncStorage),
+    },
+  ),
+);

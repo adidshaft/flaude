@@ -59,3 +59,9 @@ Flaude should not launch without:
 - One end-to-end demo flow passes from onboarding to preview
 - Usage reconciliation report shows acceptable drift
 - Manual operator drill validates suspend, kill switch, and key revocation
+
+## Current Repo Evidence
+
+- Unit tests cover security helpers and runtime budgeting.
+- Integration testing covers auth, chat, build, and usage reconciliation through the Fastify API and embedded worker loop.
+- Workspace-wide `typecheck`, `test`, and `build` all pass on the current codebase.
