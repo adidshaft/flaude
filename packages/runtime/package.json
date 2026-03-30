@@ -16,7 +16,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.68.0",
+    "@google/genai": "^1.14.0",
     "@flaude/contracts": "workspace:*",
-    "@flaude/security": "workspace:*"
+    "@flaude/security": "workspace:*",
+    "openai": "^5.15.0"
   }
 }

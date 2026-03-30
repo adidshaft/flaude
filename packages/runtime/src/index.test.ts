@@ -1,5 +1,65 @@
-import { describe, expect, it } from "vitest";
-import { calculateContextBudget, getModelCatalog, estimateTokens } from "./index";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const openaiMock = vi.hoisted(() => ({
+  responsesCreate: vi.fn(),
+}));
+
+const anthropicMock = vi.hoisted(() => ({
+  messagesStream: vi.fn(),
+}));
+
+const geminiMock = vi.hoisted(() => ({
+  generateContentStream: vi.fn(),
+}));
+
+vi.mock("openai", () => ({
+  default: vi.fn().mockImplementation(() => ({
+    responses: {
+      create: openaiMock.responsesCreate,
+    },
+  })),
+}));
+
+vi.mock("@anthropic-ai/sdk", () => ({
+  default: vi.fn().mockImplementation(() => ({
+    messages: {
+      stream: anthropicMock.messagesStream,
+    },
+  })),
+}));
+
+vi.mock("@google/genai", () => ({
+  GoogleGenAI: vi.fn().mockImplementation(() => ({
+    models: {
+      generateContentStream: geminiMock.generateContentStream,
+    },
+  })),
+}));
+
+import {
+  getModelCatalog,
+  getProviderCredentialSummary,
+  resolveProviderCredential,
+  streamChatResponse,
+  calculateContextBudget,
+  estimateTokens,
+} from "./index";
+
+function asyncIterable<T>(items: T[]) {
+  return {
+    async *[Symbol.asyncIterator]() {
+      for (const item of items) {
+        yield item;
+      }
+    },
+  };
+}
+
+beforeEach(() => {
+  openaiMock.responsesCreate.mockReset();
+  anthropicMock.messagesStream.mockReset();
+  geminiMock.generateContentStream.mockReset();
+});
 
 describe("runtime helpers", () => {
   it("calculates a conservative usable context", () => {
@@ -15,15 +75,177 @@ describe("runtime helpers", () => {
     expect(budget.safetyMargin).toBeGreaterThan(0);
   });
 
-  it("marks unconfigured providers as disabled", () => {
-    const models = getModelCatalog({ forceMock: true });
-    expect(models.find((model) => model.providerId === "mock")?.status).toBe("enabled");
-    expect(models.find((model) => model.providerId === "openai")?.status).toBe("disabled");
-  });
-
   it("estimates token usage from text length", () => {
     const estimate = estimateTokens(["hello world"]);
     expect(estimate.estimatedInputTokens).toBeGreaterThan(0);
     expect(estimate.estimatedTotalTokens).toBeGreaterThan(estimate.estimatedInputTokens);
+  });
+
+  it("prefers workspace BYOK over environment keys", () => {
+    const credential = resolveProviderCredential(
+      "openai",
+      { openaiApiKey: "env-openai-key" },
+      { workspaceProviderKey: "workspace-openai-key" },
+    );
+
+    expect(credential.source).toBe("workspace_byok");
+    expect(credential.apiKey).toBe("workspace-openai-key");
+    expect(getProviderCredentialSummary("openai", { openaiApiKey: "env-openai-key" }, { workspaceProviderKey: "workspace-openai-key" })).toEqual({
+      configured: true,
+      providerId: "openai",
+      source: "workspace_byok",
+    });
+  });
+
+  it("enables catalog entries when workspace BYOK is supplied", () => {
+    const models = getModelCatalog({}, { workspaceProviderKey: "workspace-openai-key" });
+    expect(models.find((model) => model.providerId === "openai")?.status).toBe("beta");
+  });
+
+  it("falls back safely when live keys are absent", async () => {
+    const deltas: string[] = [];
+    const result = await streamChatResponse(
+      {
+        history: [],
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+        prompt: "Design a safe flow.",
+        projectName: null,
+        workspaceName: "Workspace",
+      },
+      {},
+      (chunk) => {
+        deltas.push(chunk);
+      },
+    );
+
+    expect(result.content).toContain("No workspace BYOK or environment-managed API key was available.");
+    expect(deltas.join("")).toContain("No workspace BYOK or environment-managed API key was available.");
+  });
+
+  it("streams OpenAI responses when an API key is configured", async () => {
+    openaiMock.responsesCreate.mockResolvedValue(
+      asyncIterable([
+        { delta: "Hello ", type: "response.output_text.delta" },
+        { delta: "world", type: "response.output_text.delta" },
+        {
+          response: {
+            usage: {
+              input_tokens: 12,
+              output_tokens: 2,
+              total_tokens: 14,
+            },
+          },
+          type: "response.completed",
+        },
+      ]),
+    );
+
+    const chunks: string[] = [];
+    const result = await streamChatResponse(
+      {
+        history: [],
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+        prompt: "Hello there",
+        projectName: null,
+        workspaceName: "Workspace",
+      },
+      { openaiApiKey: "sk-openai" },
+      (chunk) => {
+        chunks.push(chunk);
+      },
+    );
+
+    expect(result.content).toBe("Hello world");
+    expect(chunks).toEqual(["Hello ", "world"]);
+    expect(result.usage.actualInputTokens).toBe(12);
+    expect(openaiMock.responsesCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "gpt-5.4",
+        stream: true,
+      }),
+    );
+  });
+
+  it("streams Anthropic responses when an API key is configured", async () => {
+    let textHandler: ((text: string) => void) | null = null;
+    anthropicMock.messagesStream.mockImplementation(() => ({
+      finalMessage: async () => {
+        textHandler?.("Part one ");
+        textHandler?.("Part two");
+        return {
+          usage: {
+            input_tokens: 9,
+            output_tokens: 3,
+          },
+        };
+      },
+      on: (event: string, handler: (text: string) => void) => {
+        if (event === "text") {
+          textHandler = handler;
+        }
+      },
+    }));
+
+    const chunks: string[] = [];
+    const result = await streamChatResponse(
+      {
+        history: [],
+        modelId: "anthropic/claude-sonnet",
+        providerId: "anthropic",
+        prompt: "Summarize this.",
+        projectName: null,
+        workspaceName: "Workspace",
+      },
+      { anthropicApiKey: "sk-anthropic" },
+      (chunk) => {
+        chunks.push(chunk);
+      },
+    );
+
+    expect(result.content).toBe("Part one Part two");
+    expect(chunks).toEqual(["Part one ", "Part two"]);
+    expect(result.usage.actualInputTokens).toBe(9);
+    expect(anthropicMock.messagesStream).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "claude-sonnet",
+        max_tokens: expect.any(Number),
+      }),
+    );
+  });
+
+  it("streams Gemini responses when an API key is configured", async () => {
+    geminiMock.generateContentStream.mockResolvedValue(
+      asyncIterable([
+        { text: "Gem", usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2, totalTokenCount: 12 } },
+        { text: "ini" },
+      ]),
+    );
+
+    const chunks: string[] = [];
+    const result = await streamChatResponse(
+      {
+        history: [],
+        modelId: "google/gemini-2.5-pro",
+        providerId: "gemini",
+        prompt: "Explain the plan.",
+        projectName: null,
+        workspaceName: "Workspace",
+      },
+      { googleApiKey: "sk-gemini" },
+      (chunk) => {
+        chunks.push(chunk);
+      },
+    );
+
+    expect(result.content).toBe("Gemini");
+    expect(chunks).toEqual(["Gem", "ini"]);
+    expect(result.usage.actualInputTokens).toBe(10);
+    expect(geminiMock.generateContentStream).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "gemini-2.5-pro",
+      }),
+    );
   });
 });

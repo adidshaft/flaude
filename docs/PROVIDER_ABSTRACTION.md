@@ -21,6 +21,23 @@ Each provider adapter exposes:
 - token accounting source
 - retry and error mapping behavior
 
+## Credential Resolution
+
+The runtime exports a small credential-selection surface so the control plane can choose between workspace-scoped BYOK and environment-managed keys without duplicating provider logic:
+
+- `resolveProviderCredential(providerId, config, { workspaceProviderKey })`
+- `isProviderConfigured(providerId, config, { workspaceProviderKey })`
+- `getProviderCredentialSummary(providerId, config, { workspaceProviderKey })`
+- `getModelCatalog(config, { workspaceProviderKey })`
+
+Selection order:
+
+1. `mock` provider always stays deterministic.
+1. Explicit `forceMock` mode disables live calls.
+1. Workspace BYOK wins when supplied.
+1. Environment-managed keys are the fallback.
+1. Missing keys degrade to a safe fallback response instead of throwing.
+
 ## Capability Model
 
 ```ts
@@ -84,8 +101,8 @@ Policies:
 | Provider | Status In Repo | Notes |
 | --- | --- | --- |
 | `mock` | fully implemented | Default end-to-end path for tests and local verification, including streaming and usage settlement. |
-| `openai` | catalog + config wiring | Selectable in UI and runtime catalog; live invocation is intentionally gated behind env and adapter hardening. |
-| `anthropic` | catalog + config wiring | Same posture as OpenAI for MVP codebase. |
-| `gemini` | catalog + config wiring | Same posture as OpenAI for MVP codebase. |
+| `openai` | live adapter wired | Uses environment-managed keys or workspace BYOK when supplied; falls back safely when keys are absent. |
+| `anthropic` | live adapter wired | Same posture as OpenAI, with streaming text and usage reconciliation. |
+| `gemini` | live adapter wired | Same posture as OpenAI, with streaming text and usage reconciliation. |
 
-The current repo therefore demonstrates the full product loop with the mock provider while preserving the provider-neutral abstractions and settings surface required for real keyed adapters.
+The current repo therefore demonstrates the full product loop with the mock provider while preserving the provider-neutral abstractions, BYOK precedence, and settings surface required for real keyed adapters.

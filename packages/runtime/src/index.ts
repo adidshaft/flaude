@@ -1,3 +1,6 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
+import OpenAI from "openai";
 import type { ChatMessage, ProviderId, ProviderModel } from "@flaude/contracts";
 
 export type RuntimeProviderConfig = {
@@ -5,6 +8,23 @@ export type RuntimeProviderConfig = {
   anthropicApiKey?: string;
   googleApiKey?: string;
   forceMock?: boolean;
+};
+
+export type ProviderCredentialSource =
+  | "environment_managed"
+  | "workspace_byok"
+  | "mock"
+  | "unavailable";
+
+export type ProviderCredentialSelection = {
+  apiKey: string | null;
+  configured: boolean;
+  providerId: ProviderId;
+  source: ProviderCredentialSource;
+};
+
+export type ProviderCredentialInput = {
+  workspaceProviderKey?: string | null;
 };
 
 export type ContextBudgetInput = {
@@ -131,36 +151,91 @@ const COST_RATES_PER_1K_TOKENS_CENTS: Record<string, number> = {
   "google/gemini-2.5-pro": 5,
 };
 
-export function getModelCatalog(config: RuntimeProviderConfig = {}) {
+export function resolveProviderCredential(
+  providerId: ProviderId,
+  config: RuntimeProviderConfig,
+  input: ProviderCredentialInput = {},
+): ProviderCredentialSelection {
+  if (providerId === "mock") {
+    return {
+      apiKey: null,
+      configured: true,
+      providerId,
+      source: "mock",
+    };
+  }
+
+  if (config.forceMock) {
+    return {
+      apiKey: null,
+      configured: false,
+      providerId,
+      source: "mock",
+    };
+  }
+
+  const workspaceKey = normalizeSecret(input.workspaceProviderKey);
+  if (workspaceKey) {
+    return {
+      apiKey: workspaceKey,
+      configured: true,
+      providerId,
+      source: "workspace_byok",
+    };
+  }
+
+  const environmentKey = getEnvironmentKey(providerId, config);
+  if (environmentKey) {
+    return {
+      apiKey: environmentKey,
+      configured: true,
+      providerId,
+      source: "environment_managed",
+    };
+  }
+
+  return {
+    apiKey: null,
+    configured: false,
+    providerId,
+    source: "unavailable",
+  };
+}
+
+export function isProviderConfigured(
+  providerId: ProviderId,
+  config: RuntimeProviderConfig,
+  input: ProviderCredentialInput = {},
+) {
+  return resolveProviderCredential(providerId, config, input).configured;
+}
+
+export function getProviderCredentialSummary(
+  providerId: ProviderId,
+  config: RuntimeProviderConfig,
+  input: ProviderCredentialInput = {},
+) {
+  const credential = resolveProviderCredential(providerId, config, input);
+  return {
+    configured: credential.configured,
+    providerId: credential.providerId,
+    source: credential.source,
+  };
+}
+
+export function getModelCatalog(config: RuntimeProviderConfig = {}, input: ProviderCredentialInput = {}) {
   return MODEL_CATALOG.map((model) => {
     if (model.providerId === "mock") {
       return model;
     }
 
-    const configured = isProviderConfigured(model.providerId, config);
+    const configured = isProviderConfigured(model.providerId, config, input);
     return {
       ...model,
       status: configured ? model.status : "disabled",
       platformManagedSupported: configured,
     } satisfies ProviderModel;
   });
-}
-
-export function isProviderConfigured(providerId: ProviderId, config: RuntimeProviderConfig) {
-  if (config.forceMock) {
-    return providerId === "mock";
-  }
-
-  switch (providerId) {
-    case "mock":
-      return true;
-    case "openai":
-      return Boolean(config.openaiApiKey);
-    case "anthropic":
-      return Boolean(config.anthropicApiKey);
-    case "gemini":
-      return Boolean(config.googleApiKey);
-  }
 }
 
 export function calculateContextBudget(input: ContextBudgetInput): ContextBudgetResult {
@@ -226,10 +301,11 @@ export async function streamChatResponse(
   request: RuntimeChatRequest,
   config: RuntimeProviderConfig,
   onDelta: (chunk: string) => Promise<void> | void,
+  credentialInput: ProviderCredentialInput = {},
 ): Promise<RuntimeChatResult> {
   const prompt = buildRuntimePrompt(request);
   const estimate = estimateTokens([prompt]);
-  const catalog = getModelCatalog(config);
+  const catalog = getModelCatalog(config, credentialInput);
   const model = catalog.find(
     (entry) => entry.providerId === request.providerId && entry.modelId === request.modelId,
   );
@@ -238,34 +314,24 @@ export async function streamChatResponse(
     throw createRuntimeError("provider_schema_mismatch", "Selected model is not in the provider catalog.");
   }
 
-  if (request.providerId !== "mock" && !isProviderConfigured(request.providerId, config)) {
-    throw createRuntimeError(
-      "provider_unavailable",
-      `Provider '${request.providerId}' is not configured for this environment.`,
-    );
-  }
+  const credential = resolveProviderCredential(request.providerId, config, credentialInput);
+  const liveEnabled = credential.configured && credential.source !== "mock";
+  const result =
+    request.providerId === "mock" || credential.source === "mock"
+      ? { content: await streamTextResponse(createMockResponse(request), onDelta), usage: null }
+      : liveEnabled
+        ? await streamLiveProviderResponse(request, credential.apiKey!, model, prompt, estimate, onDelta)
+        : { content: await streamTextResponse(createProviderFallbackResponse(request, credential), onDelta), usage: null };
 
-  const responseText =
-    request.providerId === "mock" || config.forceMock
-      ? createMockResponse(request)
-      : createPassThroughPlaceholderResponse(request);
-
-  const chunks = responseText.match(/.{1,72}(\s|$)/g) ?? [responseText];
-  let streamed = "";
-  for (const chunk of chunks) {
-    streamed += chunk;
-    await onDelta(chunk);
-  }
-
-  const actualOutputTokens = Math.ceil(streamed.length / 4);
-  const actualInputTokens = estimate.estimatedInputTokens;
-  const actualTotalTokens = actualInputTokens + actualOutputTokens;
+  const actualInputTokens = result.usage?.actualInputTokens ?? estimate.estimatedInputTokens;
+  const actualOutputTokens = result.usage?.actualOutputTokens ?? Math.ceil(result.content.length / 4);
+  const actualTotalTokens = result.usage?.actualTotalTokens ?? actualInputTokens + actualOutputTokens;
   const ratePer1k = COST_RATES_PER_1K_TOKENS_CENTS[model.modelId] ?? 3;
   const estimatedCostCents = Math.ceil((estimate.estimatedTotalTokens / 1000) * ratePer1k);
   const actualCostCents = Math.ceil((actualTotalTokens / 1000) * ratePer1k);
 
   return {
-    content: streamed.trim(),
+    content: result.content.trim(),
     usage: {
       estimatedInputTokens: estimate.estimatedInputTokens,
       actualInputTokens,
@@ -281,6 +347,170 @@ export function createRuntimeError(code: string, message: string) {
   return Object.assign(new Error(message), { code });
 }
 
+async function streamLiveProviderResponse(
+  request: RuntimeChatRequest,
+  apiKey: string,
+  model: ProviderModel,
+  prompt: string,
+  estimate: TokenEstimate,
+  onDelta: (chunk: string) => Promise<void> | void,
+): Promise<ProviderStreamResult> {
+  const maxOutputTokens = Math.max(
+    1,
+    Math.min(model.capabilities.maxOutputTokens, estimate.estimatedOutputTokens),
+  );
+  const remoteModelId = resolveRemoteModelId(request.modelId);
+
+  switch (request.providerId) {
+    case "openai":
+      return streamOpenAIResponse(apiKey, remoteModelId, prompt, maxOutputTokens, estimate, onDelta);
+    case "anthropic":
+      return streamAnthropicResponse(apiKey, remoteModelId, prompt, maxOutputTokens, estimate, onDelta);
+    case "gemini":
+      return streamGeminiResponse(apiKey, remoteModelId, prompt, maxOutputTokens, estimate, onDelta);
+    case "mock":
+      return { content: await streamTextResponse(createMockResponse(request), onDelta), usage: null };
+  }
+
+  throw createRuntimeError("provider_schema_mismatch", "Selected provider does not have a live adapter.");
+}
+
+async function streamOpenAIResponse(
+  apiKey: string,
+  modelId: string,
+  prompt: string,
+  maxOutputTokens: number,
+  estimate: TokenEstimate,
+  onDelta: (chunk: string) => Promise<void> | void,
+): Promise<ProviderStreamResult> {
+  const client = new OpenAI({ apiKey });
+  const stream = await client.responses.create({
+    input: prompt,
+    max_output_tokens: maxOutputTokens,
+    model: modelId,
+    stream: true,
+  });
+
+  let content = "";
+  let usage: ProviderUsage | null = null;
+
+  for await (const event of stream as AsyncIterable<Record<string, unknown>>) {
+    const eventType = getString(event.type);
+    if (eventType === "response.output_text.delta") {
+      const delta = getString(event.delta);
+      if (delta) {
+        content += delta;
+        await onDelta(delta);
+      }
+    }
+
+    if (eventType === "response.completed") {
+      usage = extractOpenAIUsage(event);
+    }
+  }
+
+  return finalizeProviderResponse(content, estimate, usage);
+}
+
+async function streamAnthropicResponse(
+  apiKey: string,
+  modelId: string,
+  prompt: string,
+  maxOutputTokens: number,
+  estimate: TokenEstimate,
+  onDelta: (chunk: string) => Promise<void> | void,
+): Promise<ProviderStreamResult> {
+  const client = new Anthropic({ apiKey });
+  const stream = client.messages.stream({
+    max_tokens: maxOutputTokens,
+    messages: [{ content: prompt, role: "user" }],
+    model: modelId,
+  });
+
+  let content = "";
+  let usage: ProviderUsage | null = null;
+  let flush = Promise.resolve();
+
+  stream.on("text", (text) => {
+    content += text;
+    flush = flush.then(() => onDelta(text));
+  });
+
+  const message = await stream.finalMessage();
+  await flush;
+  usage = extractAnthropicUsage(message);
+
+  return finalizeProviderResponse(content, estimate, usage);
+}
+
+async function streamGeminiResponse(
+  apiKey: string,
+  modelId: string,
+  prompt: string,
+  maxOutputTokens: number,
+  estimate: TokenEstimate,
+  onDelta: (chunk: string) => Promise<void> | void,
+): Promise<ProviderStreamResult> {
+  const client = new GoogleGenAI({ apiKey });
+  const stream = await client.models.generateContentStream({
+    config: {
+      maxOutputTokens,
+    },
+    contents: prompt,
+    model: modelId,
+  });
+
+  let content = "";
+  let usage: ProviderUsage | null = null;
+  for await (const chunk of stream as AsyncIterable<Record<string, unknown>>) {
+    const delta = getString((chunk as Record<string, unknown>).text);
+    if (delta) {
+      content += delta;
+      await onDelta(delta);
+    }
+
+    if (!usage) {
+      usage = extractGeminiUsage(chunk);
+    }
+  }
+
+  return finalizeProviderResponse(content, estimate, usage);
+}
+
+async function streamTextResponse(responseText: string, onDelta: (chunk: string) => Promise<void> | void) {
+  const chunks = responseText.match(/.{1,72}(\s|$)/g) ?? [responseText];
+  let streamed = "";
+  for (const chunk of chunks) {
+    streamed += chunk;
+    await onDelta(chunk);
+  }
+
+  return streamed;
+}
+
+function finalizeProviderResponse(content: string, estimate: TokenEstimate, usage: ProviderUsage | null) {
+  return {
+    content,
+    usage: {
+      actualInputTokens: usage?.inputTokens ?? estimate.estimatedInputTokens,
+      actualOutputTokens: usage?.outputTokens ?? Math.ceil(content.length / 4),
+      actualTotalTokens:
+        usage?.totalTokens ??
+        (usage?.inputTokens ?? estimate.estimatedInputTokens) +
+          (usage?.outputTokens ?? Math.ceil(content.length / 4)),
+    },
+  } satisfies ProviderStreamResult;
+}
+
+type ProviderStreamResult = {
+  content: string;
+  usage: {
+    actualInputTokens: number;
+    actualOutputTokens: number;
+    actualTotalTokens: number;
+  } | null;
+};
+
 function createMockResponse(request: RuntimeChatRequest) {
   return [
     `Using ${request.modelId} for ${request.workspaceName}.`,
@@ -293,10 +523,131 @@ function createMockResponse(request: RuntimeChatRequest) {
   ].join(" ");
 }
 
-function createPassThroughPlaceholderResponse(request: RuntimeChatRequest) {
+function createProviderFallbackResponse(request: RuntimeChatRequest, credential: ProviderCredentialSelection) {
   return [
-    `Provider '${request.providerId}' is wired through the capability layer,`,
-    "but real remote invocation is still gated behind environment configuration and adapter hardening.",
-    `For this MVP run, Flaude preserved your intent for '${request.prompt.trim()}' and returned a safe placeholder instead of risking an untracked provider call.`,
+    `Provider '${request.providerId}' is not currently available for live use.`,
+    credential.source === "mock"
+      ? "Flaude is pinned to mock mode in this environment."
+      : credential.source === "unavailable"
+        ? "No workspace BYOK or environment-managed API key was available."
+        : "Flaude preserved the turn in a safe fallback path.",
+    `Request preserved: '${request.prompt.trim()}'.`,
   ].join(" ");
+}
+
+function resolveRemoteModelId(modelId: string) {
+  return modelId.includes("/") ? modelId.split("/").slice(1).join("/") : modelId;
+}
+
+function getEnvironmentKey(providerId: ProviderId, config: RuntimeProviderConfig) {
+  switch (providerId) {
+    case "mock":
+      return null;
+    case "openai":
+      return normalizeSecret(config.openaiApiKey);
+    case "anthropic":
+      return normalizeSecret(config.anthropicApiKey);
+    case "gemini":
+      return normalizeSecret(config.googleApiKey);
+  }
+}
+
+function normalizeSecret(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+function getString(value: unknown) {
+  return typeof value === "string" ? value : null;
+}
+
+type ProviderUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+};
+
+function extractOpenAIUsage(event: Record<string, unknown>): ProviderUsage | null {
+  const response = getRecord(event.response);
+  const usage = getRecord(response?.usage ?? event.usage);
+  if (!usage) {
+    return null;
+  }
+
+  const inputTokens = getNumber(usage.input_tokens);
+  const outputTokens = getNumber(usage.output_tokens);
+  const totalTokens = getNumber(usage.total_tokens);
+  if (inputTokens === null && outputTokens === null && totalTokens === null) {
+    return null;
+  }
+
+  const derivedOutputTokens = outputTokens ?? Math.max((totalTokens ?? 0) - (inputTokens ?? 0), 0);
+  const derivedTotalTokens = totalTokens ?? (inputTokens ?? 0) + derivedOutputTokens;
+
+  return {
+    inputTokens: inputTokens ?? 0,
+    outputTokens: derivedOutputTokens,
+    totalTokens: derivedTotalTokens,
+  };
+}
+
+function extractAnthropicUsage(message: unknown): ProviderUsage | null {
+  const record = getRecord(message);
+  const usage = getRecord(record?.usage);
+  if (!usage) {
+    return null;
+  }
+
+  const inputTokens = getNumber(usage.input_tokens);
+  const outputTokens = getNumber(usage.output_tokens);
+  if (inputTokens === null && outputTokens === null) {
+    return null;
+  }
+
+  const input = inputTokens ?? 0;
+  const output = outputTokens ?? 0;
+  return {
+    inputTokens: input,
+    outputTokens: output,
+    totalTokens: input + output,
+  };
+}
+
+function extractGeminiUsage(chunk: unknown): ProviderUsage | null {
+  const record = getRecord(chunk);
+  const usage = getRecord(record?.usageMetadata ?? record?.usage_metadata);
+  if (!usage) {
+    return null;
+  }
+
+  const inputTokens =
+    getNumber(usage.promptTokenCount) ??
+    getNumber(usage.prompt_tokens) ??
+    getNumber(usage.inputTokenCount);
+  const outputTokens =
+    getNumber(usage.candidatesTokenCount) ??
+    getNumber(usage.candidates_tokens) ??
+    getNumber(usage.outputTokenCount);
+  const totalTokens =
+    getNumber(usage.totalTokenCount) ?? getNumber(usage.total_tokens) ?? getNumber(usage.totalTokenCount);
+
+  if (inputTokens === null && outputTokens === null && totalTokens === null) {
+    return null;
+  }
+
+  const input = inputTokens ?? 0;
+  const output = outputTokens ?? Math.max((totalTokens ?? 0) - input, 0);
+  return {
+    inputTokens: input,
+    outputTokens: output,
+    totalTokens: totalTokens ?? input + output,
+  };
+}
+
+function getRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function getNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
