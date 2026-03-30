@@ -120,6 +120,18 @@ assert_service_network_posture() {
     '
 }
 
+assert_cloud_nat_posture() {
+  if ! gcloud compute routers nats describe "${cloud_nat_name}" \
+    --router "${cloud_nat_router_name}" \
+    --region "${region}" \
+    --project "${project_id}" >/dev/null 2>&1; then
+    echo "Cloud NAT '${cloud_nat_name}' was expected but not found on router '${cloud_nat_router_name}'." >&2
+    exit 1
+  fi
+
+  echo "Cloud NAT posture: router=${cloud_nat_router_name} nat=${cloud_nat_name}"
+}
+
 worker_service_account_email="${worker_service_account}@${project_id}.iam.gserviceaccount.com"
 sandbox_service_account_email="${sandbox_service_account}@${project_id}.iam.gserviceaccount.com"
 
@@ -166,6 +178,9 @@ if [[ "${api_use_vpc_connector}" == "true" ]]; then
 fi
 if [[ "${worker_use_vpc_connector}" == "true" ]]; then
   assert_service_network_posture "${worker_service}" "${vpc_connector_name}" "${worker_vpc_egress}" "Worker"
+fi
+if needs_cloud_nat; then
+  assert_cloud_nat_posture
 fi
 
 if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then

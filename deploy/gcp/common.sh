@@ -39,6 +39,9 @@ api_use_vpc_connector="${API_USE_VPC_CONNECTOR:-$([[ "${db_connectivity_mode}" =
 api_vpc_egress="${API_VPC_EGRESS:-private-ranges-only}"
 worker_use_vpc_connector="${WORKER_USE_VPC_CONNECTOR:-$([[ "${db_connectivity_mode}" == "private_ip" || "${sandbox_ingress}" == "internal" ]] && echo true || echo false)}"
 worker_vpc_egress="${WORKER_VPC_EGRESS:-all-traffic}"
+enable_cloud_nat="${ENABLE_CLOUD_NAT:-$([[ "${provider_mode}" == "live" && "${worker_use_vpc_connector}" == "true" && "${worker_vpc_egress}" == "all-traffic" ]] && echo true || echo false)}"
+cloud_nat_router_name="${CLOUD_NAT_ROUTER_NAME:-flaude-router}"
+cloud_nat_name="${CLOUD_NAT_NAME:-flaude-nat}"
 jwt_secret_name="${JWT_SECRET_NAME:-flaude-jwt-secret}"
 db_url_secret_name="${DB_URL_SECRET_NAME:-flaude-db-url}"
 db_password_secret_name="${DB_PASSWORD_SECRET_NAME:-flaude-db-password}"
@@ -232,6 +235,10 @@ needs_vpc_networking() {
   [[ "${api_use_vpc_connector}" == "true" || "${worker_use_vpc_connector}" == "true" || "${db_connectivity_mode}" == "private_ip" ]]
 }
 
+needs_cloud_nat() {
+  [[ "${enable_cloud_nat}" == "true" ]]
+}
+
 secret_bindings_csv() {
   local bindings=(
     "FLAUDE_JWT_SECRET=${jwt_secret_name}:latest"
@@ -328,6 +335,9 @@ API_USE_VPC_CONNECTOR=${api_use_vpc_connector}
 API_VPC_EGRESS=${api_vpc_egress}
 WORKER_USE_VPC_CONNECTOR=${worker_use_vpc_connector}
 WORKER_VPC_EGRESS=${worker_vpc_egress}
+ENABLE_CLOUD_NAT=${enable_cloud_nat}
+CLOUD_NAT_ROUTER_NAME=${cloud_nat_router_name}
+CLOUD_NAT_NAME=${cloud_nat_name}
 GCS_PREFIX=${gcs_prefix}
 PROVIDER_MODE=${provider_mode}
 EXECUTION_ADAPTER_KIND=${execution_adapter_kind}

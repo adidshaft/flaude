@@ -86,7 +86,7 @@ for _ in $(seq 1 30); do
 
   if [[ "${connector_state}" == "READY" ]]; then
     echo "VPC connector '${vpc_connector_name}' is ready."
-    exit 0
+    break
   fi
 
   if [[ "${connector_state}" == "FAILED" || "${connector_state}" == "ERROR" ]]; then
@@ -97,5 +97,34 @@ for _ in $(seq 1 30); do
   sleep 10
 done
 
-echo "Timed out waiting for VPC connector '${vpc_connector_name}' to become ready." >&2
-exit 1
+if [[ "${connector_state:-}" != "READY" ]]; then
+  echo "Timed out waiting for VPC connector '${vpc_connector_name}' to become ready." >&2
+  exit 1
+fi
+
+if needs_cloud_nat; then
+  if ! gcloud compute routers describe "${cloud_nat_router_name}" \
+    --region "${region}" \
+    --project "${project_id}" >/dev/null 2>&1; then
+    gcloud compute routers create "${cloud_nat_router_name}" \
+      --network "${vpc_network}" \
+      --region "${region}" \
+      --project "${project_id}" >/dev/null
+  fi
+
+  if ! gcloud compute routers nats describe "${cloud_nat_name}" \
+    --router "${cloud_nat_router_name}" \
+    --region "${region}" \
+    --project "${project_id}" >/dev/null 2>&1; then
+    gcloud compute routers nats create "${cloud_nat_name}" \
+      --router "${cloud_nat_router_name}" \
+      --region "${region}" \
+      --project "${project_id}" \
+      --auto-allocate-nat-external-ips \
+      --nat-all-subnet-ip-ranges \
+      --enable-logging \
+      --log-filter ERRORS_ONLY >/dev/null
+  fi
+
+  echo "Cloud NAT '${cloud_nat_name}' is ready on router '${cloud_nat_router_name}'."
+fi
