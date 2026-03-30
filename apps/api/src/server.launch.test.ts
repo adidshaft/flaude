@@ -12,6 +12,11 @@ describe("Flaude launch safeguards", () => {
     expect(healthResponse.statusCode).toBe(200);
     expect(healthResponse.json()).toMatchObject({
       artifactStore: "local",
+      database: {
+        connectivityMode: "local",
+        driver: "pglite",
+        remote: false,
+      },
       execution: {
         adapterKind: "local_process",
         allowlistEgressSupported: false,
@@ -530,6 +535,11 @@ describe("Flaude launch safeguards", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
+      database: {
+        connectivityMode: "local",
+        driver: "pglite",
+        remote: false,
+      },
       execution: {
         adapterKind: "managed_vendor",
         allowlistEgressSupported: false,

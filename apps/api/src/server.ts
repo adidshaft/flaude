@@ -339,6 +339,11 @@ export async function buildServer(configInput?: AppConfig) {
 
   app.get("/health", async () => ({
     artifactStore: config.artifactStoreConfig.mode,
+    database: {
+      connectivityMode: config.dbConnectivityMode,
+      driver: config.dbConnectivityMode === "local" ? "pglite" : "postgres",
+      remote: config.dbConnectivityMode !== "local",
+    },
     execution: {
       adapterKind: config.executionConfig.adapterKind,
       allowlistEgressSupported: Boolean(config.executionConfig.managedVendor?.allowlistEgressSupported),

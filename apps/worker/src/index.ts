@@ -11,6 +11,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(8080),
   HOST: z.string().default("0.0.0.0"),
   FLAUDE_DB_URL: z.string().default("./data/flaude-db"),
+  FLAUDE_DB_CONNECTIVITY_MODE: z.enum(["local", "connector", "private_ip"]).default("local"),
   FLAUDE_JWT_SECRET: z.string().min(16).default("change-me-change-me"),
   FLAUDE_STORAGE_ROOT: z.string().default("./data/storage"),
   FLAUDE_ARTIFACT_STORE: z.enum(["local", "gcs"]).default("local"),
@@ -89,6 +90,11 @@ const server = createServer((request, response) => {
     response.end(
       JSON.stringify({
         artifactStore: artifactStoreConfig.mode,
+        database: {
+          connectivityMode: env.FLAUDE_DB_CONNECTIVITY_MODE,
+          driver: env.FLAUDE_DB_CONNECTIVITY_MODE === "local" ? "pglite" : "postgres",
+          remote: env.FLAUDE_DB_CONNECTIVITY_MODE !== "local",
+        },
         execution: {
           adapterKind: env.FLAUDE_EXECUTION_ADAPTER_KIND,
           allowlistEgressSupported: env.FLAUDE_SANDBOX_ALLOWLIST_EGRESS === "true",

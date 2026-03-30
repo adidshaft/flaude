@@ -85,17 +85,22 @@ assert_run_invoker_binding() {
     '
 }
 
-assert_worker_network_posture() {
+assert_service_network_posture() {
+  local service_name="$1"
+  local expected_connector="$2"
+  local expected_egress="$3"
+  local label="$4"
   local service_json
 
-  service_json="$(gcloud run services describe "${worker_service}" \
+  service_json="$(gcloud run services describe "${service_name}" \
     --project "${project_id}" \
     --region "${region}" \
     --format=json)"
 
   printf '%s' "${service_json}" | \
-    EXPECTED_CONNECTOR="${vpc_connector_name}" \
-    EXPECTED_EGRESS="${worker_vpc_egress}" \
+    EXPECTED_CONNECTOR="${expected_connector}" \
+    EXPECTED_EGRESS="${expected_egress}" \
+    SERVICE_LABEL="${label}" \
     node -e '
       const fs = require("node:fs");
       const body = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -106,12 +111,12 @@ assert_worker_network_posture() {
       const connector = annotations["run.googleapis.com/vpc-access-connector"] ?? "";
       const egress = annotations["run.googleapis.com/vpc-access-egress"] ?? "";
       if (process.env.EXPECTED_CONNECTOR && connector !== process.env.EXPECTED_CONNECTOR) {
-        throw new Error(`Worker VPC connector is "${connector}", expected "${process.env.EXPECTED_CONNECTOR}".`);
+        throw new Error(`${process.env.SERVICE_LABEL} VPC connector is "${connector}", expected "${process.env.EXPECTED_CONNECTOR}".`);
       }
       if (process.env.EXPECTED_EGRESS && egress !== process.env.EXPECTED_EGRESS) {
-        throw new Error(`Worker VPC egress is "${egress}", expected "${process.env.EXPECTED_EGRESS}".`);
+        throw new Error(`${process.env.SERVICE_LABEL} VPC egress is "${egress}", expected "${process.env.EXPECTED_EGRESS}".`);
       }
-      console.log(`Worker network posture: connector=${connector} egress=${egress}`);
+      console.log(`${process.env.SERVICE_LABEL} network posture: connector=${connector} egress=${egress}`);
     '
 }
 
@@ -136,6 +141,9 @@ printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_ki
   if (!body.ok || !body.runtimeMode || !body.execution?.adapterKind || !body.notifications?.receiptTracking) {
     throw new Error("API health response is missing runtime posture metadata.");
   }
+  if (!body.database?.connectivityMode || !body.database?.driver || typeof body.database.remote !== "boolean") {
+    throw new Error("API health response is missing database posture metadata.");
+  }
   if (typeof body.execution.remoteServiceConfigured !== "boolean" || !body.execution.executorKind) {
     throw new Error("API health response is missing remote sandbox posture fields.");
   }
@@ -148,13 +156,16 @@ printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_ki
     );
   }
   console.log(
-    `Health: worker=${body.worker} runtime=${body.runtimeMode} execution=${body.execution.adapterKind}/${body.execution.executorKind} artifacts=${body.artifactStore} remote=${body.execution.remoteServiceConfigured}`,
+    `Health: worker=${body.worker} runtime=${body.runtimeMode} db=${body.database.connectivityMode}/${body.database.driver} execution=${body.execution.adapterKind}/${body.execution.executorKind} artifacts=${body.artifactStore} remote=${body.execution.remoteServiceConfigured}`,
   );
 '
 
 inspect_service_posture "${worker_service}" "internal" "${worker_service_account_email}" "Worker"
-if [[ "${execution_adapter_kind}" == "managed_vendor" && "${worker_use_vpc_connector}" == "true" ]]; then
-  assert_worker_network_posture
+if [[ "${api_use_vpc_connector}" == "true" ]]; then
+  assert_service_network_posture "${api_service}" "${vpc_connector_name}" "${api_vpc_egress}" "API"
+fi
+if [[ "${worker_use_vpc_connector}" == "true" ]]; then
+  assert_service_network_posture "${worker_service}" "${vpc_connector_name}" "${worker_vpc_egress}" "Worker"
 fi
 
 if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then

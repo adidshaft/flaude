@@ -12,6 +12,7 @@ gcloud services enable \
   run.googleapis.com \
   cloudbuild.googleapis.com \
   compute.googleapis.com \
+  servicenetworking.googleapis.com \
   secretmanager.googleapis.com \
   storage.googleapis.com \
   sqladmin.googleapis.com \
@@ -45,18 +46,20 @@ Next steps:
 1. Copy deploy/gcp/env.example to deploy/gcp/.env and fill in your project-specific values.
 2. Provision IAM:
    ./deploy/gcp/provision-iam.sh
-3. Provision Cloud SQL and required secrets:
+3. If DB_CONNECTIVITY_MODE=private_ip or a service needs a VPC connector, provision networking:
+   ./deploy/gcp/provision-network.sh
+4. Provision Cloud SQL and required secrets:
    ./deploy/gcp/provision-sql.sh
-4. Optionally add provider secrets:
+5. Optionally add provider secrets:
    - ${openai_api_key_secret_name}
    - ${anthropic_api_key_secret_name}
    - ${google_api_key_secret_name}
-5. Deploy with:
+6. Deploy with:
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-sandbox.sh
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-api.sh
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-worker.sh
-6. Smoke-test with:
+7. Smoke-test with:
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/smoke-test.sh
-7. Or run the whole sequence once values are ready:
+8. Or run the whole sequence once values are ready:
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-all.sh
 EOF

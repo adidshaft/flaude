@@ -25,8 +25,6 @@ vpc_subnet="${VPC_SUBNET:-flaude-us-central1}"
 vpc_subnet_range="${VPC_SUBNET_RANGE:-10.8.1.0/24}"
 vpc_connector_name="${VPC_CONNECTOR_NAME:-flaude-serverless}"
 vpc_connector_range="${VPC_CONNECTOR_RANGE:-10.8.0.0/28}"
-worker_use_vpc_connector="${WORKER_USE_VPC_CONNECTOR:-false}"
-worker_vpc_egress="${WORKER_VPC_EGRESS:-all-traffic}"
 gcs_prefix="${GCS_PREFIX:-prod}"
 provider_mode="${PROVIDER_MODE:-mock}"
 execution_adapter_kind="${EXECUTION_ADAPTER_KIND:-managed_vendor}"
@@ -34,6 +32,13 @@ sandbox_ingress="${SANDBOX_INGRESS:-all}"
 sandbox_executor_kind="${SANDBOX_EXECUTOR_KIND:-local_process}"
 sandbox_allowlist_egress="${SANDBOX_ALLOWLIST_EGRESS:-false}"
 sandbox_identity_audience="${SANDBOX_IDENTITY_AUDIENCE:-}"
+db_connectivity_mode="${DB_CONNECTIVITY_MODE:-connector}"
+db_private_service_range_name="${DB_PRIVATE_SERVICE_RANGE_NAME:-google-managed-services-${vpc_network}}"
+db_private_service_range_prefix_length="${DB_PRIVATE_SERVICE_RANGE_PREFIX_LENGTH:-16}"
+api_use_vpc_connector="${API_USE_VPC_CONNECTOR:-$([[ "${db_connectivity_mode}" == "private_ip" ]] && echo true || echo false)}"
+api_vpc_egress="${API_VPC_EGRESS:-private-ranges-only}"
+worker_use_vpc_connector="${WORKER_USE_VPC_CONNECTOR:-$([[ "${db_connectivity_mode}" == "private_ip" || "${sandbox_ingress}" == "internal" ]] && echo true || echo false)}"
+worker_vpc_egress="${WORKER_VPC_EGRESS:-all-traffic}"
 jwt_secret_name="${JWT_SECRET_NAME:-flaude-jwt-secret}"
 db_url_secret_name="${DB_URL_SECRET_NAME:-flaude-db-url}"
 db_password_secret_name="${DB_PASSWORD_SECRET_NAME:-flaude-db-password}"
@@ -65,6 +70,25 @@ require_command() {
 
 ensure_logged_in() {
   require_command gcloud
+}
+
+network_self_link() {
+  echo "projects/${project_id}/global/networks/${vpc_network}"
+}
+
+validate_db_connectivity_mode() {
+  case "${db_connectivity_mode}" in
+    connector|private_ip)
+      ;;
+    *)
+      echo "Unsupported DB_CONNECTIVITY_MODE='${db_connectivity_mode}'. Expected 'connector' or 'private_ip'." >&2
+      exit 1
+      ;;
+  esac
+}
+
+cloudsql_instance_exists() {
+  gcloud sql instances describe "${cloudsql_instance}" --project "${project_id}" >/dev/null 2>&1
 }
 
 build_tag() {
@@ -116,6 +140,96 @@ cloudsql_connection_name() {
   gcloud sql instances describe "${cloudsql_instance}" \
     --project "${project_id}" \
     --format='value(connectionName)'
+}
+
+cloudsql_private_network() {
+  gcloud sql instances describe "${cloudsql_instance}" \
+    --project "${project_id}" \
+    --format='value(settings.ipConfiguration.privateNetwork)'
+}
+
+cloudsql_private_ip() {
+  gcloud sql instances describe "${cloudsql_instance}" \
+    --project "${project_id}" \
+    --format=json | node -e '
+      const fs = require("node:fs");
+      const body = JSON.parse(fs.readFileSync(0, "utf8"));
+      const privateIp = (body.ipAddresses ?? []).find((entry) => entry.type === "PRIVATE")?.ipAddress ?? "";
+      process.stdout.write(privateIp);
+    '
+}
+
+cloudsql_primary_ip() {
+  gcloud sql instances describe "${cloudsql_instance}" \
+    --project "${project_id}" \
+    --format=json | node -e '
+      const fs = require("node:fs");
+      const body = JSON.parse(fs.readFileSync(0, "utf8"));
+      const primaryIp = (body.ipAddresses ?? []).find((entry) => entry.type === "PRIMARY")?.ipAddress ?? "";
+      process.stdout.write(primaryIp);
+    '
+}
+
+cloudsql_connector_enforcement() {
+  gcloud sql instances describe "${cloudsql_instance}" \
+    --project "${project_id}" \
+    --format='value(settings.connectorEnforcement)'
+}
+
+cloudsql_active_operation_name() {
+  gcloud sql operations list \
+    --instance "${cloudsql_instance}" \
+    --project "${project_id}" \
+    --format='value(name)' | head -n 1
+}
+
+wait_for_cloudsql_idle() {
+  if ! cloudsql_instance_exists; then
+    return 0
+  fi
+
+  for _ in $(seq 1 60); do
+    local operation_name
+    operation_name="$(
+      gcloud sql operations list \
+        --instance "${cloudsql_instance}" \
+        --project "${project_id}" \
+        --filter='STATUS!=DONE' \
+        --limit=1 \
+        --format='value(name)'
+    )"
+
+    if [[ -z "${operation_name}" ]]; then
+      return 0
+    fi
+
+    sleep 10
+  done
+
+  echo "Timed out waiting for Cloud SQL instance '${cloudsql_instance}' to become idle." >&2
+  return 1
+}
+
+private_service_connection_ready() {
+  local peerings_json
+  peerings_json="$(gcloud services vpc-peerings list \
+    --network "${vpc_network}" \
+    --service servicenetworking.googleapis.com \
+    --project "${project_id}" \
+    --format=json 2>/dev/null || printf '[]')"
+
+  printf '%s' "${peerings_json}" | EXPECTED_RANGE="${db_private_service_range_name}" node -e '
+    const fs = require("node:fs");
+    const body = JSON.parse(fs.readFileSync(0, "utf8"));
+    const ready = Array.isArray(body) && body.some((entry) =>
+      Array.isArray(entry.reservedPeeringRanges) && entry.reservedPeeringRanges.includes(process.env.EXPECTED_RANGE),
+    );
+    process.exit(ready ? 0 : 1);
+  '
+}
+
+needs_vpc_networking() {
+  [[ "${api_use_vpc_connector}" == "true" || "${worker_use_vpc_connector}" == "true" || "${db_connectivity_mode}" == "private_ip" ]]
 }
 
 secret_bindings_csv() {
@@ -207,6 +321,11 @@ VPC_SUBNET=${vpc_subnet}
 VPC_SUBNET_RANGE=${vpc_subnet_range}
 VPC_CONNECTOR_NAME=${vpc_connector_name}
 VPC_CONNECTOR_RANGE=${vpc_connector_range}
+DB_CONNECTIVITY_MODE=${db_connectivity_mode}
+DB_PRIVATE_SERVICE_RANGE_NAME=${db_private_service_range_name}
+DB_PRIVATE_SERVICE_RANGE_PREFIX_LENGTH=${db_private_service_range_prefix_length}
+API_USE_VPC_CONNECTOR=${api_use_vpc_connector}
+API_VPC_EGRESS=${api_vpc_egress}
 WORKER_USE_VPC_CONNECTOR=${worker_use_vpc_connector}
 WORKER_VPC_EGRESS=${worker_vpc_egress}
 GCS_PREFIX=${gcs_prefix}

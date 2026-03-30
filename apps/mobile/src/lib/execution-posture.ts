@@ -134,6 +134,32 @@ export function getArtifactStoreLabel(artifactStore?: ApiHealth["artifactStore"]
   }
 }
 
+export function getDatabaseConnectivityLabel(database?: ApiHealth["database"] | null) {
+  switch (database?.connectivityMode) {
+    case "private_ip":
+      return "Private VPC Postgres";
+    case "connector":
+      return "Cloud SQL connector";
+    case "local":
+      return "Embedded PGlite";
+    default:
+      return "Database unknown";
+  }
+}
+
+export function getDatabaseConnectivityDescription(database?: ApiHealth["database"] | null) {
+  switch (database?.connectivityMode) {
+    case "private_ip":
+      return "API and worker reach Cloud SQL through the Flaude VPC instead of the connector socket path.";
+    case "connector":
+      return "API and worker still depend on the Cloud SQL connector socket path.";
+    case "local":
+      return "The control plane is running on the embedded local database path.";
+    default:
+      return "Checking how the control plane is reaching its database.";
+  }
+}
+
 export function getRealtimeStatusLabel(status: RealtimeStatus) {
   switch (status) {
     case "connected":

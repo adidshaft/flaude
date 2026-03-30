@@ -241,6 +241,11 @@ export type ApiNotificationDeliveryHistory = {
 
 export type ApiHealth = {
   artifactStore: "local" | "gcs";
+  database: {
+    connectivityMode: "local" | "connector" | "private_ip";
+    driver: "pglite" | "postgres";
+    remote: boolean;
+  };
   execution: {
     adapterKind: "local_process" | "managed_vendor";
     allowlistEgressSupported: boolean;

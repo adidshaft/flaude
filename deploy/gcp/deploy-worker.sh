@@ -4,6 +4,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 ensure_logged_in
+validate_db_connectivity_mode
 
 secret_flags="$(runtime_secret_bindings_csv)"
 cloudsql_flag=()
@@ -12,8 +13,13 @@ skip_image_build="${SKIP_IMAGE_BUILD:-0}"
 sandbox_url=""
 sandbox_identity_audience_value="${sandbox_identity_audience}"
 
-if gcloud sql instances describe "${cloudsql_instance}" --project "${project_id}" >/dev/null 2>&1; then
+if [[ "${db_connectivity_mode}" == "connector" ]] && cloudsql_instance_exists; then
   cloudsql_flag+=(--add-cloudsql-instances "$(cloudsql_connection_name)")
+fi
+
+if [[ "${db_connectivity_mode}" == "private_ip" && "${worker_use_vpc_connector}" != "true" ]]; then
+  echo "DB_CONNECTIVITY_MODE=private_ip requires WORKER_USE_VPC_CONNECTOR=true." >&2
+  exit 1
 fi
 
 if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then
@@ -31,6 +37,10 @@ if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then
   else
     network_flags+=(--clear-vpc-connector --vpc-egress private-ranges-only)
   fi
+elif [[ "${worker_use_vpc_connector}" == "true" ]]; then
+  network_flags+=(--vpc-connector "${vpc_connector_name}" --vpc-egress "${worker_vpc_egress}")
+else
+  network_flags+=(--clear-vpc-connector --vpc-egress private-ranges-only)
 fi
 
 if [[ "${skip_image_build}" != "1" ]]; then
@@ -52,7 +62,7 @@ gcloud run deploy "${worker_service}" \
   --service-account "${worker_service_account}@${project_id}.iam.gserviceaccount.com" \
   "${cloudsql_flag[@]}" \
   "${network_flags[@]}" \
-  --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude,FLAUDE_EXECUTION_ADAPTER_KIND=${execution_adapter_kind},FLAUDE_SANDBOX_SERVICE_URL=${sandbox_url},FLAUDE_SANDBOX_IDENTITY_AUDIENCE=${sandbox_identity_audience_value},FLAUDE_SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress},FLAUDE_SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}" \
+  --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude,FLAUDE_DB_CONNECTIVITY_MODE=${db_connectivity_mode},FLAUDE_EXECUTION_ADAPTER_KIND=${execution_adapter_kind},FLAUDE_SANDBOX_SERVICE_URL=${sandbox_url},FLAUDE_SANDBOX_IDENTITY_AUDIENCE=${sandbox_identity_audience_value},FLAUDE_SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress},FLAUDE_SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}" \
   --set-secrets "${secret_flags}" \
   --min-instances 1
 

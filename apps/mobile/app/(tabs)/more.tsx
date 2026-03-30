@@ -21,6 +21,8 @@ import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime } from "../../src/lib/dashboard";
 import {
   getArtifactStoreLabel,
+  getDatabaseConnectivityDescription,
+  getDatabaseConnectivityLabel,
   getExecutionAdapterLabel,
   getExecutionExecutorLabel,
   getExecutionPostureLabel,
@@ -434,6 +436,11 @@ export default function MoreScreen() {
           <MetricCard label="Adapter" tone="primary" value={getExecutionAdapterLabel(health?.execution.adapterKind)} />
           <MetricCard label="Executor" tone="neutral" value={getExecutionExecutorLabel(health?.execution.executorKind)} />
           <MetricCard
+            label="Database"
+            tone={health?.database.remote ? "success" : "warning"}
+            value={getDatabaseConnectivityLabel(health?.database)}
+          />
+          <MetricCard
             label="Egress"
             tone={health?.execution.allowlistEgressSupported ? "success" : "warning"}
             value={health?.execution.allowlistEgressSupported ? "allowlist" : "deny-all only"}
@@ -444,6 +451,7 @@ export default function MoreScreen() {
             value={health?.execution.remoteServiceConfigured ? "configured" : "not ready"}
           />
         </MetricGrid>
+        <Muted>{getDatabaseConnectivityDescription(health?.database)}</Muted>
         {healthQuery.error instanceof Error ? <Muted>{healthQuery.error.message}</Muted> : null}
       </Card>
 

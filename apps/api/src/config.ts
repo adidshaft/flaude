@@ -7,6 +7,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().default("0.0.0.0"),
   FLAUDE_DB_URL: z.string().default("./data/flaude-db"),
+  FLAUDE_DB_CONNECTIVITY_MODE: z.enum(["local", "connector", "private_ip"]).default("local"),
   FLAUDE_JWT_SECRET: z.string().min(16).default("change-me-change-me"),
   FLAUDE_STORAGE_ROOT: z.string().default("./data/storage"),
   FLAUDE_ARTIFACT_STORE: z.enum(["local", "gcs"]).default("local"),
@@ -50,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
 
   return {
     artifactStoreConfig,
+    dbConnectivityMode: parsed.FLAUDE_DB_CONNECTIVITY_MODE,
     dbUrl: parsed.FLAUDE_DB_URL,
     enableEmbeddedWorker: parsed.FLAUDE_ENABLE_EMBEDDED_WORKER === "true",
     executionConfig: {

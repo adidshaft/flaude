@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   getArtifactStoreLabel,
+  getDatabaseConnectivityDescription,
+  getDatabaseConnectivityLabel,
   getExecutionAdapterLabel,
   getExecutionExecutorLabel,
   getExecutionPostureLabel,
@@ -46,6 +48,12 @@ describe("execution posture helpers", () => {
     expect(getExecutionExecutorLabel("local_process")).toBe("Control-plane host");
     expect(getWorkerModeLabel("external")).toBe("External worker");
     expect(getArtifactStoreLabel("gcs")).toBe("Cloud artifacts");
+    expect(getDatabaseConnectivityLabel({ connectivityMode: "private_ip", driver: "postgres", remote: true })).toBe(
+      "Private VPC Postgres",
+    );
+    expect(
+      getDatabaseConnectivityDescription({ connectivityMode: "connector", driver: "postgres", remote: true }),
+    ).toContain("connector socket path");
   });
 
   it("describes realtime sync posture", () => {

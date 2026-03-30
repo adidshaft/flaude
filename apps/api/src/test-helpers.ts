@@ -21,6 +21,7 @@ export async function createTestServer(overrides?: Partial<AppConfig>) {
       localRoot: join(storageRoot, "artifacts-store"),
       mode: "local",
     },
+    dbConnectivityMode: "local",
     dbUrl: dbPath,
     enableEmbeddedWorker: true,
     executionConfig: {

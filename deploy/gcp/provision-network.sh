@@ -4,6 +4,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 ensure_logged_in
+validate_db_connectivity_mode
 print_env
 
 if ! gcloud compute networks subnets describe "${vpc_subnet}" \
@@ -27,6 +28,41 @@ gcloud compute networks subnets update "${vpc_subnet}" \
   --region "${region}" \
   --project "${project_id}" \
   --enable-private-ip-google-access >/dev/null
+
+if [[ "${db_connectivity_mode}" == "private_ip" ]]; then
+  if ! gcloud compute addresses describe "${db_private_service_range_name}" \
+    --global \
+    --project "${project_id}" >/dev/null 2>&1; then
+    gcloud compute addresses create "${db_private_service_range_name}" \
+      --global \
+      --purpose VPC_PEERING \
+      --prefix-length "${db_private_service_range_prefix_length}" \
+      --network "${vpc_network}" \
+      --project "${project_id}" >/dev/null
+  fi
+
+  if ! private_service_connection_ready; then
+    gcloud services vpc-peerings connect \
+      --network "${vpc_network}" \
+      --service servicenetworking.googleapis.com \
+      --ranges "${db_private_service_range_name}" \
+      --project "${project_id}" >/dev/null
+  fi
+
+  for _ in $(seq 1 30); do
+    if private_service_connection_ready; then
+      echo "Service networking peering is ready for '${db_private_service_range_name}'."
+      break
+    fi
+
+    sleep 10
+  done
+
+  if ! private_service_connection_ready; then
+    echo "Timed out waiting for service networking peering on '${db_private_service_range_name}'." >&2
+    exit 1
+  fi
+fi
 
 if ! gcloud compute networks vpc-access connectors describe "${vpc_connector_name}" \
   --region "${region}" \
