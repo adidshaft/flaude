@@ -130,6 +130,14 @@ if ! grep -Fq "run deploy flaude-api --image us-central1-docker.pkg.dev/fake-pro
 fi
 
 : > "${log_file}"
+run_with_fake_gcloud SECRET_BINDING_MODE=pinned SECRET_BINDING_VERSION=11 PROVIDER_MODE=live ALLOW_BYOK_ONLY_LIVE_MODE=true bash "${repo_root}/deploy/gcp/deploy-worker.sh"
+if ! grep -Fq "FLAUDE_JWT_SECRET=flaude-jwt-secret:11" "${log_file}" || ! grep -Fq "FLAUDE_DB_URL=flaude-db-url:11" "${log_file}"; then
+  echo "Expected pinned secret binding mode to use the requested Secret Manager version." >&2
+  cat "${log_file}" >&2
+  exit 1
+fi
+
+: > "${log_file}"
 run_with_fake_gcloud FLAUDE_OPENAI_API_KEY_FILE="${provider_file}" bash "${repo_root}/deploy/gcp/provision-provider-secrets.sh"
 if ! grep -Fq "secrets create flaude-openai-key" "${log_file}" && ! grep -Fq "secrets versions add flaude-openai-key" "${log_file}"; then
   echo "Expected provider secret provisioning to store the OpenAI key from *_FILE input." >&2

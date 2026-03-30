@@ -72,6 +72,8 @@ jwt_secret_name="${JWT_SECRET_NAME:-flaude-jwt-secret}"
 db_url_secret_name="${DB_URL_SECRET_NAME:-flaude-db-url}"
 db_password_secret_name="${DB_PASSWORD_SECRET_NAME:-flaude-db-password}"
 sandbox_shared_secret_name="${SANDBOX_SHARED_SECRET_NAME:-flaude-sandbox-shared-secret}"
+secret_binding_mode="${SECRET_BINDING_MODE:-latest}"
+secret_binding_version="${SECRET_BINDING_VERSION:-}"
 cloudsql_instance="${CLOUDSQL_INSTANCE:-flaude-pg}"
 cloudsql_database_version="${CLOUDSQL_DATABASE_VERSION:-POSTGRES_16}"
 cloudsql_tier="${CLOUDSQL_TIER:-db-f1-micro}"
@@ -126,6 +128,36 @@ validate_provider_mode() {
       ;;
   esac
 }
+
+validate_secret_binding_mode() {
+  case "${secret_binding_mode}" in
+    latest|pinned)
+      ;;
+    *)
+      echo "Unsupported SECRET_BINDING_MODE='${secret_binding_mode}'. Expected 'latest' or 'pinned'." >&2
+      exit 1
+      ;;
+  esac
+}
+
+validate_secret_binding_version() {
+  if [[ "${secret_binding_mode}" != "pinned" ]]; then
+    return 0
+  fi
+
+  if [[ -z "${secret_binding_version}" ]]; then
+    echo "SECRET_BINDING_MODE=pinned requires SECRET_BINDING_VERSION to be set to a numeric Secret Manager version." >&2
+    exit 1
+  fi
+
+  if ! [[ "${secret_binding_version}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "SECRET_BINDING_VERSION='${secret_binding_version}' is invalid. Use a positive numeric Secret Manager version." >&2
+    exit 1
+  fi
+}
+
+validate_secret_binding_mode
+validate_secret_binding_version
 
 cloudsql_instance_exists() {
   gcloud sql instances describe "${cloudsql_instance}" --project "${project_id}" >/dev/null 2>&1
@@ -248,6 +280,19 @@ secret_has_versions() {
 
 secret_ready() {
   secret_exists "$1" && secret_has_versions "$1"
+}
+
+secret_version_ref() {
+  local secret_name="$1"
+
+  case "${secret_binding_mode}" in
+    latest)
+      echo "${secret_name}:latest"
+      ;;
+    pinned)
+      echo "${secret_name}:${secret_binding_version}"
+      ;;
+  esac
 }
 
 configured_live_provider_ids() {
@@ -446,18 +491,18 @@ needs_cloud_nat() {
 
 secret_bindings_csv() {
   local bindings=(
-    "FLAUDE_JWT_SECRET=${jwt_secret_name}:latest"
-    "FLAUDE_DB_URL=${db_url_secret_name}:latest"
+    "FLAUDE_JWT_SECRET=$(secret_version_ref "${jwt_secret_name}")"
+    "FLAUDE_DB_URL=$(secret_version_ref "${db_url_secret_name}")"
   )
 
   if secret_ready "${openai_api_key_secret_name}"; then
-    bindings+=("FLAUDE_OPENAI_API_KEY=${openai_api_key_secret_name}:latest")
+    bindings+=("FLAUDE_OPENAI_API_KEY=$(secret_version_ref "${openai_api_key_secret_name}")")
   fi
   if secret_ready "${anthropic_api_key_secret_name}"; then
-    bindings+=("FLAUDE_ANTHROPIC_API_KEY=${anthropic_api_key_secret_name}:latest")
+    bindings+=("FLAUDE_ANTHROPIC_API_KEY=$(secret_version_ref "${anthropic_api_key_secret_name}")")
   fi
   if secret_ready "${google_api_key_secret_name}"; then
-    bindings+=("FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY=${google_api_key_secret_name}:latest")
+    bindings+=("FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY=$(secret_version_ref "${google_api_key_secret_name}")")
   fi
 
   local IFS=","
@@ -466,21 +511,21 @@ secret_bindings_csv() {
 
 runtime_secret_bindings_csv() {
   local bindings=(
-    "FLAUDE_JWT_SECRET=${jwt_secret_name}:latest"
-    "FLAUDE_DB_URL=${db_url_secret_name}:latest"
+    "FLAUDE_JWT_SECRET=$(secret_version_ref "${jwt_secret_name}")"
+    "FLAUDE_DB_URL=$(secret_version_ref "${db_url_secret_name}")"
   )
 
   if secret_ready "${sandbox_shared_secret_name}"; then
-    bindings+=("FLAUDE_SANDBOX_SHARED_SECRET=${sandbox_shared_secret_name}:latest")
+    bindings+=("FLAUDE_SANDBOX_SHARED_SECRET=$(secret_version_ref "${sandbox_shared_secret_name}")")
   fi
   if secret_ready "${openai_api_key_secret_name}"; then
-    bindings+=("FLAUDE_OPENAI_API_KEY=${openai_api_key_secret_name}:latest")
+    bindings+=("FLAUDE_OPENAI_API_KEY=$(secret_version_ref "${openai_api_key_secret_name}")")
   fi
   if secret_ready "${anthropic_api_key_secret_name}"; then
-    bindings+=("FLAUDE_ANTHROPIC_API_KEY=${anthropic_api_key_secret_name}:latest")
+    bindings+=("FLAUDE_ANTHROPIC_API_KEY=$(secret_version_ref "${anthropic_api_key_secret_name}")")
   fi
   if secret_ready "${google_api_key_secret_name}"; then
-    bindings+=("FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY=${google_api_key_secret_name}:latest")
+    bindings+=("FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY=$(secret_version_ref "${google_api_key_secret_name}")")
   fi
 
   local IFS=","
@@ -490,7 +535,7 @@ runtime_secret_bindings_csv() {
 sandbox_secret_bindings_csv() {
   local bindings=()
   if secret_ready "${sandbox_shared_secret_name}"; then
-    bindings+=("FLAUDE_SANDBOX_SHARED_SECRET=${sandbox_shared_secret_name}:latest")
+    bindings+=("FLAUDE_SANDBOX_SHARED_SECRET=$(secret_version_ref "${sandbox_shared_secret_name}")")
   fi
 
   local IFS=","
@@ -545,6 +590,8 @@ CLOUD_NAT_ROUTER_NAME=${cloud_nat_router_name}
 CLOUD_NAT_NAME=${cloud_nat_name}
 GCS_PREFIX=${gcs_prefix}
 PROVIDER_MODE=${provider_mode}
+SECRET_BINDING_MODE=${secret_binding_mode}
+SECRET_BINDING_VERSION=${secret_binding_version}
 ALLOW_BYOK_ONLY_LIVE_MODE=${allow_byok_only_live_mode}
 EXECUTION_ADAPTER_KIND=${execution_adapter_kind}
 SANDBOX_INGRESS=${sandbox_ingress}

@@ -133,6 +133,12 @@ assert_log_contains "run deploy flaude-worker --image us-central1-docker.pkg.dev
 
 : > "${log_file}"
 rm -f "${build_state_file}"
+run_with_fake_gcloud SECRET_BINDING_MODE=pinned SECRET_BINDING_VERSION=7 bash "${repo_root}/deploy/gcp/deploy-sandbox.sh"
+assert_log_contains "run deploy flaude-sandbox --image us-central1-docker.pkg.dev/fake-project/flaude/sandbox@sha256:fake-digest"
+assert_log_contains "FLAUDE_SANDBOX_SHARED_SECRET=flaude-sandbox-shared-secret:7"
+
+: > "${log_file}"
+rm -f "${build_state_file}"
 missing_output="${tmp_dir}/missing-output.txt"
 if run_with_fake_gcloud FAKE_MISSING_IMAGE=1 DEPLOY_IMAGE_MODE=prebuilt bash "${repo_root}/deploy/gcp/deploy-sandbox.sh" >"${missing_output}" 2>&1; then
   echo "Expected deploy-sandbox.sh to fail when the prebuilt image is missing." >&2
@@ -184,5 +190,19 @@ fi
 if ! grep -Fq "requires ENABLE_CLOUD_NAT=true" "${live_nat_output}"; then
   echo "Expected Cloud NAT guidance in deploy-worker.sh failure output." >&2
   cat "${live_nat_output}" >&2
+  exit 1
+fi
+
+: > "${log_file}"
+rm -f "${build_state_file}"
+invalid_mode_output="${tmp_dir}/invalid-mode-output.txt"
+if run_with_fake_gcloud SECRET_BINDING_MODE=forever bash "${repo_root}/deploy/gcp/deploy-api.sh" >"${invalid_mode_output}" 2>&1; then
+  echo "Expected deploy-api.sh to fail on unsupported secret binding mode." >&2
+  cat "${invalid_mode_output}" >&2
+  exit 1
+fi
+if ! grep -Fq "Unsupported SECRET_BINDING_MODE='forever'" "${invalid_mode_output}"; then
+  echo "Expected secret binding mode guidance in deploy-api.sh failure output." >&2
+  cat "${invalid_mode_output}" >&2
   exit 1
 fi
