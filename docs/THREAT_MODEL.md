@@ -62,3 +62,4 @@
 - Provider accounting mismatches can create user-facing reconciliation lag.
 - Preview content can still be hostile even after basic redaction and scanning.
 - The current sandbox service improves trust-boundary separation but still runs a restricted local-process executor internally, so outbound isolation is not yet equivalent to a managed microVM.
+- A worker routed through the VPC connector with `all-traffic` egress still needs Cloud NAT or an equivalent outbound control path before live provider traffic is considered production-ready.

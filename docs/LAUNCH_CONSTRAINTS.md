@@ -48,6 +48,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - The current execution adapter is still a restricted local runner, not a managed microVM sandbox with enforceable outbound allowlists.
 - The new sandbox service boundary is launch-safer than worker-local command execution, but it still fails closed on adapter or policy mismatch and should be treated as an interim step, not final isolation posture.
 - Cloud SQL private IP is now the launch-safer database posture, but only if the deploy scripts confirm the instance private network, VPC connector use, and an internal sandbox ingress setting. If any of those checks fail, the rollout should stop.
+- If the worker stays on VPC `all-traffic` egress for an internal sandbox rollout, live provider traffic still needs Cloud NAT or another explicit outbound path before the posture is production-ready.
 
 ## Current Launch Evidence
 

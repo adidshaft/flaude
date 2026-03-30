@@ -104,9 +104,10 @@
 7. Set a minimum worker instance count and keep CPU allocated on the worker service so queued jobs do not stall during scale-to-zero or idle-throttling gaps.
 8. For `DB_CONNECTIVITY_MODE=private_ip`, put both the API and worker on the serverless VPC connector, create the Cloud SQL private service connection, and then switch the sandbox to `SANDBOX_INGRESS=internal`. The deploy flow should fail closed if those pieces drift apart.
 9. Keep worker-to-sandbox Cloud Run service identity enabled. Flaude now attaches an identity token for the sandbox audience and still requires the HMAC shared secret, so both IAM and request signing have to pass.
-10. Use the smoke test after deploy; it now validates health posture, database connectivity mode, API/worker VPC connector posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
-11. Treat Cloud SQL changes as eventually consistent. If the private-IP patch is still running, retry after the operation becomes idle rather than forcing a second patch and creating a 409 race.
-12. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
+10. If the worker uses `WORKER_VPC_EGRESS=all-traffic`, add Cloud NAT or another controlled outbound path before you enable live providers. Otherwise provider calls can fail even while internal sandbox traffic succeeds.
+11. Use the smoke test after deploy; it now validates health posture, database connectivity mode, API/worker VPC connector posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
+12. Treat Cloud SQL changes as eventually consistent. If the private-IP patch is still running, retry after the operation becomes idle rather than forcing a second patch and creating a 409 race.
+13. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
 
 Example bootstrap:
 
