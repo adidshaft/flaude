@@ -7,9 +7,7 @@ ensure_logged_in
 require_secret "${sandbox_shared_secret_name}"
 require_live_provider_posture
 worker_member="serviceAccount:${worker_service_account}@${project_id}.iam.gserviceaccount.com"
-deploy_image="${sandbox_image}:${image_tag}"
-
-ensure_deploy_image "${deploy_image}"
+deploy_image="$(resolve_deploy_image_ref "${sandbox_image}")"
 
 secret_flags="$(sandbox_secret_bindings_csv)"
 

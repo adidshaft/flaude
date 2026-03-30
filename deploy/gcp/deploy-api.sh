@@ -13,7 +13,7 @@ network_flags=()
 deploy_flags=()
 sandbox_url=""
 sandbox_identity_audience_value="${sandbox_identity_audience}"
-deploy_image="${api_image}:${image_tag}"
+deploy_image="$(resolve_deploy_image_ref "${api_image}")"
 
 if [[ "${db_connectivity_mode}" == "connector" ]] && cloudsql_instance_exists; then
   cloudsql_flag+=(--add-cloudsql-instances "$(cloudsql_connection_name)")
@@ -43,8 +43,6 @@ if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then
     sandbox_identity_audience_value="${sandbox_url}"
   fi
 fi
-
-ensure_deploy_image "${deploy_image}"
 
 if (( ${#cloudsql_flag[@]} > 0 )); then
   deploy_flags+=("${cloudsql_flag[@]}")

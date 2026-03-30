@@ -25,6 +25,10 @@ if [[ "${1:-}" == "config" && "${2:-}" == "get-value" && "${3:-}" == "project" ]
 fi
 
 if [[ "${1:-}" == "artifacts" && "${2:-}" == "docker" && "${3:-}" == "images" && "${4:-}" == "describe" ]]; then
+  if [[ "$*" == *"--format=value(image_summary.digest)"* ]]; then
+    echo "sha256:provider-digest"
+    exit 0
+  fi
   echo "{}"
   exit 0
 fi
@@ -119,6 +123,11 @@ fi
 
 : > "${log_file}"
 run_with_fake_gcloud PROVIDER_MODE=live ALLOW_BYOK_ONLY_LIVE_MODE=true bash "${repo_root}/deploy/gcp/deploy-api.sh"
+if ! grep -Fq "run deploy flaude-api --image us-central1-docker.pkg.dev/fake-project/flaude/api@sha256:provider-digest" "${log_file}"; then
+  echo "Expected live API deploy to pin the Artifact Registry digest." >&2
+  cat "${log_file}" >&2
+  exit 1
+fi
 
 : > "${log_file}"
 run_with_fake_gcloud FLAUDE_OPENAI_API_KEY_FILE="${provider_file}" bash "${repo_root}/deploy/gcp/provision-provider-secrets.sh"

@@ -13,7 +13,7 @@ network_flags=()
 deploy_flags=()
 sandbox_url=""
 sandbox_identity_audience_value="${sandbox_identity_audience}"
-deploy_image="${worker_image}:${image_tag}"
+deploy_image="$(resolve_deploy_image_ref "${worker_image}")"
 
 if [[ "${db_connectivity_mode}" == "connector" ]] && cloudsql_instance_exists; then
   cloudsql_flag+=(--add-cloudsql-instances "$(cloudsql_connection_name)")
@@ -46,8 +46,6 @@ elif [[ "${worker_use_vpc_connector}" == "true" ]]; then
 else
   network_flags+=(--clear-vpc-connector --vpc-egress private-ranges-only)
 fi
-
-ensure_deploy_image "${deploy_image}"
 
 if (( ${#cloudsql_flag[@]} > 0 )); then
   deploy_flags+=("${cloudsql_flag[@]}")

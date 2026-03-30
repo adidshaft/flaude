@@ -136,6 +136,7 @@ build_tag() {
 }
 
 image_tag="${IMAGE_TAG:-$(build_tag)}"
+deploy_image_reference_mode="${DEPLOY_IMAGE_REFERENCE_MODE:-digest}"
 legacy_skip_image_build="${SKIP_IMAGE_BUILD:-}"
 if [[ -n "${DEPLOY_IMAGE_MODE:-}" ]]; then
   deploy_image_mode="${DEPLOY_IMAGE_MODE}"
@@ -158,9 +159,26 @@ validate_deploy_image_mode() {
   esac
 }
 
+validate_deploy_image_reference_mode() {
+  case "${deploy_image_reference_mode}" in
+    digest|tag)
+      ;;
+    *)
+      echo "Unsupported DEPLOY_IMAGE_REFERENCE_MODE='${deploy_image_reference_mode}'. Expected 'digest' or 'tag'." >&2
+      exit 1
+      ;;
+  esac
+}
+
 image_exists() {
   gcloud artifacts docker images describe "$1" \
     --project "${project_id}" >/dev/null 2>&1
+}
+
+image_digest() {
+  gcloud artifacts docker images describe "$1" \
+    --project "${project_id}" \
+    --format='value(image_summary.digest)'
 }
 
 build_images() {
@@ -190,6 +208,29 @@ ensure_deploy_image() {
         echo "Prebuilt image '${image_ref}' was not found. Building images now." >&2
         build_images
       fi
+      ;;
+  esac
+}
+
+resolve_deploy_image_ref() {
+  local image_repo="$1"
+  local tagged_ref="${image_repo}:${image_tag}"
+
+  ensure_deploy_image "${tagged_ref}" >&2
+  validate_deploy_image_reference_mode
+
+  case "${deploy_image_reference_mode}" in
+    tag)
+      echo "${tagged_ref}"
+      ;;
+    digest)
+      local digest
+      digest="$(image_digest "${tagged_ref}")"
+      if [[ -z "${digest}" ]]; then
+        echo "Artifact Registry returned an empty digest for '${tagged_ref}'. Rebuild the image or set DEPLOY_IMAGE_REFERENCE_MODE=tag as an emergency fallback." >&2
+        exit 1
+      fi
+      echo "${image_repo}@${digest}"
       ;;
   esac
 }
@@ -528,5 +569,6 @@ WORKER_IMAGE=${worker_image}
 SANDBOX_IMAGE=${sandbox_image}
 IMAGE_TAG=${image_tag}
 DEPLOY_IMAGE_MODE=${deploy_image_mode}
+DEPLOY_IMAGE_REFERENCE_MODE=${deploy_image_reference_mode}
 EOF
 }

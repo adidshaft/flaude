@@ -120,6 +120,40 @@ assert_service_network_posture() {
     '
 }
 
+assert_service_image_reference() {
+  local service_name="$1"
+  local expected_image_repo="$2"
+  local label="$3"
+  local service_json
+
+  service_json="$(gcloud run services describe "${service_name}" \
+    --project "${project_id}" \
+    --region "${region}" \
+    --format=json)"
+
+  printf '%s' "${service_json}" | \
+    EXPECTED_IMAGE_REPO="${expected_image_repo}" \
+    EXPECTED_IMAGE_REFERENCE_MODE="${deploy_image_reference_mode}" \
+    SERVICE_LABEL="${label}" \
+    node -e '
+      const fs = require("node:fs");
+      const body = JSON.parse(fs.readFileSync(0, "utf8"));
+      const image = body.spec?.template?.spec?.containers?.[0]?.image ?? "";
+      if (!image.startsWith(process.env.EXPECTED_IMAGE_REPO)) {
+        throw new Error(
+          `${process.env.SERVICE_LABEL} image "${image}" does not match repo "${process.env.EXPECTED_IMAGE_REPO}".`,
+        );
+      }
+      if (process.env.EXPECTED_IMAGE_REFERENCE_MODE === "digest" && !image.includes("@sha256:")) {
+        throw new Error(`${process.env.SERVICE_LABEL} image "${image}" is not pinned by digest.`);
+      }
+      if (process.env.EXPECTED_IMAGE_REFERENCE_MODE === "tag" && image.includes("@sha256:")) {
+        throw new Error(`${process.env.SERVICE_LABEL} image "${image}" unexpectedly uses a digest ref in tag mode.`);
+      }
+      console.log(`${process.env.SERVICE_LABEL} image: ${image}`);
+    '
+}
+
 assert_cloud_nat_posture() {
   if ! gcloud compute routers nats describe "${cloud_nat_name}" \
     --router "${cloud_nat_router_name}" \
@@ -132,6 +166,7 @@ assert_cloud_nat_posture() {
   echo "Cloud NAT posture: router=${cloud_nat_router_name} nat=${cloud_nat_name}"
 }
 
+api_service_account_email="${api_service_account}@${project_id}.iam.gserviceaccount.com"
 worker_service_account_email="${worker_service_account}@${project_id}.iam.gserviceaccount.com"
 sandbox_service_account_email="${sandbox_service_account}@${project_id}.iam.gserviceaccount.com"
 
@@ -177,7 +212,10 @@ printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_ki
   );
 '
 
+inspect_service_posture "${api_service}" "all" "${api_service_account_email}" "API"
+assert_service_image_reference "${api_service}" "${api_image}" "API"
 inspect_service_posture "${worker_service}" "internal" "${worker_service_account_email}" "Worker"
+assert_service_image_reference "${worker_service}" "${worker_image}" "Worker"
 if [[ "${api_use_vpc_connector}" == "true" ]]; then
   assert_service_network_posture "${api_service}" "${vpc_connector_name}" "${api_vpc_egress}" "API"
 fi
@@ -190,6 +228,7 @@ fi
 
 if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then
   inspect_service_posture "${sandbox_service}" "${sandbox_ingress}" "${sandbox_service_account_email}" "Sandbox"
+  assert_service_image_reference "${sandbox_service}" "${sandbox_image}" "Sandbox"
   assert_run_invoker_binding "${sandbox_service}" "serviceAccount:${worker_service_account_email}" "Sandbox"
 fi
 

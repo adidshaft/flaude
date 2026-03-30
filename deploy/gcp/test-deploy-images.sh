@@ -26,6 +26,10 @@ if [[ "${1:-}" == "artifacts" && "${2:-}" == "docker" && "${3:-}" == "images" &&
   if [[ "${FAKE_MISSING_IMAGE:-0}" == "1" && ! -f "${FAKE_BUILD_STATE_FILE:-}" ]]; then
     exit 1
   fi
+  if [[ "$*" == *"--format=value(image_summary.digest)"* ]]; then
+    echo "sha256:fake-digest"
+    exit 0
+  fi
   echo "{}"
   exit 0
 fi
@@ -118,12 +122,14 @@ assert_log_not_contains() {
 rm -f "${build_state_file}"
 run_with_fake_gcloud bash "${repo_root}/deploy/gcp/deploy-api.sh"
 assert_log_contains "artifacts docker images describe us-central1-docker.pkg.dev/fake-project/flaude/api:"
+assert_log_contains "run deploy flaude-api --image us-central1-docker.pkg.dev/fake-project/flaude/api@sha256:fake-digest"
 assert_log_not_contains "builds submit"
 
 : > "${log_file}"
 rm -f "${build_state_file}"
 run_with_fake_gcloud DEPLOY_IMAGE_MODE=build bash "${repo_root}/deploy/gcp/deploy-worker.sh"
 assert_log_contains "builds submit"
+assert_log_contains "run deploy flaude-worker --image us-central1-docker.pkg.dev/fake-project/flaude/worker@sha256:fake-digest"
 
 : > "${log_file}"
 rm -f "${build_state_file}"
@@ -144,6 +150,9 @@ fi
 rm -f "${build_state_file}"
 run_with_fake_gcloud SKIP_DEPLOY_PREREQS=1 SKIP_SMOKE_TEST=1 bash "${repo_root}/deploy/gcp/deploy-all.sh"
 assert_log_not_contains "builds submit"
+assert_log_contains "run deploy flaude-api --image us-central1-docker.pkg.dev/fake-project/flaude/api@sha256:fake-digest"
+assert_log_contains "run deploy flaude-worker --image us-central1-docker.pkg.dev/fake-project/flaude/worker@sha256:fake-digest"
+assert_log_contains "run deploy flaude-sandbox --image us-central1-docker.pkg.dev/fake-project/flaude/sandbox@sha256:fake-digest"
 
 : > "${log_file}"
 rm -f "${build_state_file}"
