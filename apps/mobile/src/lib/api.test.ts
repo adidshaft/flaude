@@ -161,4 +161,63 @@ describe("mobile api delivery history", () => {
     expect(result.runtimeMode).toBe("mock");
     expect(result.providers[0]?.readiness.reasonCode).toBe("workspace_key_configured_but_mock_mode");
   });
+
+  it("fetches admin runtime posture for the active workspace", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        artifactStore: "gcs",
+        database: {
+          connectivityMode: "private_ip",
+          driver: "postgres",
+          remote: true,
+        },
+        execution: {
+          adapterKind: "managed_vendor",
+          allowlistEgressSupported: true,
+          executorKind: "managed_vendor",
+          remoteServiceConfigured: true,
+        },
+        liveProviderTraffic: {
+          ready: true,
+          reasonCode: "cloud_nat_enabled",
+          service: "worker",
+          summary: "Live provider traffic uses VPC all-traffic egress with Cloud NAT enabled.",
+          useVpcConnector: true,
+          vpcEgress: "all-traffic",
+        },
+        rollout: {
+          apiUseVpcConnector: true,
+          apiVpcEgress: "private-ranges-only",
+          cloudNatEnabled: true,
+          imageReferenceMode: "digest",
+          workerUseVpcConnector: true,
+          workerVpcEgress: "all-traffic",
+        },
+        runtimeMode: "live",
+        worker: "external",
+        workspace: {
+          id: "workspace_1",
+          status: "active",
+        },
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.fetchAdminRuntimePosture("workspace_1");
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/admin/workspaces/workspace_1/runtime-posture",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+      }),
+    );
+    expect(result.liveProviderTraffic.reasonCode).toBe("cloud_nat_enabled");
+    expect(result.rollout.imageReferenceMode).toBe("digest");
+  });
 });

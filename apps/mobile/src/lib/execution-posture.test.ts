@@ -7,10 +7,14 @@ import {
   getExecutionExecutorLabel,
   getExecutionPostureLabel,
   getExecutionPostureTone,
+  getImageReferenceModeLabel,
+  getLiveProviderTrafficLabel,
+  getLiveProviderTrafficTone,
   getRealtimeStatusDescription,
   getRealtimeStatusLabel,
   getRealtimeStatusTone,
   getRunErrorLabel,
+  getWorkerVpcEgressLabel,
   getWorkerModeLabel,
 } from "./execution-posture";
 
@@ -54,6 +58,9 @@ describe("execution posture helpers", () => {
     expect(
       getDatabaseConnectivityDescription({ connectivityMode: "connector", driver: "postgres", remote: true }),
     ).toContain("connector socket path");
+    expect(getWorkerVpcEgressLabel(false, "private-ranges-only")).toBe("direct internet");
+    expect(getWorkerVpcEgressLabel(true, "all-traffic")).toBe("VPC all traffic");
+    expect(getImageReferenceModeLabel("digest")).toBe("Digest pinned");
   });
 
   it("describes realtime sync posture", () => {
@@ -76,6 +83,29 @@ describe("execution posture helpers", () => {
         allowlistEgressSupported: true,
         executorKind: "managed_vendor",
         remoteServiceConfigured: true,
+      }),
+    ).toBe("success");
+  });
+
+  it("summarizes live provider rollout posture", () => {
+    expect(
+      getLiveProviderTrafficLabel({
+        ready: false,
+        reasonCode: "cloud_nat_missing",
+        service: "worker",
+        summary: "Cloud NAT is missing.",
+        useVpcConnector: true,
+        vpcEgress: "all-traffic",
+      }),
+    ).toBe("Cloud NAT required");
+    expect(
+      getLiveProviderTrafficTone({
+        ready: true,
+        reasonCode: "direct_egress",
+        service: "api",
+        summary: "Direct internet remains available.",
+        useVpcConnector: false,
+        vpcEgress: "private-ranges-only",
       }),
     ).toBe("success");
   });

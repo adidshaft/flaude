@@ -124,6 +124,39 @@ export type ApiAdminWorkspace = {
   };
 };
 
+export type ApiAdminRuntimePosture = {
+  artifactStore: ApiHealth["artifactStore"];
+  database: ApiHealth["database"];
+  execution: ApiHealth["execution"];
+  liveProviderTraffic: {
+    ready: boolean;
+    reasonCode:
+      | "mock_mode"
+      | "direct_egress"
+      | "private_ranges_only"
+      | "cloud_nat_enabled"
+      | "cloud_nat_missing";
+    service: "api" | "worker";
+    summary: string;
+    useVpcConnector: boolean;
+    vpcEgress: "private-ranges-only" | "all-traffic" | "none";
+  };
+  rollout: {
+    apiUseVpcConnector: boolean;
+    apiVpcEgress: "private-ranges-only" | "all-traffic" | "none";
+    cloudNatEnabled: boolean;
+    imageReferenceMode: "digest" | "tag" | "unknown";
+    workerUseVpcConnector: boolean;
+    workerVpcEgress: "private-ranges-only" | "all-traffic" | "none";
+  };
+  runtimeMode: ApiHealth["runtimeMode"];
+  worker: ApiHealth["worker"];
+  workspace: {
+    id: string;
+    status: "active" | "suspended";
+  };
+};
+
 export type ApiProviderReadiness = {
   available: boolean;
   configured: boolean;
@@ -474,6 +507,8 @@ export const api = {
     }>(`/v1/workspaces/${workspaceId}/overview`),
   fetchAdminWorkspace: (workspaceId: string) =>
     request<ApiAdminWorkspace>(`/v1/admin/workspaces/${workspaceId}`),
+  fetchAdminRuntimePosture: (workspaceId: string) =>
+    request<ApiAdminRuntimePosture>(`/v1/admin/workspaces/${workspaceId}/runtime-posture`),
   fetchProject: (projectId: string) =>
     request<{
       artifacts: Array<{ id: string; kind: string }>;

@@ -1,4 +1,4 @@
-import type { ApiHealth } from "./api";
+import type { ApiAdminRuntimePosture, ApiHealth } from "./api";
 import type { RealtimeStatus } from "./realtime";
 
 type ExecutionHealth = ApiHealth["execution"];
@@ -157,6 +157,81 @@ export function getDatabaseConnectivityDescription(database?: ApiHealth["databas
       return "The control plane is running on the embedded local database path.";
     default:
       return "Checking how the control plane is reaching its database.";
+  }
+}
+
+export function getWorkerVpcEgressLabel(
+  useVpcConnector?: boolean,
+  vpcEgress?: ApiAdminRuntimePosture["rollout"]["workerVpcEgress"],
+) {
+  if (!useVpcConnector) {
+    return "direct internet";
+  }
+
+  if (vpcEgress === "all-traffic") {
+    return "VPC all traffic";
+  }
+
+  if (vpcEgress === "private-ranges-only") {
+    return "private ranges only";
+  }
+
+  return "egress unset";
+}
+
+export function getImageReferenceModeLabel(
+  imageReferenceMode?: ApiAdminRuntimePosture["rollout"]["imageReferenceMode"],
+) {
+  switch (imageReferenceMode) {
+    case "digest":
+      return "Digest pinned";
+    case "tag":
+      return "Tag only";
+    default:
+      return "Unknown pinning";
+  }
+}
+
+export function getLiveProviderTrafficTone(
+  posture?: ApiAdminRuntimePosture["liveProviderTraffic"] | null,
+): "danger" | "neutral" | "primary" | "success" | "warning" {
+  if (!posture) {
+    return "warning";
+  }
+
+  switch (posture.reasonCode) {
+    case "cloud_nat_enabled":
+    case "direct_egress":
+      return "success";
+    case "mock_mode":
+      return "warning";
+    case "private_ranges_only":
+    case "cloud_nat_missing":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+export function getLiveProviderTrafficLabel(
+  posture?: ApiAdminRuntimePosture["liveProviderTraffic"] | null,
+) {
+  if (!posture) {
+    return "Checking live path";
+  }
+
+  switch (posture.reasonCode) {
+    case "cloud_nat_enabled":
+      return "Live path ready";
+    case "direct_egress":
+      return "Direct live path";
+    case "private_ranges_only":
+      return "Live path blocked";
+    case "cloud_nat_missing":
+      return "Cloud NAT required";
+    case "mock_mode":
+    default:
+      return "Mock mode only";
   }
 }
 

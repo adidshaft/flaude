@@ -28,8 +28,12 @@ import {
   getExecutionExecutorLabel,
   getExecutionPostureLabel,
   getExecutionPostureTone,
+  getImageReferenceModeLabel,
+  getLiveProviderTrafficLabel,
+  getLiveProviderTrafficTone,
   getExecutionRuntimeDescription,
   getWorkerModeLabel,
+  getWorkerVpcEgressLabel,
 } from "../../src/lib/execution-posture";
 import {
   getProviderActionLabel,
@@ -212,6 +216,18 @@ export default function MoreScreen() {
     queryKey: ["riskEvents", workspaceId],
     staleTime: 30_000,
   });
+  const runtimePostureQuery = useQuery({
+    enabled: securitySectionOpen && Boolean(workspaceId),
+    queryFn: () => {
+      if (!workspaceId) {
+        throw new Error("Runtime rollout posture requires an active workspace.");
+      }
+      return api.fetchAdminRuntimePosture(workspaceId);
+    },
+    queryKey: ["adminRuntimePosture", workspaceId],
+    retry: false,
+    staleTime: 30_000,
+  });
 
   useEffect(() => {
     if (!adminWorkspaceQuery.data?.workspace) {
@@ -246,6 +262,11 @@ export default function MoreScreen() {
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
+  const runtimePosture = runtimePostureQuery.data ?? null;
+  const runtimePostureAccessMessage =
+    runtimePostureQuery.error instanceof Error
+      ? runtimePostureQuery.error.message
+      : "Runtime rollout posture appears here when admin access is available.";
 
   function toggleSection(section: MoreSectionKey) {
     setOpenSections((current) => {
@@ -275,7 +296,15 @@ export default function MoreScreen() {
       await api.stepUp(stepUpPassword);
       setStepUpPassword("");
       setStepUpMessage("Sensitive actions are unlocked for a short window.");
-      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["me"] }),
+        workspaceId
+          ? queryClient.invalidateQueries({ queryKey: ["adminWorkspace", workspaceId] })
+          : Promise.resolve(),
+        workspaceId
+          ? queryClient.invalidateQueries({ queryKey: ["adminRuntimePosture", workspaceId] })
+          : Promise.resolve(),
+      ]);
     } catch (error) {
       setStepUpMessage(error instanceof Error ? error.message : "Step-up failed.");
     }
@@ -825,6 +854,84 @@ export default function MoreScreen() {
 
       {securitySectionOpen ? (
         <>
+          <Card>
+            <Heading>Live provider rollout</Heading>
+            <Muted>
+              This checklist is the operator view for whether the deployed environment can safely
+              carry real provider traffic.
+            </Muted>
+            <Divider />
+            {runtimePosture ? (
+              <>
+                <InlineRow>
+                  <Pill tone={runtimePosture.runtimeMode === "live" ? "success" : "warning"}>
+                    {getRuntimeModeLabel(runtimePosture.runtimeMode)}
+                  </Pill>
+                  <Pill tone={getLiveProviderTrafficTone(runtimePosture.liveProviderTraffic)}>
+                    {getLiveProviderTrafficLabel(runtimePosture.liveProviderTraffic)}
+                  </Pill>
+                  <Pill
+                    tone={
+                      runtimePosture.rollout.imageReferenceMode === "digest"
+                        ? "success"
+                        : runtimePosture.rollout.imageReferenceMode === "tag"
+                          ? "warning"
+                          : "neutral"
+                    }
+                  >
+                    {getImageReferenceModeLabel(runtimePosture.rollout.imageReferenceMode)}
+                  </Pill>
+                </InlineRow>
+                <MetricGrid>
+                  <MetricCard
+                    detail={runtimePosture.liveProviderTraffic.useVpcConnector ? "VPC connector attached" : "No VPC connector in the provider path"}
+                    label="Provider path"
+                    tone={getLiveProviderTrafficTone(runtimePosture.liveProviderTraffic)}
+                    value={`${runtimePosture.liveProviderTraffic.service} · ${getWorkerVpcEgressLabel(
+                      runtimePosture.liveProviderTraffic.useVpcConnector,
+                      runtimePosture.liveProviderTraffic.vpcEgress,
+                    )}`}
+                  />
+                  <MetricCard
+                    detail={`Worker connector ${runtimePosture.rollout.workerUseVpcConnector ? "on" : "off"}`}
+                    label="Worker egress"
+                    tone={
+                      runtimePosture.rollout.workerUseVpcConnector &&
+                      runtimePosture.rollout.workerVpcEgress === "private-ranges-only"
+                        ? "warning"
+                        : "neutral"
+                    }
+                    value={getWorkerVpcEgressLabel(
+                      runtimePosture.rollout.workerUseVpcConnector,
+                      runtimePosture.rollout.workerVpcEgress,
+                    )}
+                  />
+                  <MetricCard
+                    detail={`API egress ${runtimePosture.rollout.apiVpcEgress}`}
+                    label="Cloud NAT"
+                    tone={runtimePosture.rollout.cloudNatEnabled ? "success" : "warning"}
+                    value={runtimePosture.rollout.cloudNatEnabled ? "Enabled" : "Disabled"}
+                  />
+                  <MetricCard
+                    detail="Deploy scripts set this at rollout time."
+                    label="Image refs"
+                    tone={
+                      runtimePosture.rollout.imageReferenceMode === "digest"
+                        ? "success"
+                        : runtimePosture.rollout.imageReferenceMode === "tag"
+                          ? "warning"
+                          : "neutral"
+                    }
+                    value={getImageReferenceModeLabel(runtimePosture.rollout.imageReferenceMode)}
+                  />
+                </MetricGrid>
+                <Muted>{runtimePosture.liveProviderTraffic.summary}</Muted>
+              </>
+            ) : (
+              <Muted>{runtimePostureAccessMessage}</Muted>
+            )}
+          </Card>
+
           <Card>
             <Heading>Execution runtime</Heading>
             <Muted>{getExecutionRuntimeDescription(health)}</Muted>
