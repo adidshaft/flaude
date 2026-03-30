@@ -175,6 +175,7 @@ export default function ChatScreen() {
             <ActionButton
               key={provider.modelId}
               onPress={() => setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`)}
+              size="compact"
               tone={
                 selectedProviderModel === `${provider.providerId}::${provider.modelId}`
                   ? provider.readiness.available

@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, router } from "expo-router";
+import { router } from "expo-router";
 import { useMemo } from "react";
-import { Text } from "react-native";
 import {
   ActionButton,
   Card,
@@ -107,7 +106,7 @@ export default function HomeScreen() {
         <Muted>Jump to the main surfaces without hunting through tabs.</Muted>
         <InlineRow>
           {quickTabs.map((tab) => (
-            <ActionButton key={tab.href} onPress={() => router.push(tab.href)} tone="secondary">
+            <ActionButton key={tab.href} onPress={() => router.push(tab.href)} size="compact" tone="secondary">
               {tab.label}
             </ActionButton>
           ))}
@@ -119,15 +118,13 @@ export default function HomeScreen() {
         <Muted>Preview-ready projects stay visible here, with direct links into each workspace file tree.</Muted>
         <Divider />
         {data?.projects.map((project) => (
-          <Link href={`/project/${project.id}`} key={project.id} asChild>
-            <Text>
-              <ListRow
-                accessory={<Pill tone={project.previewUrl ? "success" : "neutral"}>{project.previewUrl ? "preview" : project.type}</Pill>}
-                detail={project.previewUrl ? `${project.type} · preview live` : project.type}
-                title={project.name}
-              />
-            </Text>
-          </Link>
+          <ListRow
+            key={project.id}
+            accessory={<Pill tone={project.previewUrl ? "success" : "neutral"}>{project.previewUrl ? "preview" : project.type}</Pill>}
+            detail={project.previewUrl ? `${project.type} · preview live` : project.type}
+            onPress={() => router.push(`/project/${project.id}`)}
+            title={project.name}
+          />
         ))}
         {!data?.projects.length ? <Muted>No projects yet. Create one from chat or the control surface.</Muted> : null}
       </Card>

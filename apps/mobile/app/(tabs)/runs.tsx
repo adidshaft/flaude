@@ -279,6 +279,7 @@ export default function RunsScreen() {
             <ActionButton
               key={project.id}
               onPress={() => setSelectedProjectId(project.id)}
+              size="compact"
               tone={selectedProjectId === project.id ? "primary" : "secondary"}
             >
               {project.name}
@@ -289,7 +290,7 @@ export default function RunsScreen() {
         <Field autoCapitalize="none" onChangeText={setCommand} value={command} />
         <InlineRow>
           {runPresets.map((preset) => (
-            <ActionButton key={preset} onPress={() => setCommand(preset)} tone="secondary">
+            <ActionButton key={preset} onPress={() => setCommand(preset)} size="compact" tone="secondary">
               {preset}
             </ActionButton>
           ))}
