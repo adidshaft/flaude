@@ -138,6 +138,9 @@ importers:
       '@flaude/orchestrator':
         specifier: workspace:*
         version: link:../../packages/orchestrator
+      '@flaude/push':
+        specifier: workspace:*
+        version: link:../../packages/push
       '@flaude/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -201,6 +204,8 @@ importers:
       '@flaude/storage':
         specifier: workspace:*
         version: link:../storage
+
+  packages/push: {}
 
   packages/runtime:
     dependencies:

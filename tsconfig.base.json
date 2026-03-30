@@ -19,6 +19,7 @@
       "@flaude/db": ["packages/db/src/index.ts"],
       "@flaude/execution": ["packages/execution/src/index.ts"],
       "@flaude/orchestrator": ["packages/orchestrator/src/index.ts"],
+      "@flaude/push": ["packages/push/src/index.ts"],
       "@flaude/runtime": ["packages/runtime/src/index.ts"],
       "@flaude/security": ["packages/security/src/index.ts"],
       "@flaude/storage": ["packages/storage/src/index.ts"]

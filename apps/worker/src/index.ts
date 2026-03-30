@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { isExpoPushToken, sendExpoPushNotification } from "@flaude/push";
 import { createArtifactStore, type ArtifactStoreConfig } from "@flaude/storage";
 import { z } from "zod";
 import { FlaudeStore } from "@flaude/db";
@@ -117,23 +118,6 @@ type NotificationDeliveryLoopConfig = {
   pollIntervalMs?: number;
   store: FlaudeStore;
 };
-
-type ExpoPushTicket = {
-  details?: {
-    error?: string;
-  };
-  id?: string;
-  message?: string;
-  status?: string;
-};
-
-type ExpoPushResponse = {
-  data?: ExpoPushTicket[];
-};
-
-function isExpoPushToken(value: string) {
-  return /^(ExponentPushToken|ExpoPushToken)\[[^\]\s]+\]$/.test(value.trim());
-}
 
 function startNotificationDeliveryLoop(config: NotificationDeliveryLoopConfig) {
   let stopped = false;
@@ -271,7 +255,7 @@ async function processNotificationDeliveryClaim(config: NotificationDeliveryLoop
 
   const result = await sendExpoPushNotification({
     body: claim.notification.body,
-    token: decryptedToken,
+    to: decryptedToken,
     title: claim.notification.title,
     data: {
       entityId: claim.notification.entityId,
@@ -305,75 +289,4 @@ async function processNotificationDeliveryClaim(config: NotificationDeliveryLoop
     requestId: result.requestId,
     response,
   });
-}
-
-async function sendExpoPushNotification(input: {
-  body: string;
-  data?: Record<string, unknown>;
-  title: string;
-  token: string;
-}) {
-  let response: Response;
-  try {
-    response = await fetch("https://exp.host/--/api/v2/push/send", {
-      body: JSON.stringify([
-        {
-          body: input.body,
-          data: input.data ?? {},
-          priority: "high",
-          title: input.title,
-          to: input.token,
-        },
-      ]),
-      headers: {
-        accept: "application/json",
-        "content-type": "application/json",
-      },
-      method: "POST",
-    });
-  } catch (error) {
-    return {
-      error: error instanceof Error ? error.message : "Expo push request failed.",
-      requestId: null,
-      status: "failed" as const,
-    };
-  }
-
-  const requestId = response.headers.get("x-request-id") ?? response.headers.get("expo-request-id") ?? null;
-  const payload = (await response.json().catch(() => ({}))) as ExpoPushResponse;
-  const ticket = payload.data?.[0] ?? {};
-  const ticketError = ticket.details?.error ?? null;
-
-  if (!response.ok) {
-    return {
-      error: ticket.message ?? `Expo push request failed with status ${response.status}.`,
-      requestId: ticket.id ?? requestId,
-      response: payload,
-      status: "failed" as const,
-    };
-  }
-
-  if (ticket.status === "ok") {
-    return {
-      requestId: ticket.id ?? requestId,
-      response: payload,
-      status: "delivered" as const,
-    };
-  }
-
-  if (ticketError === "DeviceNotRegistered" || ticketError === "InvalidCredentials") {
-    return {
-      reason: ticketError,
-      requestId: ticket.id ?? requestId,
-      response: payload,
-      status: "skipped" as const,
-    };
-  }
-
-  return {
-    error: ticket.message ?? ticketError ?? "Expo push delivery was rejected.",
-    requestId: ticket.id ?? requestId,
-    response: payload,
-    status: "failed" as const,
-  };
 }

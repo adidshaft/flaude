@@ -17,6 +17,7 @@
     "@flaude/db": "workspace:*",
     "@flaude/execution": "workspace:*",
     "@flaude/orchestrator": "workspace:*",
+    "@flaude/push": "workspace:*",
     "@flaude/runtime": "workspace:*",
     "@flaude/security": "workspace:*",
     "@flaude/storage": "workspace:*",
