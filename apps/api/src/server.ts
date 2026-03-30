@@ -353,7 +353,7 @@ export async function buildServer(configInput?: AppConfig) {
   async function getRuntimeActivationPosture(workspaceId: string, workspaceStatus: "active" | "suspended") {
     const [workspaceProviderPresence, riskEvents] = await Promise.all([
       getWorkspaceProviderPresence(workspaceId),
-      store.listRiskEvents(workspaceId, { limit: 25 }),
+      store.listRiskEvents(workspaceId, { limit: 25, status: "active" }),
     ]);
     const liveProviderTraffic = getLiveProviderTrafficPosture();
     const runtimeMode = getRuntimeMode(config.providerConfig);
@@ -1429,8 +1429,8 @@ export async function buildServer(configInput?: AppConfig) {
     const statusParam = getQueryParam(request, "status", null) || null;
     const limit = limitParam ? Number(limitParam) : null;
     const status =
-      statusParam && ["all", "open", "acknowledged", "resolved"].includes(statusParam)
-        ? (statusParam as "acknowledged" | "all" | "open" | "resolved")
+      statusParam && ["all", "active", "open", "acknowledged", "resolved"].includes(statusParam)
+        ? (statusParam as "acknowledged" | "active" | "all" | "open" | "resolved")
         : null;
     if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 200)) {
       throwApiError(request, 400, "risk_limit_invalid", "Risk-event limit must be an integer between 1 and 200.");
@@ -1440,7 +1440,7 @@ export async function buildServer(configInput?: AppConfig) {
         request,
         400,
         "risk_status_invalid",
-        "Risk-event status must be one of all, open, acknowledged, or resolved.",
+        "Risk-event status must be one of all, active, open, acknowledged, or resolved.",
       );
     }
     if (workspaceId) {

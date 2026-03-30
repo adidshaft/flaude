@@ -225,9 +225,9 @@ export default function MoreScreen() {
       if (!workspaceId) {
         throw new Error("Risk events require an active workspace.");
       }
-      return api.fetchRiskEvents(workspaceId, 12, showRiskHistory ? "all" : "open");
+      return api.fetchRiskEvents(workspaceId, 12, showRiskHistory ? "all" : "active");
     },
-    queryKey: ["riskEvents", workspaceId, showRiskHistory ? "all" : "open"],
+    queryKey: ["riskEvents", workspaceId, showRiskHistory ? "all" : "active"],
     staleTime: 30_000,
   });
   const runtimePostureQuery = useQuery({
@@ -1213,8 +1213,8 @@ export default function MoreScreen() {
           <Card>
             <Heading>Risk events</Heading>
             <Muted>
-              Recent policy and abuse signals stay visible here so workspace health is not hidden
-              behind generic failures.
+              Active policy and abuse signals stay visible here until they are resolved, so
+              workspace health is not hidden behind generic failures.
             </Muted>
             <Divider />
             <InlineRow>
@@ -1223,7 +1223,7 @@ export default function MoreScreen() {
                 size="compact"
                 tone={!showRiskHistory ? "primary" : "secondary"}
               >
-                Open only
+                Active only
               </ActionButton>
               <ActionButton
                 onPress={() => setShowRiskHistory(true)}
@@ -1315,7 +1315,7 @@ export default function MoreScreen() {
               <Muted>
                 {showRiskHistory
                   ? "No risk events recorded yet."
-                  : "No open risk events right now. Include history to review acknowledged items."}
+                  : "No active risk events right now. Include history to review resolved items."}
               </Muted>
             ) : null}
           </Card>

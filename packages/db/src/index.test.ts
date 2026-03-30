@@ -247,6 +247,18 @@ describe("@flaude/db risk events", () => {
       expect(history.find((event) => event.id === second.id)).toMatchObject({
         status: "open",
       });
+
+      const activeOnly = await store.listRiskEvents(workspace.id, {
+        limit: 10,
+        status: "active",
+      });
+      expect(activeOnly.map((event) => event.id)).toEqual([second.id]);
+
+      const resolvedOnly = await store.listRiskEvents(workspace.id, {
+        limit: 10,
+        status: "resolved",
+      });
+      expect(resolvedOnly.map((event) => event.id)).toEqual([first.id]);
     } finally {
       await store.close();
     }

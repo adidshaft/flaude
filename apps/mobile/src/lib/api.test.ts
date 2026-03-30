@@ -278,10 +278,10 @@ describe("mobile api delivery history", () => {
     vi.stubGlobal("fetch", fetchImpl as never);
     const { api } = await import("./api");
 
-    await api.fetchRiskEvents("workspace_1", 12);
+    await api.fetchRiskEvents("workspace_1", 12, "active");
 
     expect(fetchImpl).toHaveBeenCalledWith(
-      "https://api.example/v1/admin/risk-events?workspaceId=workspace_1&limit=12&status=all",
+      "https://api.example/v1/admin/risk-events?workspaceId=workspace_1&limit=12&status=active",
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: "Bearer access-token",

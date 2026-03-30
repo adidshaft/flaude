@@ -591,7 +591,7 @@ export const api = {
   fetchRiskEvents: (
     workspaceId: string,
     limit = 25,
-    status: "acknowledged" | "all" | "open" | "resolved" = "all",
+    status: "acknowledged" | "active" | "all" | "open" | "resolved" = "all",
   ) =>
     request<{
       riskEvents: ApiRiskEvent[];

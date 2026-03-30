@@ -154,6 +154,18 @@ describe("Flaude launch safeguards", () => {
       },
     });
 
+    const invalidRiskStatusResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&status=stale`,
+    });
+    expect(invalidRiskStatusResponse.statusCode).toBe(400);
+    expect(invalidRiskStatusResponse.json()).toMatchObject({
+      error: {
+        code: "risk_status_invalid",
+      },
+    });
+
     const providerKeyResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "POST",
@@ -879,6 +891,21 @@ describe("Flaude launch safeguards", () => {
         {
           id: seededRiskEvent.id,
           resolutionNote: "Reviewed during rollout rehearsal.",
+          status: "acknowledged",
+        },
+      ],
+    });
+
+    const activeRiskEventsResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=5&status=active`,
+    });
+    expect(activeRiskEventsResponse.statusCode).toBe(200);
+    expect(activeRiskEventsResponse.json()).toMatchObject({
+      riskEvents: [
+        {
+          id: seededRiskEvent.id,
           status: "acknowledged",
         },
       ],

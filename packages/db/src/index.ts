@@ -2677,7 +2677,7 @@ export class FlaudeStore {
 
   async listRiskEvents(
     workspaceId?: string | null,
-    options?: { limit?: number; status?: "acknowledged" | "all" | "open" | "resolved" },
+    options?: { limit?: number; status?: "acknowledged" | "active" | "all" | "open" | "resolved" },
   ) {
     const limit =
       typeof options?.limit === "number" && Number.isInteger(options.limit) && options.limit > 0
@@ -2702,20 +2702,28 @@ export class FlaudeStore {
           resolution_note: string | null;
           created_at: string;
         }>(
-          status && limit
-            ? `select * from risk_events where workspace_id = $1 and status = $2 order by created_at desc limit $3`
-            : status
-              ? `select * from risk_events where workspace_id = $1 and status = $2 order by created_at desc`
-              : limit
-                ? `select * from risk_events where workspace_id = $1 order by created_at desc limit $2`
-                : `select * from risk_events where workspace_id = $1 order by created_at desc`,
-          status && limit
-            ? [workspaceId, status, limit]
-            : status
-              ? [workspaceId, status]
-              : limit
-                ? [workspaceId, limit]
-                : [workspaceId],
+          status === "active" && limit
+            ? `select * from risk_events where workspace_id = $1 and status <> 'resolved' order by created_at desc limit $2`
+            : status === "active"
+              ? `select * from risk_events where workspace_id = $1 and status <> 'resolved' order by created_at desc`
+              : status && limit
+                ? `select * from risk_events where workspace_id = $1 and status = $2 order by created_at desc limit $3`
+                : status
+                  ? `select * from risk_events where workspace_id = $1 and status = $2 order by created_at desc`
+                  : limit
+                    ? `select * from risk_events where workspace_id = $1 order by created_at desc limit $2`
+                    : `select * from risk_events where workspace_id = $1 order by created_at desc`,
+          status === "active" && limit
+            ? [workspaceId, limit]
+            : status === "active"
+              ? [workspaceId]
+              : status && limit
+                ? [workspaceId, status, limit]
+                : status
+                  ? [workspaceId, status]
+                  : limit
+                    ? [workspaceId, limit]
+                    : [workspaceId],
         )
       : await this.db.query<{
           id: string;
@@ -2734,10 +2742,12 @@ export class FlaudeStore {
           resolution_note: string | null;
           created_at: string;
         }>(
-          status
-            ? `select * from risk_events where status = $1 order by created_at desc limit $2`
-            : `select * from risk_events order by created_at desc limit $1`,
-          status ? [status, limit ?? 200] : [limit ?? 200],
+          status === "active"
+            ? `select * from risk_events where status <> 'resolved' order by created_at desc limit $1`
+            : status
+              ? `select * from risk_events where status = $1 order by created_at desc limit $2`
+              : `select * from risk_events order by created_at desc limit $1`,
+          status === "active" ? [limit ?? 200] : status ? [status, limit ?? 200] : [limit ?? 200],
         );
 
     return result.rows.map((row) => this.mapRiskEvent(row));
