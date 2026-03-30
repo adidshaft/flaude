@@ -7,18 +7,18 @@ ensure_logged_in
 
 secret_flags="$(secret_bindings_csv)"
 cloudsql_flag=()
+skip_image_build="${SKIP_IMAGE_BUILD:-0}"
 
 if gcloud sql instances describe "${cloudsql_instance}" --project "${project_id}" >/dev/null 2>&1; then
   cloudsql_flag+=(--add-cloudsql-instances "$(cloudsql_connection_name)")
 fi
 
-gcloud builds submit "${repo_root}" \
-  --config "${repo_root}/deploy/gcp/cloudbuild.yaml" \
-  --substitutions "_REGION=${region},_REPOSITORY=${repository}" \
-  --project "${project_id}"
+if [[ "${skip_image_build}" != "1" ]]; then
+  build_images
+fi
 
 gcloud run deploy "${api_service}" \
-  --image "${api_image}:latest" \
+  --image "${api_image}:${image_tag}" \
   --project "${project_id}" \
   --region "${region}" \
   --platform managed \

@@ -55,6 +55,15 @@ build_tag() {
   git rev-parse --short HEAD 2>/dev/null || echo latest
 }
 
+image_tag="${IMAGE_TAG:-$(build_tag)}"
+
+build_images() {
+  gcloud builds submit "${repo_root}" \
+    --config "${repo_root}/deploy/gcp/cloudbuild.yaml" \
+    --substitutions "_REGION=${region},_REPOSITORY=${repository},_IMAGE_TAG=${image_tag}" \
+    --project "${project_id}"
+}
+
 secret_exists() {
   gcloud secrets describe "$1" --project "${project_id}" >/dev/null 2>&1
 }
@@ -128,5 +137,6 @@ ANTHROPIC_API_KEY_SECRET_NAME=${anthropic_api_key_secret_name}
 GOOGLE_API_KEY_SECRET_NAME=${google_api_key_secret_name}
 API_IMAGE=${api_image}
 WORKER_IMAGE=${worker_image}
+IMAGE_TAG=${image_tag}
 EOF
 }
