@@ -279,7 +279,14 @@ export const notificationDeviceSchema = z.object({
 });
 export type NotificationDevice = z.infer<typeof notificationDeviceSchema>;
 
-export const notificationDeliveryStatusSchema = z.enum(["pending", "processing", "delivered", "skipped", "failed"]);
+export const notificationDeliveryStatusSchema = z.enum([
+  "pending",
+  "processing",
+  "receipt_pending",
+  "delivered",
+  "skipped",
+  "failed",
+]);
 export type NotificationDeliveryStatus = z.infer<typeof notificationDeliveryStatusSchema>;
 
 export const notificationDeliverySchema = z.object({
@@ -300,7 +307,13 @@ export const notificationDeliverySchema = z.object({
 });
 export type NotificationDelivery = z.infer<typeof notificationDeliverySchema>;
 
-export const notificationDeliveryAttemptStatusSchema = z.enum(["started", "delivered", "skipped", "failed"]);
+export const notificationDeliveryAttemptStatusSchema = z.enum([
+  "started",
+  "receipt_pending",
+  "delivered",
+  "skipped",
+  "failed",
+]);
 export type NotificationDeliveryAttemptStatus = z.infer<typeof notificationDeliveryAttemptStatusSchema>;
 
 export const notificationDeliveryAttemptSchema = z.object({

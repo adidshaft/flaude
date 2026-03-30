@@ -49,10 +49,49 @@ function toneForDeliveryStatus(status: string): "danger" | "neutral" | "primary"
   if (normalized === "failed") {
     return "danger";
   }
+  if (normalized === "receipt_pending") {
+    return "primary";
+  }
   if (normalized === "processing" || normalized === "pending") {
     return "warning";
   }
   return "neutral";
+}
+
+function labelForDeliveryStatus(status: string) {
+  const normalized = status.toLowerCase();
+  if (normalized === "receipt_pending") {
+    return "awaiting receipt";
+  }
+  return normalized.replaceAll("_", " ");
+}
+
+function labelForAttemptOutcome(status: string) {
+  const normalized = status.toLowerCase();
+  if (normalized === "receipt_pending") {
+    return "ticket accepted";
+  }
+  return normalized.replaceAll("_", " ");
+}
+
+function describeDeliveryStatus(status: string) {
+  const normalized = status.toLowerCase();
+  if (normalized === "receipt_pending") {
+    return "Expo accepted the send and Flaude is waiting for the final delivery receipt.";
+  }
+  if (normalized === "processing") {
+    return "The worker has claimed this notification and is preparing the send.";
+  }
+  if (normalized === "pending") {
+    return "The notification is queued and waiting for a worker slot.";
+  }
+  if (normalized === "skipped") {
+    return "Delivery was intentionally skipped because the device or token is no longer usable.";
+  }
+  if (normalized === "failed") {
+    return "Delivery failed and needs operator review or a retry path.";
+  }
+  return "Delivery was confirmed by the provider.";
 }
 
 export default function MoreScreen() {
@@ -431,11 +470,12 @@ export default function MoreScreen() {
             {workspaceDeliveries.slice(0, 4).map((delivery) => (
               <Card key={delivery.delivery.id}>
                 <InlineRow>
-                  <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>{delivery.delivery.status}</Pill>
+                  <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>{labelForDeliveryStatus(delivery.delivery.status)}</Pill>
                   <Pill tone="neutral">{delivery.delivery.attemptCount} attempts</Pill>
                 </InlineRow>
                 <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{delivery.notification.title}</Text>
                 <Muted>{delivery.notification.body}</Muted>
+                <Muted>{describeDeliveryStatus(delivery.delivery.status)}</Muted>
                 <Muted>
                   {delivery.device.platform} device {delivery.device.pushTokenHint}
                 </Muted>
@@ -446,10 +486,10 @@ export default function MoreScreen() {
                 {delivery.attempts.slice(0, 2).map((attempt) => (
                   <Card key={attempt.id}>
                     <InlineRow>
-                      <Pill tone={toneForDeliveryStatus(attempt.outcome)}>{attempt.outcome}</Pill>
+                      <Pill tone={toneForDeliveryStatus(attempt.outcome)}>{labelForAttemptOutcome(attempt.outcome)}</Pill>
                       <Pill tone="neutral">{attempt.provider}</Pill>
                     </InlineRow>
-                    <Muted>{attempt.requestId ?? "No provider request id"}</Muted>
+                    <Muted>{attempt.requestId ? `Provider ticket ${attempt.requestId}` : "No provider ticket id"}</Muted>
                     <Muted>{formatRelativeTime(attempt.startedAt)}</Muted>
                     {attempt.errorMessage ? <Muted>{attempt.errorMessage}</Muted> : null}
                   </Card>
@@ -461,11 +501,12 @@ export default function MoreScreen() {
             {currentDeviceDeliveries.slice(0, 4).map((delivery) => (
               <Card key={delivery.delivery.id}>
                 <InlineRow>
-                  <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>{delivery.delivery.status}</Pill>
+                  <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>{labelForDeliveryStatus(delivery.delivery.status)}</Pill>
                   <Pill tone="neutral">{delivery.delivery.attemptCount} attempts</Pill>
                 </InlineRow>
                 <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{delivery.notification.title}</Text>
                 <Muted>{delivery.notification.body}</Muted>
+                <Muted>{describeDeliveryStatus(delivery.delivery.status)}</Muted>
                 <Muted>{delivery.delivery.lastError ?? delivery.device.pushTokenHint}</Muted>
                 <Muted>{formatRelativeTime(delivery.notification.createdAt)}</Muted>
               </Card>

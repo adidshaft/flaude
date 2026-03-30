@@ -60,7 +60,7 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - Durable data now supports both file-backed PGlite for local development and PostgreSQL DSNs for production control-plane deployment.
 - Artifact storage now supports both local disk and Google Cloud Storage. Execution still uses local scratch space for short-lived workspaces, but completed previews and deploy artifacts can be promoted into shared object storage so API and worker do not need the same filesystem.
 - Usage reporting now exposes estimated versus settled cost, reconciliation drift, category breakdowns, and live thresholds so mobile surfaces can show budget posture instead of a single opaque total.
-- Notification-device records are persisted per user and device, with revocation support and workspace scoping as a groundwork layer for real push delivery.
+- Notification-device records are persisted per user and device, with revocation support, workspace scoping, Expo-token registration, and receipt-aware delivery tracking.
 - The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
 - Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the local runner later.
 - Run jobs now carry an explicit execution policy from API to worker to manifest, including egress mode and allowed-host metadata. The local runner only accepts `deny_all`; any allowlist request fails closed until a managed adapter can enforce it.
@@ -95,6 +95,7 @@ All long-running operations append structured events with sequence numbers befor
 - `GET /v1/usage/live` returns a reconciliation view with summary, breakdown, thresholds, and ledger metadata.
 - `GET /v1/admin/workspaces/:id` and `PATCH /v1/admin/workspaces/:id` support workspace-level operator review, cap changes, and suspend/reactivate flows.
 - `GET /v1/devices/notifications` and `POST /v1/devices/notifications` establish the device registry needed for push delivery and deep-link recovery.
+- `GET /v1/notification-deliveries` exposes durable delivery history, including `receipt_pending` state so the phone does not claim success before the provider confirms delivery.
 
 ### Provider Runtime
 
@@ -115,6 +116,7 @@ All long-running operations append structured events with sequence numbers befor
 
 - Default-deny network posture for execution.
 - Execution policy is explicit and auditable per run. The local runner records `adapterKind` and `executionPolicy` in the run manifest instead of silently assuming network behavior.
+- Push delivery is a two-stage contract: send acceptance may transition to `receipt_pending`, and only a final provider receipt moves a delivery to `delivered`.
 - Hard limits on CPU, RAM, disk, wall time, subprocess count, and log volume.
 - Step-up auth for secrets, billing changes, destructive actions, and high-spend workflows.
 - Audit logging and operator kill-switch support.
@@ -135,5 +137,6 @@ Recommended production stack:
 - Production-ish local parity is achieved with PGlite and the embedded worker loop.
 - Cloud Run deployment is scaffolded for split API and worker services, with GCS-backed artifacts and PostgreSQL DSN support available when a managed environment is used.
 - The branch does not yet include a full managed sandbox vendor integration, so execution isolation remains intentionally conservative in the local runner.
+- The branch now includes an explicit notification worker module with receipt polling and dead-token revocation, but push status should still be treated as advisory until provider receipts are durably recorded.
 
 Local development keeps these interfaces but falls back to file-backed adapters and a restricted process sandbox.

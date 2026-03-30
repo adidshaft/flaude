@@ -25,7 +25,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - No unrestricted shell or arbitrary public port exposure.
 - No on-device code execution.
 - High-risk capabilities stay feature-flagged or operator-gated.
-- Notification device registration is launch-safe groundwork; full push delivery should stay staged behind backend readiness.
+- Notification device registration is launch-safe groundwork; user-facing push success should remain tied to durable provider receipt state, not just send acceptance.
 - Live provider traffic should stay gated by runtime readiness metadata, operator-controlled environment mode, and key presence instead of assuming that a visible model is launch-ready.
 
 ## Deferred Or Gated Features
@@ -42,6 +42,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - App review outcomes are not guaranteed even with careful scope.
 - Billing posture may need adjustment if product positioning shifts toward consumer subscriptions.
 - Managed sandbox vendor capabilities can materially affect abuse controls and launch readiness.
+- The current execution adapter is still a restricted local runner, not a managed microVM sandbox with enforceable outbound allowlists.
 
 ## Current Launch Evidence
 
@@ -51,6 +52,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - The branch now supports PostgreSQL DSNs for production control-plane state and Google Cloud Storage-backed artifacts for split API/worker deployment.
 - Cloud Run deployment scaffolding exists for separate API and worker services, with a worker health endpoint and environment contract for managed deployment.
 - Provider catalog responses now expose runtime mode, credential source, and readiness reasons so launch-time operator checks can distinguish visible models from live-callable models.
+- Notification delivery history now distinguishes `receipt_pending` from `delivered`, which is the minimum launch-safe truthfulness bar for backend-driven push status.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
 - Compiled Node runtime verification now includes starting the built API service from `apps/api/dist/index.js`.
 - Mobile clients continue to present a workspace companion surface instead of a generic cloud computer, which is the launch-safe posture for App Review.

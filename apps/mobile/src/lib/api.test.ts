@@ -26,7 +26,25 @@ describe("mobile api delivery history", () => {
       json: async () => ({
         currentDeviceDeliveries: [
           {
-            attempts: [],
+            attempts: [
+              {
+                deliveryId: "delivery_1",
+                deviceId: "device_1",
+                errorMessage: null,
+                finishedAt: null,
+                id: "attempt_1",
+                notificationId: "notification_1",
+                outcome: "receipt_pending",
+                provider: "expo",
+                requestId: "ticket_1",
+                response: {
+                  receipt: {},
+                },
+                startedAt: "2026-03-30T00:00:01.000Z",
+                userId: "user_1",
+                workspaceId: "workspace_1",
+              },
+            ],
             delivery: {
               attemptCount: 1,
               createdAt: "2026-03-30T00:00:00.000Z",
@@ -37,8 +55,8 @@ describe("mobile api delivery history", () => {
               lastError: null,
               lastResponse: {},
               notificationId: "notification_1",
-              skippedAt: "2026-03-30T00:00:02.000Z",
-              status: "skipped",
+              skippedAt: null,
+              status: "receipt_pending",
               updatedAt: "2026-03-30T00:00:02.000Z",
               userId: "user_1",
               workspaceId: "workspace_1",
@@ -92,7 +110,8 @@ describe("mobile api delivery history", () => {
         }),
       }),
     );
-    expect(result.currentDeviceDeliveries[0]?.delivery.status).toBe("skipped");
+    expect(result.currentDeviceDeliveries[0]?.delivery.status).toBe("receipt_pending");
+    expect(result.currentDeviceDeliveries[0]?.attempts[0]?.outcome).toBe("receipt_pending");
   });
 
   it("fetches provider readiness with runtime mode", async () => {

@@ -80,14 +80,29 @@ describe("@flaude/db notifications", () => {
         claim: expoClaim!,
         provider: "expo",
       });
-      const expoDelivery = await store.finishNotificationDeliveryAttempt({
+      const expoTicketedDelivery = await store.finishNotificationDeliveryAttempt({
         attemptId: expoAttempt.id,
         deliveryAttemptCount: expoClaim!.delivery.attemptCount,
         deliveryId: expoClaim!.delivery.id,
-        outcome: "delivered",
+        outcome: "receipt_pending",
         requestId: "ticket_123",
         response: {
           data: [{ id: "ticket_123", status: "ok" }],
+        },
+      });
+      const receiptClaims = await store.claimReceiptPendingNotificationDeliveries(10, 0);
+      expect(receiptClaims).toHaveLength(1);
+      expect(receiptClaims[0]?.attempt?.requestId).toBe("ticket_123");
+      expect(receiptClaims[0]?.delivery.status).toBe("receipt_pending");
+
+      const expoDelivery = await store.finishNotificationDeliveryAttempt({
+        attemptId: receiptClaims[0]!.attempt!.id,
+        deliveryAttemptCount: receiptClaims[0]!.delivery.attemptCount,
+        deliveryId: receiptClaims[0]!.delivery.id,
+        outcome: "delivered",
+        requestId: receiptClaims[0]!.attempt!.requestId,
+        response: {
+          receipt: { status: "ok" },
         },
       });
 
@@ -104,6 +119,7 @@ describe("@flaude/db notifications", () => {
         response: { reason: "unsupported_push_token_format" },
       });
 
+      expect(expoTicketedDelivery?.status).toBe("receipt_pending");
       expect(expoDelivery?.status).toBe("delivered");
       expect(plainDelivery?.status).toBe("skipped");
 
@@ -129,6 +145,15 @@ describe("@flaude/db notifications", () => {
       );
       expect(firstWorkspaceHistory).toHaveLength(1);
       expect(firstWorkspaceHistory[0]?.delivery.workspaceId).toBe(workspace.id);
+
+      const expoWorkspaceHistory = await store.listNotificationDeliveriesByDevice(
+        user.id,
+        "device-expo",
+        10,
+        workspace.id,
+      );
+      expect(expoWorkspaceHistory[0]?.delivery.status).toBe("delivered");
+      expect(expoWorkspaceHistory[0]?.attempts[0]?.outcome).toBe("delivered");
 
       const remaining = await store.claimPendingNotificationDeliveries(10);
       expect(remaining).toHaveLength(1);

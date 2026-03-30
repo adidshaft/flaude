@@ -1975,6 +1975,170 @@ export class FlaudeStore {
     return claims;
   }
 
+  async claimReceiptPendingNotificationDeliveries(limit = 20, staleAfterMs = 15 * 1000) {
+    const leaseCutoff = new Date(Date.now() - staleAfterMs).toISOString();
+    const candidates = await this.db.query<{
+      delivery_id: string;
+      notification_id: string;
+      workspace_id: string;
+      user_id: string;
+      device_id: string;
+      status: NotificationDeliveryStatus;
+      attempt_count: number;
+      last_attempt_at: string | null;
+      delivered_at: string | null;
+      skipped_at: string | null;
+      last_error: string | null;
+      last_response: unknown;
+      created_at: string;
+      updated_at: string;
+      title: string;
+      body: string;
+      kind: Notification["kind"];
+      entity_type: Notification["entityType"];
+      entity_id: string;
+      read_at: string | null;
+      notification_created_at: string;
+      notification_payload: unknown;
+      device_row_id: string;
+      device_workspace_id: string | null;
+      platform: NotificationDevice["platform"];
+      push_token_ciphertext: string;
+      push_token_hint: string;
+      app_version: string | null;
+      locale: string | null;
+      device_created_at: string;
+      device_updated_at: string;
+      last_seen_at: string;
+      revoked_at: string | null;
+    }>(
+      `select
+         d.id as delivery_id,
+         d.notification_id,
+         d.workspace_id,
+         d.user_id,
+         d.device_id,
+         d.status,
+         d.attempt_count,
+         d.last_attempt_at,
+         d.delivered_at,
+         d.skipped_at,
+         d.last_error,
+         d.last_response,
+         d.created_at,
+         d.updated_at,
+         n.title,
+         n.body,
+         n.kind,
+         n.entity_type,
+         n.entity_id,
+         n.read_at,
+         n.created_at as notification_created_at,
+         n.payload as notification_payload,
+         nd.id as device_row_id,
+         nd.workspace_id as device_workspace_id,
+         nd.platform,
+         nd.push_token_ciphertext,
+         nd.push_token_hint,
+         nd.app_version,
+         nd.locale,
+         nd.created_at as device_created_at,
+         nd.updated_at as device_updated_at,
+         nd.last_seen_at,
+         nd.revoked_at
+       from notification_deliveries d
+       inner join notifications n on n.id = d.notification_id
+       inner join notification_devices nd on nd.user_id = d.user_id and nd.device_id = d.device_id
+      where d.status = 'receipt_pending'
+        and coalesce(d.last_attempt_at, d.updated_at, d.created_at) < $1
+      order by coalesce(d.last_attempt_at, d.updated_at, d.created_at) asc, d.created_at asc
+      limit $2`,
+      [leaseCutoff, limit],
+    );
+
+    const claims: NotificationDeliveryClaim[] = [];
+    for (const row of candidates.rows) {
+      const claimedAt = nowIso();
+      const updated = await this.db.query<{
+        id: string;
+        notification_id: string;
+        workspace_id: string;
+        user_id: string;
+        device_id: string;
+        status: NotificationDeliveryStatus;
+        attempt_count: number;
+        last_attempt_at: string | null;
+        delivered_at: string | null;
+        skipped_at: string | null;
+        last_error: string | null;
+        last_response: unknown;
+        created_at: string;
+        updated_at: string;
+      }>(
+        `update notification_deliveries
+            set last_attempt_at = $2,
+                updated_at = $2
+          where id = $1
+            and status = 'receipt_pending'
+            and coalesce(last_attempt_at, updated_at, created_at) < $3
+        returning *`,
+        [row.delivery_id, claimedAt, leaseCutoff],
+      );
+      const deliveryRow = updated.rows[0];
+      if (!deliveryRow) {
+        continue;
+      }
+
+      const attemptResult = await this.db.query<{
+        delivery_id: string;
+        error_message: string | null;
+        finished_at: string | null;
+        id: string;
+        notification_id: string;
+        outcome: NotificationDeliveryAttemptStatus;
+        provider: NotificationDeliveryAttemptRecord["provider"];
+        request_id: string | null;
+        response: unknown;
+        started_at: string;
+        user_id: string;
+        workspace_id: string;
+        device_id: string;
+      }>(
+        `select *
+           from notification_delivery_attempts
+          where delivery_id = $1
+            and outcome = 'receipt_pending'
+            and request_id is not null
+          order by started_at desc
+          limit 1`,
+        [row.delivery_id],
+      );
+      const attemptRow = attemptResult.rows[0];
+      if (!attemptRow) {
+        await this.db.query(
+          `update notification_deliveries
+              set status = 'failed',
+                  last_error = $2,
+                  updated_at = $3
+            where id = $1`,
+          [row.delivery_id, "receipt_tracking_state_missing", claimedAt],
+        );
+        continue;
+      }
+
+      claims.push(
+        this.mapNotificationDeliveryClaim({
+          attempt: attemptRow,
+          delivery: deliveryRow,
+          notification: row,
+          device: row,
+        }),
+      );
+    }
+
+    return claims;
+  }
+
   private async listNotificationDeliveryHistory(input: {
     deviceId?: string;
     limit?: number;
@@ -2110,21 +2274,7 @@ export class FlaudeStore {
     const attemptsByDeliveryId = new Map<string, NotificationDeliveryAttempt[]>();
     for (const row of attemptsResult.rows) {
       const attempts = attemptsByDeliveryId.get(row.delivery_id) ?? [];
-      attempts.push({
-        deliveryId: row.delivery_id,
-        errorMessage: row.error_message,
-        finishedAt: row.finished_at,
-        id: row.id,
-        notificationId: row.notification_id,
-        outcome: row.outcome,
-        provider: row.provider,
-        requestId: row.request_id,
-        response: parseJson(row.response, {}),
-        startedAt: row.started_at,
-        userId: row.user_id,
-        workspaceId: row.workspace_id,
-        deviceId: row.device_id,
-      });
+      attempts.push(this.mapNotificationDeliveryAttempt(row));
       attemptsByDeliveryId.set(row.delivery_id, attempts);
     }
 
@@ -2236,7 +2386,8 @@ export class FlaudeStore {
     requestId?: string | null;
     response?: JsonRecord;
   }) {
-    const finishedAt = nowIso();
+    const finishedAt = input.outcome === "receipt_pending" ? null : nowIso();
+    const deliveryUpdatedAt = nowIso();
     const response = input.response ?? {};
 
     await this.db.query(
@@ -2282,14 +2433,14 @@ export class FlaudeStore {
              updated_at = $5
        where id = $1
          and attempt_count = $2
-         and status = 'processing'
+         and status in ('processing', 'receipt_pending')
        returning *`,
       [
         input.deliveryId,
         input.deliveryAttemptCount,
         input.outcome,
         input.errorMessage ?? null,
-        finishedAt,
+        deliveryUpdatedAt,
         stringifyJson(response),
       ],
     );
@@ -2879,6 +3030,21 @@ export class FlaudeStore {
   }
 
   private mapNotificationDeliveryClaim(row: {
+    attempt?: {
+      delivery_id: string;
+      error_message: string | null;
+      finished_at: string | null;
+      id: string;
+      notification_id: string;
+      outcome: NotificationDeliveryAttemptStatus;
+      provider: NotificationDeliveryAttemptRecord["provider"];
+      request_id: string | null;
+      response: unknown;
+      started_at: string;
+      user_id: string;
+      workspace_id: string;
+      device_id: string;
+    };
     delivery: {
       id: string;
       notification_id: string;
@@ -2923,6 +3089,7 @@ export class FlaudeStore {
     };
   }): NotificationDeliveryClaim {
     return {
+      ...(row.attempt ? { attempt: this.mapNotificationDeliveryAttempt(row.attempt) } : {}),
       delivery: this.mapNotificationDelivery(row.delivery),
       notification: {
         id: row.notification.notification_id,
@@ -2952,6 +3119,38 @@ export class FlaudeStore {
         lastSeenAt: row.device.last_seen_at,
         revokedAt: row.device.revoked_at,
       },
+    };
+  }
+
+  private mapNotificationDeliveryAttempt(row: {
+    delivery_id: string;
+    error_message: string | null;
+    finished_at: string | null;
+    id: string;
+    notification_id: string;
+    outcome: NotificationDeliveryAttemptStatus;
+    provider: NotificationDeliveryAttemptRecord["provider"];
+    request_id: string | null;
+    response: unknown;
+    started_at: string;
+    user_id: string;
+    workspace_id: string;
+    device_id: string;
+  }): NotificationDeliveryAttempt {
+    return {
+      deliveryId: row.delivery_id,
+      errorMessage: row.error_message,
+      finishedAt: row.finished_at,
+      id: row.id,
+      notificationId: row.notification_id,
+      outcome: row.outcome,
+      provider: row.provider,
+      requestId: row.request_id,
+      response: parseJson(row.response, {}),
+      startedAt: row.started_at,
+      userId: row.user_id,
+      workspaceId: row.workspace_id,
+      deviceId: row.device_id,
     };
   }
 

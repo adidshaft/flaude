@@ -29,23 +29,49 @@ export type ExpoPushDeliveryResult =
   | {
       requestId: string | null;
       response: Record<string, unknown>;
-      status: "delivered";
-    }
-  | {
-      reason: string;
-      response?: Record<string, unknown>;
-      requestId: string | null;
-      status: "skipped";
+      status: "receipt_pending";
     }
   | {
       error: string;
       requestId: string | null;
       response?: Record<string, unknown>;
       status: "failed";
+    }
+  | {
+      reason: string;
+      response?: Record<string, unknown>;
+      requestId: string | null;
+      status: "skipped";
     };
 
 const expoPushUrl = "https://exp.host/--/api/v2/push/send";
+const expoPushReceiptsUrl = "https://exp.host/--/api/v2/push/getReceipts";
 const expoPushTokenPattern = /^(ExponentPushToken|ExpoPushToken)\[[^\]\s]+\]$/;
+
+export type ExpoPushReceiptResult =
+  | {
+      requestId: string;
+      response: Record<string, unknown>;
+      status: "delivered";
+    }
+  | {
+      error?: string;
+      requestId: string;
+      response: Record<string, unknown>;
+      status: "receipt_pending";
+    }
+  | {
+      reason: string;
+      requestId: string;
+      response?: Record<string, unknown>;
+      status: "skipped";
+    }
+  | {
+      error: string;
+      requestId: string;
+      response?: Record<string, unknown>;
+      status: "failed";
+    };
 
 function readHeader(response: FetchLikeResponse, name: string) {
   return response.headers?.get(name) ?? null;
@@ -121,11 +147,11 @@ export async function sendExpoPushNotification(
     return {
       requestId: typeof ticket.id === "string" ? ticket.id : requestId,
       response: responseBody,
-      status: "delivered",
+      status: "receipt_pending",
     };
   }
 
-  if (expoError === "DeviceNotRegistered" || expoError === "InvalidCredentials") {
+  if (expoError === "DeviceNotRegistered") {
     return {
       reason: expoError,
       requestId: typeof ticket.id === "string" ? ticket.id : requestId,
@@ -140,4 +166,135 @@ export async function sendExpoPushNotification(
     response: responseBody,
     status: "failed",
   };
+}
+
+function normalizeReceiptRequestIds(requestIds: string[]) {
+  return Array.from(
+    new Set(
+      requestIds
+        .map((requestId) => requestId.trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
+function buildReceiptResultResponse(receipt: Record<string, unknown>, batchRequestId: string | null) {
+  return {
+    ...(batchRequestId ? { batchRequestId } : {}),
+    receipt,
+  };
+}
+
+export async function fetchExpoPushReceipts(
+  requestIds: string[],
+  fetchImpl: FetchLike = globalThis.fetch.bind(globalThis),
+): Promise<Record<string, ExpoPushReceiptResult>> {
+  const normalizedRequestIds = normalizeReceiptRequestIds(requestIds);
+  if (normalizedRequestIds.length === 0) {
+    return {};
+  }
+
+  let response: FetchLikeResponse;
+  try {
+    response = await fetchImpl(expoPushReceiptsUrl, {
+      body: JSON.stringify({ ids: normalizedRequestIds }),
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      method: "POST",
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Expo push receipt lookup failed.";
+    return Object.fromEntries(
+      normalizedRequestIds.map((requestId) => [
+        requestId,
+        {
+          error: message,
+          requestId,
+          response: {
+            requestError: message,
+          },
+          status: "receipt_pending",
+        } satisfies ExpoPushReceiptResult,
+      ]),
+    );
+  }
+
+  const batchRequestId = readHeader(response, "x-request-id") ?? readHeader(response, "expo-request-id");
+  const responseBody = safeObject(await response.json().catch(() => ({})));
+  const receipts = responseBody.data && typeof responseBody.data === "object" ? safeObject(responseBody.data) : {};
+
+  if (!response.ok) {
+    const message = `Expo push receipt lookup failed with status ${response.status}.`;
+    return Object.fromEntries(
+      normalizedRequestIds.map((requestId) => [
+        requestId,
+        {
+          error: message,
+          requestId,
+          response: {
+            ...(batchRequestId ? { batchRequestId } : {}),
+            response: responseBody,
+          },
+          status: "receipt_pending",
+        } satisfies ExpoPushReceiptResult,
+      ]),
+    );
+  }
+
+  return Object.fromEntries(
+    normalizedRequestIds.map((requestId) => {
+      const receiptValue = safeObject(receipts[requestId]);
+      if (Object.keys(receiptValue).length === 0) {
+        return [
+          requestId,
+          {
+            requestId,
+            response: buildReceiptResultResponse({}, batchRequestId),
+            status: "receipt_pending",
+          } satisfies ExpoPushReceiptResult,
+        ];
+      }
+
+      const expoErrorValue =
+        receiptValue.details && typeof receiptValue.details === "object" ? safeObject(receiptValue.details).error : null;
+      const expoError = typeof expoErrorValue === "string" ? expoErrorValue : null;
+      const expoMessage = typeof receiptValue.message === "string" ? receiptValue.message : null;
+      const receiptResponse = buildReceiptResultResponse(receiptValue, batchRequestId);
+
+      if (receiptValue.status === "ok") {
+        return [
+          requestId,
+          {
+            requestId,
+            response: receiptResponse,
+            status: "delivered",
+          } satisfies ExpoPushReceiptResult,
+        ];
+      }
+
+      if (expoError === "DeviceNotRegistered") {
+        return [
+          requestId,
+          {
+            reason: expoError,
+            requestId,
+            response: receiptResponse,
+            status: "skipped",
+          } satisfies ExpoPushReceiptResult,
+        ];
+      }
+
+      return [
+        requestId,
+        {
+          error: expoMessage ?? expoError ?? "Expo push receipt rejected the notification.",
+          requestId,
+          response: receiptResponse,
+          status: "failed",
+        } satisfies ExpoPushReceiptResult,
+      ];
+    }),
+  );
 }

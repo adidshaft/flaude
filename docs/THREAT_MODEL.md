@@ -36,11 +36,13 @@
 | Prompt or tool injection | Treat prompts, files, logs, and tool outputs as hostile; sanitize and scope tools |
 | Secret exfiltration through logs | Redaction filters before persistence or broadcast |
 | Sandboxed abuse for malware/scanning | Policy-driven command allowlists, network deny by default, resource caps |
+| Notification spoofing or false success claims | Treat push payloads and provider receipts as untrusted until durable receipt state is stored; never equate send acceptance with delivery |
 | Cross-tenant artifact leakage | Workspace-scoped prefixes, signed URLs, isolated writable volumes |
 | Operator misuse | Step-up auth, audit logs, role checks, least privilege |
 | Billing ambiguity | Two-phase ledger with settlement reconciliation |
 | Session hijack | Short-lived access tokens, rotating refresh tokens, session family revocation |
 | Store policy mismatch | Launch constraints, capability gating, billing outside app for MVP |
+| Sandbox adapter confusion or policy drift | Explicit adapter kind and execution policy on each run; fail closed when allowlist egress cannot be enforced |
 
 ## Abuse Prevention Requirements
 
@@ -53,6 +55,7 @@
 ## Residual High Risks
 
 - Local development process sandbox cannot fully replicate production-grade egress isolation.
+- Push receipts can lag, arrive out of order, or fail transiently, so user-visible delivery success remains dependent on durable receipt reconciliation.
 - App-store review outcomes remain uncertain for cloud execution products.
 - Provider accounting mismatches can create user-facing reconciliation lag.
 - Preview content can still be hostile even after basic redaction and scanning.

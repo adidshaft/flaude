@@ -16,7 +16,9 @@
 - policy-block counts
 - sandbox timeout and kill counts
 - notification delivery failures
+- notification receipt lag, `receipt_pending` age, and repeated receipt lookup errors
 - notification delivery history visibility
+- dead-device revocation counts after provider `DeviceNotRegistered` responses
 - execution manifest path and artifact manifest path
 - sandbox adapter kind and execution policy on each run manifest
 - workspace cleanup failures and retained run roots
@@ -31,6 +33,13 @@
 2. Disable high-cost models if necessary.
 3. Surface precise error state in app.
 4. Reconcile pending usage when provider recovers.
+
+### Notification Delivery Incident
+
+1. Inspect `receipt_pending` deliveries and confirm whether the worker is polling receipts or stalled.
+2. Differentiate send rejection from receipt lag; only `delivered` means the provider confirmed the notification.
+3. Revoke dead device tokens on `DeviceNotRegistered` responses and watch for churn spikes.
+4. If receipt lookups are timing out, keep delivery state pending and avoid claiming success in user-facing comms.
 
 ### Sandbox Incident
 
@@ -61,11 +70,12 @@
 2. Verify workspace suspension blocks dashboard actions, deploys, provider-key operations, and admin edits from non-owners.
 3. Confirm notification-device registration, revocation, and deep-link routing still behave correctly after auth refresh or app reinstall.
 4. Confirm `/v1/notification-deliveries` returns workspace-scoped and current-device-scoped history with redacted payloads.
-5. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
-6. Confirm `/v1/catalog/providers?workspaceId=<id>` reports the expected `runtimeMode`, credential sources, and readiness reasons before enabling live traffic.
-7. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
-8. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
-9. Review the current release constraints before any store submission or billing change.
+5. Confirm recent notification sends can pass through `receipt_pending` before becoming `delivered`, and that dead Expo tokens are revoked instead of retried forever.
+6. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
+7. Confirm `/v1/catalog/providers?workspaceId=<id>` reports the expected `runtimeMode`, credential sources, and readiness reasons before enabling live traffic.
+8. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
+9. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
+10. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 
@@ -112,6 +122,7 @@ Environment contract:
 - Shared API test setup lives in `apps/api/src/test-helpers.ts`.
 - Mobile notification routing and registration helpers live in `apps/mobile/src/lib/notifications.ts`, `apps/mobile/src/lib/notification-device.ts`, and their tests.
 - Mobile notification delivery history UI and API client coverage live in `apps/mobile/app/(tabs)/more.tsx` and `apps/mobile/src/lib/api.test.ts`.
+- Worker notification delivery and receipt-polling coverage live in `apps/worker/src/notification-loop.ts` and `apps/worker/src/notification-loop.test.ts`.
 - Mobile dashboard helpers for jobs and usage live in `apps/mobile/src/lib/dashboard.ts`, `apps/mobile/src/lib/jobs.ts`, and `apps/mobile/src/lib/usage.ts` with corresponding tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.
 - Deployment scaffolding lives in `Dockerfile.api`, `Dockerfile.worker`, `deploy/gcp/cloudbuild.yaml`, `deploy/gcp/deploy-api.sh`, and `deploy/gcp/deploy-worker.sh`.

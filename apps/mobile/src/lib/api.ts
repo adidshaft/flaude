@@ -178,7 +178,7 @@ export type ApiNotificationDeliveryAttempt = {
   finishedAt: string | null;
   id: string;
   notificationId: string;
-  outcome: "started" | "delivered" | "skipped" | "failed";
+  outcome: "started" | "receipt_pending" | "delivered" | "skipped" | "failed";
   provider: "expo" | "unsupported";
   requestId: string | null;
   response: Record<string, unknown>;
@@ -200,7 +200,7 @@ export type ApiNotificationDelivery = {
     lastResponse: Record<string, unknown>;
     notificationId: string;
     skippedAt: string | null;
-    status: "pending" | "processing" | "delivered" | "skipped" | "failed";
+    status: "pending" | "processing" | "receipt_pending" | "delivered" | "skipped" | "failed";
     updatedAt: string;
     userId: string;
     workspaceId: string;
