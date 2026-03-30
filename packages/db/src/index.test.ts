@@ -107,8 +107,32 @@ describe("@flaude/db notifications", () => {
       expect(expoDelivery?.status).toBe("delivered");
       expect(plainDelivery?.status).toBe("skipped");
 
+      const secondWorkspace = await store.createWorkspace({
+        name: "Other Workspace",
+        ownerUserId: user.id,
+      });
+      await store.createNotification({
+        body: "Usage cap warning.",
+        entityId: "usage_456",
+        entityType: "workspace",
+        kind: "usage",
+        title: "Budget warning",
+        userId: user.id,
+        workspaceId: secondWorkspace.id,
+      });
+
+      const firstWorkspaceHistory = await store.listNotificationDeliveriesByDevice(
+        user.id,
+        "device-plain",
+        10,
+        workspace.id,
+      );
+      expect(firstWorkspaceHistory).toHaveLength(1);
+      expect(firstWorkspaceHistory[0]?.delivery.workspaceId).toBe(workspace.id);
+
       const remaining = await store.claimPendingNotificationDeliveries(10);
-      expect(remaining).toHaveLength(0);
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0]?.delivery.workspaceId).toBe(secondWorkspace.id);
     } finally {
       await store.close();
     }
