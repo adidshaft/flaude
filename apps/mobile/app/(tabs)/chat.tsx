@@ -35,6 +35,7 @@ import { fontFamilies } from "../../src/theme/typography";
 import { useSessionStore } from "../../src/state/session";
 
 const defaultChatDraft = "Design a safe mobile-first coding flow for this workspace.";
+const draftPersistDelayMs = 350;
 
 export default function ChatScreen() {
   const queryClient = useQueryClient();
@@ -131,10 +132,16 @@ export default function ChatScreen() {
       return;
     }
 
-    void draftStore.saveChatDraft(workspaceId, {
-      selectedProviderModel,
-      text: draft,
-    });
+    const timeout = setTimeout(() => {
+      void draftStore.saveChatDraft(workspaceId, {
+        selectedProviderModel,
+        text: draft,
+      });
+    }, draftPersistDelayMs);
+
+    return () => {
+      clearTimeout(timeout);
+    };
   }, [draft, draftRestored, selectedProviderModel, workspaceId]);
 
   const availableModels = providersQuery.data?.providers ?? [];

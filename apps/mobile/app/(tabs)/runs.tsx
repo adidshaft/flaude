@@ -38,6 +38,7 @@ import { useSessionStore } from "../../src/state/session";
 
 const runPresets = ["pwd", "ls", "git status", "pnpm test"] as const;
 const defaultRunCommand = "ls";
+const draftPersistDelayMs = 350;
 
 function getRunProgress(status: string | null) {
   switch (status) {
@@ -162,10 +163,16 @@ export default function RunsScreen() {
       return;
     }
 
-    void draftStore.saveRunDraft(workspaceId, {
-      command,
-      selectedProjectId,
-    });
+    const timeout = setTimeout(() => {
+      void draftStore.saveRunDraft(workspaceId, {
+        command,
+        selectedProjectId,
+      });
+    }, draftPersistDelayMs);
+
+    return () => {
+      clearTimeout(timeout);
+    };
   }, [command, composerRestored, selectedProjectId, workspaceId]);
 
   const selectedProject =

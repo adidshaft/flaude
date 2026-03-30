@@ -41,7 +41,7 @@ export default function RootLayout() {
     focusManager.setFocused(AppState.currentState === "active");
   }, []);
 
-  if (!fontsLoaded || !hasHydrated) {
+  if (!hasHydrated) {
     return (
       <SafeAreaView style={styles.loading}>
         <ActivityIndicator size="large" color="#b0522f" />
@@ -51,7 +51,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <NotificationLifecycle />
+      <NotificationLifecycle fontsLoaded={fontsLoaded} />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="sign-in" />
@@ -62,9 +62,9 @@ export default function RootLayout() {
   );
 }
 
-function NotificationLifecycle() {
+function NotificationLifecycle({ fontsLoaded }: { fontsLoaded: boolean }) {
   useNotificationDeepLinks();
-  useNotificationRegistration();
+  useNotificationRegistration({ enabled: fontsLoaded });
   return null;
 }
 

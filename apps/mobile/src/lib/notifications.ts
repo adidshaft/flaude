@@ -49,13 +49,17 @@ export function useNotificationDeepLinks() {
   }, []);
 }
 
-export function useNotificationRegistration() {
+export function useNotificationRegistration({ enabled = true }: { enabled?: boolean } = {}) {
   const queryClient = useQueryClient();
   const accessToken = useSessionStore((state) => state.accessToken);
   const currentWorkspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
     if (!accessToken) {
       setNotificationRegistration({
         message: null,
@@ -158,5 +162,5 @@ export function useNotificationRegistration() {
     return () => {
       cancelled = true;
     };
-  }, [accessToken, currentWorkspaceId, queryClient, setNotificationRegistration]);
+  }, [accessToken, currentWorkspaceId, enabled, queryClient, setNotificationRegistration]);
 }
