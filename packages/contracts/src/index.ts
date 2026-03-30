@@ -33,6 +33,7 @@ export type UsageStatus = z.infer<typeof usageStatusSchema>;
 export const eventTypeSchema = z.enum([
   "job.queued",
   "job.started",
+  "job.canceled",
   "job.updated",
   "job.completed",
   "job.failed",

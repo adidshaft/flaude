@@ -875,7 +875,12 @@ export async function buildServer(configInput?: AppConfig) {
       throwApiError(request, 404, "job_not_found", "Job does not exist.");
     }
     await requireWorkspace(request, job.workspaceId);
+    if (["succeeded", "failed", "canceled", "timed_out", "blocked_by_policy"].includes(job.status)) {
+      return { job };
+    }
     const updated = await store.updateJob(job.id, {
+      errorCode: "job_canceled",
+      errorMessage: "Run canceled by user.",
       finishedAt: new Date().toISOString(),
       status: "canceled",
     });
@@ -884,6 +889,13 @@ export async function buildServer(configInput?: AppConfig) {
       entityId: job.id,
       entityType: "job",
       eventType: "job.updated",
+      payload: { status: "canceled" },
+    });
+    await store.appendEvent({
+      workspaceId: job.workspaceId,
+      entityId: job.id,
+      entityType: "job",
+      eventType: "job.canceled",
       payload: { status: "canceled" },
     });
     return { job: updated };

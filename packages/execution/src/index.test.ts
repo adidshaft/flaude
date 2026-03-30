@@ -88,6 +88,32 @@ describe("@flaude/execution", () => {
     expect(manifest.workspaceId).toBe("workspace_1");
   });
 
+  it("honors cancel checks for running commands", async () => {
+    const root = await makeTempRoot();
+    const config = { storageRoot: root, maxWallTimeMs: 10_000 };
+
+    const result = await executeSandboxCommand(
+      config,
+      {
+        command: 'node -e "setTimeout(() => {}, 5000)"',
+        files: [],
+        jobId: "job_cancel",
+        project: null,
+        workspaceId: "workspace_1",
+      },
+      async () => {},
+      () => true,
+    );
+
+    expect(result.canceled).toBe(true);
+    expect(result.exitCode).not.toBe(0);
+
+    const manifest = JSON.parse(await readFile(result.manifestPath, "utf8")) as {
+      status: string;
+    };
+    expect(manifest.status).toBe("canceled");
+  });
+
   it("writes artifact manifests for previews and deploys", async () => {
     const root = await makeTempRoot();
     const config = { storageRoot: root };

@@ -98,6 +98,11 @@ export async function processNextJob(config: OrchestratorConfig) {
         throw Object.assign(new Error(`Unsupported job type '${job.type}'.`), { code: "stale_state" });
     }
 
+    const latestJob = await config.store.getJob(job.id);
+    if (latestJob?.status === "canceled") {
+      return true;
+    }
+
     await config.store.updateJob(job.id, {
       finishedAt: new Date().toISOString(),
       status: "succeeded",
@@ -137,7 +142,14 @@ export async function processNextJob(config: OrchestratorConfig) {
   } catch (error) {
     const code = getErrorCode(error);
     const message = error instanceof Error ? error.message : "Unknown job failure.";
-    const status = code === "policy_blocked" ? "blocked_by_policy" : code === "timed_out" ? "timed_out" : "failed";
+    const status =
+      code === "policy_blocked"
+        ? "blocked_by_policy"
+        : code === "timed_out"
+          ? "timed_out"
+          : code === "job_canceled"
+            ? "canceled"
+            : "failed";
 
     await config.store.updateJob(job.id, {
       errorCode: code,
@@ -163,7 +175,7 @@ export async function processNextJob(config: OrchestratorConfig) {
       workspaceId: job.workspaceId,
       entityType: "job",
       entityId: job.id,
-      eventType: code === "policy_blocked" ? "policy.blocked" : "job.failed",
+      eventType: code === "policy_blocked" ? "policy.blocked" : code === "job_canceled" ? "job.canceled" : "job.failed",
       payload: { code, message, status },
     });
 
@@ -182,8 +194,8 @@ export async function processNextJob(config: OrchestratorConfig) {
     await config.store.createNotification({
       workspaceId: job.workspaceId,
       userId: job.requestedBy,
-      title: `${capitalize(job.type)} failed`,
-      body: message,
+      title: code === "job_canceled" ? `${capitalize(job.type)} canceled` : `${capitalize(job.type)} failed`,
+      body: code === "job_canceled" ? "The job was canceled before completion." : message,
       kind: code === "policy_blocked" ? "policy" : "job",
       entityType: "job",
       entityId: job.id,
@@ -328,7 +340,19 @@ async function handleCommandJob(
         payload: { line },
       });
     },
+    async () => (await config.store.getJob(job.id))?.status === "canceled",
   );
+
+  const usageEntryId = String(job.payload.usageEntryId ?? "");
+  if (result.canceled) {
+    if (usageEntryId) {
+      await config.store.settleUsageEntry(usageEntryId, 0, 0, "reversed", {
+        settlementSource: "canceled",
+      });
+    }
+
+    throw Object.assign(new Error("Run canceled by user."), { code: "job_canceled" });
+  }
 
   if (result.timedOut) {
     throw Object.assign(new Error("Command exceeded wall-time budget."), { code: "timed_out" });
@@ -339,7 +363,6 @@ async function handleCommandJob(
   }
 
   const actualCostCents = Math.max(1, Math.ceil((Date.now() - startedAt) / 15_000));
-  const usageEntryId = String(job.payload.usageEntryId ?? "");
   if (usageEntryId) {
     await config.store.settleUsageEntry(
       usageEntryId,

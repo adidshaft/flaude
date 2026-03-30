@@ -117,6 +117,86 @@ describe("Flaude launch safeguards", () => {
       ],
     });
 
+    const outsiderResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_outsider",
+        email: "outsider@example.com",
+        name: "Outsider",
+        password: "launch-safe",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(outsiderResponse.statusCode).toBe(200);
+    const outsiderBody = outsiderResponse.json() as {
+      tokens: { accessToken: string };
+    };
+
+    const outsiderSuspendResponse = await app.inject({
+      headers: authHeader(outsiderBody.tokens.accessToken),
+      method: "POST",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/suspend`,
+    });
+    expect(outsiderSuspendResponse.statusCode).toBe(403);
+    expect(outsiderSuspendResponse.json()).toMatchObject({
+      error: {
+        code: "admin_forbidden",
+      },
+    });
+
+    const runResponse = await app.inject({
+      headers: {
+        ...authHeader(registerBody.tokens.accessToken),
+        "idempotency-key": "run-cancel-1",
+      },
+      method: "POST",
+      payload: {
+        command: 'node -e "setTimeout(() => {}, 5000)"',
+        projectId: registerBody.project.id,
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/runs",
+    });
+    expect(runResponse.statusCode).toBe(200);
+    const runBody = runResponse.json() as { job: { id: string } };
+
+    const cancelRunResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      url: `/v1/jobs/${runBody.job.id}/cancel`,
+    });
+    expect(cancelRunResponse.statusCode).toBe(200);
+    expect(cancelRunResponse.json()).toMatchObject({
+      job: {
+        id: runBody.job.id,
+        status: "canceled",
+      },
+    });
+
+    await waitFor(async () => {
+      const job = await app.inject({
+        headers: authHeader(registerBody.tokens.accessToken),
+        method: "GET",
+        url: `/v1/jobs/${runBody.job.id}`,
+      });
+      const body = job.json() as { job: { status: string } };
+      return body.job.status === "canceled";
+    });
+
+    const canceledRunEvents = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/jobs/${runBody.job.id}/events`,
+    });
+    expect(canceledRunEvents.statusCode).toBe(200);
+    expect(canceledRunEvents.json()).toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({
+          eventType: "job.canceled",
+        }),
+      ]),
+    });
+
     const deployResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "POST",
@@ -213,6 +293,35 @@ describe("Flaude launch safeguards", () => {
     expect(markReadResponse.statusCode).toBe(200);
     expect(markReadResponse.json()).toMatchObject({ ok: true });
 
+    const usageResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/usage/live?workspaceId=${registerBody.currentWorkspaceId}`,
+    });
+    expect(usageResponse.statusCode).toBe(200);
+    expect(usageResponse.json()).toMatchObject({
+      breakdown: expect.any(Array),
+      reconciliation: expect.objectContaining({
+        pendingEntries: expect.any(Number),
+        settledEntries: expect.any(Number),
+      }),
+      thresholds: expect.objectContaining({
+        budgetState: expect.stringMatching(/healthy|warning|blocked/),
+        tokenState: expect.stringMatching(/healthy|warning|blocked/),
+      }),
+    });
+    const usageBody = usageResponse.json() as {
+      entries: Array<{ category: string; metadata: Record<string, unknown>; status: string }>;
+    };
+    expect(
+      usageBody.entries.some(
+        (entry) =>
+          entry.category === "deploy" &&
+          entry.status === "settled" &&
+          typeof entry.metadata.settlementSource === "string",
+      ),
+    ).toBe(true);
+
     const revokeDeviceResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "DELETE",
@@ -228,6 +337,19 @@ describe("Flaude launch safeguards", () => {
     });
     expect(suspendResponse.statusCode).toBe(200);
 
+    const adminWorkspaceResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}`,
+    });
+    expect(adminWorkspaceResponse.statusCode).toBe(200);
+    expect(adminWorkspaceResponse.json()).toMatchObject({
+      workspace: {
+        id: registerBody.currentWorkspaceId,
+        status: "suspended",
+      },
+    });
+
     const suspendedOverview = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "GET",
@@ -239,5 +361,31 @@ describe("Flaude launch safeguards", () => {
         code: "workspace_suspended",
       },
     });
+
+    const patchResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "PATCH",
+      payload: {
+        dailyBudgetCents: 4100,
+        dailyTokenLimit: 610000,
+        status: "active",
+      },
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}`,
+    });
+    expect(patchResponse.statusCode).toBe(200);
+    expect(patchResponse.json()).toMatchObject({
+      workspace: {
+        dailyBudgetCents: 4100,
+        dailyTokenLimit: 610000,
+        status: "active",
+      },
+    });
+
+    const recoveredOverview = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/workspaces/${registerBody.currentWorkspaceId}/overview`,
+    });
+    expect(recoveredOverview.statusCode).toBe(200);
   }, 20_000);
 });

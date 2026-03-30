@@ -20,6 +20,7 @@ export type SandboxRunInput = {
 };
 
 export type SandboxRunResult = {
+  canceled: boolean;
   exitCode: number;
   timedOut: boolean;
   truncated: boolean;
@@ -54,7 +55,7 @@ export type ExecutionRunManifest = {
   executable: string;
   createdAt: string;
   finishedAt: string | null;
-  status: "running" | "succeeded" | "failed" | "timed_out";
+  status: "running" | "succeeded" | "failed" | "timed_out" | "canceled";
   exitCode: number | null;
   timedOut: boolean;
   truncated: boolean;
@@ -165,6 +166,7 @@ export async function executeSandboxCommand(
   config: ExecutionConfig,
   input: SandboxRunInput,
   onLog: (line: string) => Promise<void> | void,
+  shouldCancel?: () => Promise<boolean> | boolean,
 ): Promise<SandboxRunResult> {
   const classification = classifyCommand(input.command);
   if (!classification.allowed) {
@@ -184,6 +186,8 @@ export async function executeSandboxCommand(
   }
 
   let totalBytes = 0;
+  let canceled = false;
+  let cancelCheckInFlight = false;
   let truncated = false;
   let timedOut = false;
   const startedAt = Date.now();
@@ -259,6 +263,23 @@ export async function executeSandboxCommand(
       timedOut = true;
       child.kill("SIGTERM");
     }, resolved.maxWallTimeMs);
+    const cancellationInterval = setInterval(() => {
+      if (!shouldCancel || cancelCheckInFlight || timedOut || canceled) {
+        return;
+      }
+
+      cancelCheckInFlight = true;
+      void Promise.resolve(shouldCancel())
+        .then((result) => {
+          if (result) {
+            canceled = true;
+            child.kill("SIGTERM");
+          }
+        })
+        .finally(() => {
+          cancelCheckInFlight = false;
+        });
+    }, 250);
 
     try {
       exitCode = await new Promise<number>((resolvePromise, reject) => {
@@ -266,6 +287,7 @@ export async function executeSandboxCommand(
         child.on("close", (code) => resolvePromise(code ?? 1));
       });
     } finally {
+      clearInterval(cancellationInterval);
       clearTimeout(timeout);
     }
   } catch (error) {
@@ -280,15 +302,15 @@ export async function executeSandboxCommand(
       exitCode,
       finishedAt: new Date().toISOString(),
       logBytes: totalBytes,
+      status: canceled ? "canceled" : "failed",
       timedOut,
       truncated,
-      status: "failed",
     });
     throw error;
   }
 
   const durationMs = Date.now() - startedAt;
-  const finalStatus = timedOut ? "timed_out" : exitCode === 0 ? "succeeded" : "failed";
+  const finalStatus = canceled ? "canceled" : timedOut ? "timed_out" : exitCode === 0 ? "succeeded" : "failed";
 
   try {
     await cleanupExecutionWorkspace(config, input.jobId);
@@ -321,6 +343,7 @@ export async function executeSandboxCommand(
     exitCode,
     logBytes: totalBytes,
     manifestPath,
+    canceled,
     timedOut,
     truncated,
     workingDirectory,

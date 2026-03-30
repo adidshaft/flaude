@@ -75,6 +75,7 @@ describe("@flaude/orchestrator", () => {
           notifications.push(input);
         },
         createRiskEvent: async () => undefined,
+        getJob: async () => job,
         getProject: async () => project,
         listProjectFiles: async () => files,
         settleUsageEntry: async () => undefined,
