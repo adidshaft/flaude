@@ -32,8 +32,8 @@ if ! gcloud storage buckets describe "gs://${artifact_bucket}" --project "${proj
     --uniform-bucket-level-access
 fi
 
-if ! secret_exists "${sandbox_shared_secret_name}"; then
-  create_or_update_secret "${sandbox_shared_secret_name}" "$(node -e 'console.log(require(\"node:crypto\").randomBytes(32).toString(\"hex\"))')"
+if ! secret_ready "${sandbox_shared_secret_name}"; then
+  create_or_update_secret "${sandbox_shared_secret_name}" "$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
 fi
 
 cat <<EOF

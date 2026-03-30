@@ -25,6 +25,8 @@ export type SandboxEgressMode = "deny_all" | "allowlist";
 export type ManagedVendorExecutionConfig = {
   allowlistEgressSupported?: boolean;
   executorKind?: SandboxAdapterKind;
+  identityTokenAudience?: string;
+  identityTokenProvider?: (audience: string) => Promise<string>;
   pollIntervalMs?: number;
   requestTimeoutMs?: number;
   serviceUrl: string;
@@ -190,11 +192,22 @@ function resolveManagedVendorConfig(
   return {
     allowlistEgressSupported: Boolean(config.allowlistEgressSupported),
     executorKind: config.executorKind ?? "local_process",
+    identityTokenAudience: config.identityTokenAudience ?? inferIdentityTokenAudience(config.serviceUrl),
+    identityTokenProvider: config.identityTokenProvider,
     pollIntervalMs: config.pollIntervalMs ?? 250,
     requestTimeoutMs: config.requestTimeoutMs ?? 30_000,
     serviceUrl: config.serviceUrl.replace(/\/$/, ""),
     sharedSecret: config.sharedSecret,
   };
+}
+
+function inferIdentityTokenAudience(serviceUrl: string) {
+  try {
+    const url = new URL(serviceUrl);
+    return url.hostname.endsWith(".run.app") ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function resolveSandboxAdapter(
@@ -343,12 +356,14 @@ async function managedVendorRequest<T>(
     path,
     secret: config.sharedSecret,
   });
+  const authHeaders = await getManagedVendorAuthHeaders(config);
 
   let response: Response;
   try {
     response = await fetch(`${config.serviceUrl}${path}`, {
       body: body || undefined,
       headers: {
+        ...authHeaders,
         ...(body ? { "content-type": "application/json" } : {}),
         ...headers,
       },
@@ -384,6 +399,80 @@ async function managedVendorRequest<T>(
 function tryParseJson(value: string) {
   try {
     return JSON.parse(value) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+const identityTokenCache = new Map<string, { expiresAtMs: number; token: string }>();
+
+async function getManagedVendorAuthHeaders(config: ManagedVendorExecutionConfig) {
+  const token = await getManagedVendorIdentityToken(config);
+  return token ? { authorization: `Bearer ${token}` } : {};
+}
+
+async function getManagedVendorIdentityToken(config: ManagedVendorExecutionConfig) {
+  if (!config.identityTokenAudience) {
+    return null;
+  }
+
+  const audience = config.identityTokenAudience;
+  const cached = identityTokenCache.get(audience);
+  if (cached && cached.expiresAtMs > Date.now() + 60_000) {
+    return cached.token;
+  }
+
+  let token: string;
+  try {
+    token = config.identityTokenProvider
+      ? await config.identityTokenProvider(audience)
+      : await fetchGoogleServiceIdentityToken(audience);
+  } catch (error) {
+    throw createExecutionError(
+      "adapter_unavailable",
+      error instanceof Error ? error.message : "Unable to obtain managed sandbox identity token.",
+    );
+  }
+
+  identityTokenCache.set(audience, {
+    expiresAtMs: parseJwtExpiry(token) ?? Date.now() + 5 * 60 * 1000,
+    token,
+  });
+  return token;
+}
+
+async function fetchGoogleServiceIdentityToken(audience: string) {
+  const response = await fetch(
+    `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${encodeURIComponent(audience)}&format=full`,
+    {
+      headers: {
+        "Metadata-Flavor": "Google",
+      },
+      signal: AbortSignal.timeout(5_000),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Managed sandbox identity token request failed with status ${response.status}.`);
+  }
+
+  const token = await response.text();
+  if (!token) {
+    throw new Error("Managed sandbox identity token request returned an empty token.");
+  }
+
+  return token;
+}
+
+function parseJwtExpiry(token: string) {
+  const parts = token.split(".");
+  if (parts.length < 2) {
+    return null;
+  }
+
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1] ?? "", "base64url").toString("utf8")) as { exp?: number };
+    return typeof payload.exp === "number" ? payload.exp * 1000 : null;
   } catch {
     return null;
   }

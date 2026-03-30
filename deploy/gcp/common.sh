@@ -25,6 +25,7 @@ provider_mode="${PROVIDER_MODE:-mock}"
 execution_adapter_kind="${EXECUTION_ADAPTER_KIND:-managed_vendor}"
 sandbox_executor_kind="${SANDBOX_EXECUTOR_KIND:-local_process}"
 sandbox_allowlist_egress="${SANDBOX_ALLOWLIST_EGRESS:-false}"
+sandbox_identity_audience="${SANDBOX_IDENTITY_AUDIENCE:-}"
 jwt_secret_name="${JWT_SECRET_NAME:-flaude-jwt-secret}"
 db_url_secret_name="${DB_URL_SECRET_NAME:-flaude-db-url}"
 db_password_secret_name="${DB_PASSWORD_SECRET_NAME:-flaude-db-password}"
@@ -75,6 +76,17 @@ secret_exists() {
   gcloud secrets describe "$1" --project "${project_id}" >/dev/null 2>&1
 }
 
+secret_has_versions() {
+  gcloud secrets versions list "$1" \
+    --project "${project_id}" \
+    --limit=1 \
+    --format='value(state)' | grep -iq '^enabled$'
+}
+
+secret_ready() {
+  secret_exists "$1" && secret_has_versions "$1"
+}
+
 create_or_update_secret() {
   local secret_name="$1"
   local secret_value="$2"
@@ -104,13 +116,13 @@ secret_bindings_csv() {
     "FLAUDE_DB_URL=${db_url_secret_name}:latest"
   )
 
-  if secret_exists "${openai_api_key_secret_name}"; then
+  if secret_ready "${openai_api_key_secret_name}"; then
     bindings+=("FLAUDE_OPENAI_API_KEY=${openai_api_key_secret_name}:latest")
   fi
-  if secret_exists "${anthropic_api_key_secret_name}"; then
+  if secret_ready "${anthropic_api_key_secret_name}"; then
     bindings+=("FLAUDE_ANTHROPIC_API_KEY=${anthropic_api_key_secret_name}:latest")
   fi
-  if secret_exists "${google_api_key_secret_name}"; then
+  if secret_ready "${google_api_key_secret_name}"; then
     bindings+=("FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY=${google_api_key_secret_name}:latest")
   fi
 
@@ -124,16 +136,16 @@ runtime_secret_bindings_csv() {
     "FLAUDE_DB_URL=${db_url_secret_name}:latest"
   )
 
-  if secret_exists "${sandbox_shared_secret_name}"; then
+  if secret_ready "${sandbox_shared_secret_name}"; then
     bindings+=("FLAUDE_SANDBOX_SHARED_SECRET=${sandbox_shared_secret_name}:latest")
   fi
-  if secret_exists "${openai_api_key_secret_name}"; then
+  if secret_ready "${openai_api_key_secret_name}"; then
     bindings+=("FLAUDE_OPENAI_API_KEY=${openai_api_key_secret_name}:latest")
   fi
-  if secret_exists "${anthropic_api_key_secret_name}"; then
+  if secret_ready "${anthropic_api_key_secret_name}"; then
     bindings+=("FLAUDE_ANTHROPIC_API_KEY=${anthropic_api_key_secret_name}:latest")
   fi
-  if secret_exists "${google_api_key_secret_name}"; then
+  if secret_ready "${google_api_key_secret_name}"; then
     bindings+=("FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY=${google_api_key_secret_name}:latest")
   fi
 
@@ -143,7 +155,7 @@ runtime_secret_bindings_csv() {
 
 sandbox_secret_bindings_csv() {
   local bindings=()
-  if secret_exists "${sandbox_shared_secret_name}"; then
+  if secret_ready "${sandbox_shared_secret_name}"; then
     bindings+=("FLAUDE_SANDBOX_SHARED_SECRET=${sandbox_shared_secret_name}:latest")
   fi
 
@@ -154,6 +166,11 @@ sandbox_secret_bindings_csv() {
 require_secret() {
   if ! secret_exists "$1"; then
     echo "Required secret '$1' does not exist in project ${project_id}." >&2
+    exit 1
+  fi
+
+  if ! secret_has_versions "$1"; then
+    echo "Required secret '$1' exists but has no enabled versions in project ${project_id}." >&2
     exit 1
   fi
 }
@@ -182,6 +199,7 @@ PROVIDER_MODE=${provider_mode}
 EXECUTION_ADAPTER_KIND=${execution_adapter_kind}
 SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}
 SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress}
+SANDBOX_IDENTITY_AUDIENCE=${sandbox_identity_audience}
 JWT_SECRET_NAME=${jwt_secret_name}
 DB_URL_SECRET_NAME=${db_url_secret_name}
 DB_PASSWORD_SECRET_NAME=${db_password_secret_name}

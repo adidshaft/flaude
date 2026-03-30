@@ -25,7 +25,7 @@ bind_project_role() {
   local member="$1"
   local role="$2"
 
-  gcloud projects add-iam-policy-binding "${project_id}" \
+  retry_with_backoff gcloud projects add-iam-policy-binding "${project_id}" \
     --member "${member}" \
     --role "${role}" >/dev/null
 }
@@ -34,9 +34,30 @@ bind_bucket_role() {
   local member="$1"
   local role="$2"
 
-  gcloud storage buckets add-iam-policy-binding "gs://${artifact_bucket}" \
+  retry_with_backoff gcloud storage buckets add-iam-policy-binding "gs://${artifact_bucket}" \
     --member "${member}" \
     --role "${role}" >/dev/null
+}
+
+retry_with_backoff() {
+  local attempt=1
+  local max_attempts=5
+  local delay_seconds=1
+
+  while true; do
+    if "$@"; then
+      return 0
+    fi
+
+    if (( attempt >= max_attempts )); then
+      echo "Command failed after ${max_attempts} attempts: $*" >&2
+      return 1
+    fi
+
+    sleep "${delay_seconds}"
+    attempt=$((attempt + 1))
+    delay_seconds=$((delay_seconds * 2))
+  done
 }
 
 create_service_account_if_missing "${api_service_account}" "Flaude API"

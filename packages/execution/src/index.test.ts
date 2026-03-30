@@ -306,6 +306,113 @@ describe("@flaude/execution", () => {
     }
   });
 
+  it("attaches a bearer token when the managed sandbox requires service identity", async () => {
+    const root = await makeTempRoot();
+    const observedAuthHeaders: string[] = [];
+    let pollCount = 0;
+    const server = createServer((request, response) => {
+      observedAuthHeaders.push(String(request.headers.authorization ?? ""));
+
+      if (request.headers.authorization !== "Bearer fake-sandbox-token") {
+        response.writeHead(401, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: { code: "unauthorized", message: "missing identity token" } }));
+        return;
+      }
+
+      if (request.method === "POST" && request.url === "/v1/executions") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            execution: {
+              allowlistEgressSupported: false,
+              executorKind: "local_process",
+              id: "job_remote_auth",
+              status: "running",
+            },
+          }),
+        );
+        return;
+      }
+
+      if (request.method === "GET" && request.url?.startsWith("/v1/executions/job_remote_auth")) {
+        pollCount += 1;
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            execution: {
+              allowlistEgressSupported: false,
+              executorKind: "local_process",
+              id: "job_remote_auth",
+              status: pollCount === 1 ? "running" : "succeeded",
+            },
+            nextCursor: 0,
+            result:
+              pollCount === 1
+                ? null
+                : {
+                    adapterKind: "local_process",
+                    canceled: false,
+                    cleanupError: null,
+                    cleanupStatus: "completed",
+                    durationMs: 9,
+                    executorKind: "local_process",
+                    executionPolicy: createDenyAllExecutionPolicy("remote_default"),
+                    exitCode: 0,
+                    logBytes: 0,
+                    manifestPath: join(root, "runs", "job_remote_auth", "manifest.json"),
+                    timedOut: false,
+                    truncated: false,
+                    workingDirectory: join(root, "runs", "job_remote_auth", "workspace"),
+                  },
+          }),
+        );
+        return;
+      }
+
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "not_found", message: "not found" } }));
+    });
+
+    const address = await new Promise<{ port: number }>((resolvePromise, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        resolvePromise(server.address() as { port: number });
+      });
+    });
+
+    try {
+      const result = await executeSandboxCommand(
+        {
+          adapterKind: "managed_vendor",
+          managedVendor: {
+            identityTokenAudience: "https://flaude-sandbox-123.us-central1.run.app",
+            identityTokenProvider: async () => "fake-sandbox-token",
+            pollIntervalMs: 1,
+            requestTimeoutMs: 5_000,
+            serviceUrl: `http://127.0.0.1:${address.port}`,
+            sharedSecret: "sandbox-shared-secret-123456",
+          },
+          storageRoot: root,
+        },
+        {
+          command: "echo hello",
+          executionPolicy: createDenyAllExecutionPolicy("remote_default"),
+          files: [],
+          jobId: "job_remote_auth",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+        async () => {},
+      );
+
+      expect(result.adapterKind).toBe("managed_vendor");
+      expect(observedAuthHeaders.length).toBeGreaterThan(0);
+      expect(new Set(observedAuthHeaders)).toEqual(new Set(["Bearer fake-sandbox-token"]));
+    } finally {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
+  });
+
   it("honors cancel checks for running commands", async () => {
     const root = await makeTempRoot();
     const config = { storageRoot: root, maxWallTimeMs: 10_000 };

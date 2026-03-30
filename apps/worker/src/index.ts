@@ -24,6 +24,7 @@ const envSchema = z.object({
   FLAUDE_EXECUTION_ADAPTER_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
   FLAUDE_SANDBOX_SERVICE_URL: z.string().url().optional(),
   FLAUDE_SANDBOX_SHARED_SECRET: z.string().min(16).optional(),
+  FLAUDE_SANDBOX_IDENTITY_AUDIENCE: z.string().url().optional(),
   FLAUDE_SANDBOX_ALLOWLIST_EGRESS: z.enum(["true", "false"]).default("false"),
   FLAUDE_SANDBOX_EXECUTOR_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
 });
@@ -61,6 +62,7 @@ const worker = startWorkerLoop({
         ? {
             allowlistEgressSupported: env.FLAUDE_SANDBOX_ALLOWLIST_EGRESS === "true",
             executorKind: env.FLAUDE_SANDBOX_EXECUTOR_KIND,
+            identityTokenAudience: env.FLAUDE_SANDBOX_IDENTITY_AUDIENCE,
             serviceUrl: env.FLAUDE_SANDBOX_SERVICE_URL,
             sharedSecret: env.FLAUDE_SANDBOX_SHARED_SECRET,
           }

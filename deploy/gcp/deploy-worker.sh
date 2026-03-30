@@ -9,6 +9,7 @@ secret_flags="$(runtime_secret_bindings_csv)"
 cloudsql_flag=()
 skip_image_build="${SKIP_IMAGE_BUILD:-0}"
 sandbox_url=""
+sandbox_identity_audience_value="${sandbox_identity_audience}"
 
 if gcloud sql instances describe "${cloudsql_instance}" --project "${project_id}" >/dev/null 2>&1; then
   cloudsql_flag+=(--add-cloudsql-instances "$(cloudsql_connection_name)")
@@ -20,6 +21,9 @@ if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then
   if [[ -z "${sandbox_url}" ]]; then
     echo "Sandbox service URL not found. Deploy the sandbox service first." >&2
     exit 1
+  fi
+  if [[ -z "${sandbox_identity_audience_value}" ]]; then
+    sandbox_identity_audience_value="${sandbox_url}"
   fi
 fi
 
@@ -41,7 +45,7 @@ gcloud run deploy "${worker_service}" \
   --no-cpu-throttling \
   --service-account "${worker_service_account}@${project_id}.iam.gserviceaccount.com" \
   "${cloudsql_flag[@]}" \
-  --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude,FLAUDE_EXECUTION_ADAPTER_KIND=${execution_adapter_kind},FLAUDE_SANDBOX_SERVICE_URL=${sandbox_url},FLAUDE_SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress},FLAUDE_SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}" \
+  --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude,FLAUDE_EXECUTION_ADAPTER_KIND=${execution_adapter_kind},FLAUDE_SANDBOX_SERVICE_URL=${sandbox_url},FLAUDE_SANDBOX_IDENTITY_AUDIENCE=${sandbox_identity_audience_value},FLAUDE_SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress},FLAUDE_SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}" \
   --set-secrets "${secret_flags}" \
   --min-instances 1
 

@@ -7,6 +7,87 @@ ensure_logged_in
 require_command curl
 require_command node
 
+inspect_service_posture() {
+  local service_name="$1"
+  local expected_ingress="$2"
+  local expected_service_account="$3"
+  local label="$4"
+  local service_json
+
+  service_json="$(gcloud run services describe "${service_name}" \
+    --project "${project_id}" \
+    --region "${region}" \
+    --format=json)"
+
+  printf '%s' "${service_json}" | \
+    SERVICE_NAME="${service_name}" \
+    SERVICE_LABEL="${label}" \
+    EXPECTED_INGRESS="${expected_ingress}" \
+    EXPECTED_SERVICE_ACCOUNT="${expected_service_account}" \
+    node -e '
+      const fs = require("node:fs");
+      const body = JSON.parse(fs.readFileSync(0, "utf8"));
+      const annotations = {
+        ...(body.metadata?.annotations ?? {}),
+        ...(body.spec?.template?.metadata?.annotations ?? {}),
+      };
+      const ingress = annotations["run.googleapis.com/ingress"] ?? "unknown";
+      const serviceAccountName = body.spec?.template?.spec?.serviceAccountName ?? "";
+      const ready = Array.isArray(body.status?.conditions)
+        && body.status.conditions.some((condition) => condition.type === "Ready" && condition.status === "True");
+      if (!ready) {
+        throw new Error(`${process.env.SERVICE_LABEL} service is not Ready.`);
+      }
+      if (process.env.EXPECTED_INGRESS && ingress !== process.env.EXPECTED_INGRESS) {
+        throw new Error(
+          `${process.env.SERVICE_LABEL} service ingress is "${ingress}", expected "${process.env.EXPECTED_INGRESS}".`,
+        );
+      }
+      if (process.env.EXPECTED_SERVICE_ACCOUNT && serviceAccountName !== process.env.EXPECTED_SERVICE_ACCOUNT) {
+        throw new Error(
+          `${process.env.SERVICE_LABEL} service account is "${serviceAccountName}", expected "${process.env.EXPECTED_SERVICE_ACCOUNT}".`,
+        );
+      }
+      console.log(
+        `${process.env.SERVICE_LABEL} posture: ingress=${ingress} serviceAccount=${serviceAccountName || "unknown"} url=${body.status?.url || "n/a"}`,
+      );
+    '
+}
+
+assert_run_invoker_binding() {
+  local service_name="$1"
+  local expected_member="$2"
+  local label="$3"
+  local policy_json
+
+  policy_json="$(gcloud run services get-iam-policy "${service_name}" \
+    --project "${project_id}" \
+    --region "${region}" \
+    --format=json)"
+
+  printf '%s' "${policy_json}" | \
+    EXPECTED_MEMBER="${expected_member}" \
+    SERVICE_LABEL="${label}" \
+    node -e '
+      const fs = require("node:fs");
+      const body = JSON.parse(fs.readFileSync(0, "utf8"));
+      const invokerMembers = new Set(
+        (body.bindings ?? [])
+          .filter((binding) => binding.role === "roles/run.invoker")
+          .flatMap((binding) => binding.members ?? []),
+      );
+      if (!invokerMembers.has(process.env.EXPECTED_MEMBER)) {
+        throw new Error(
+          `${process.env.SERVICE_LABEL} is missing roles/run.invoker for ${process.env.EXPECTED_MEMBER}.`,
+        );
+      }
+      console.log(`${process.env.SERVICE_LABEL} invoker binding: ${process.env.EXPECTED_MEMBER}`);
+    '
+}
+
+worker_service_account_email="${worker_service_account}@${project_id}.iam.gserviceaccount.com"
+sandbox_service_account_email="${sandbox_service_account}@${project_id}.iam.gserviceaccount.com"
+
 api_url="$(gcloud run services describe "${api_service}" \
   --project "${project_id}" \
   --region "${region}" \
@@ -19,7 +100,7 @@ fi
 
 echo "API URL: ${api_url}"
 health_response="$(curl --fail --silent --show-error "${api_url}/health")"
-printf '%s' "${health_response}" | node -e '
+printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_kind}" node -e '
   const fs = require("node:fs");
   const body = JSON.parse(fs.readFileSync(0, "utf8"));
   if (!body.ok || !body.runtimeMode || !body.execution?.adapterKind || !body.notifications?.receiptTracking) {
@@ -28,37 +109,24 @@ printf '%s' "${health_response}" | node -e '
   if (typeof body.execution.remoteServiceConfigured !== "boolean" || !body.execution.executorKind) {
     throw new Error("API health response is missing remote sandbox posture fields.");
   }
+  if (body.worker !== "external") {
+    throw new Error(`API should report an external worker in Cloud Run, got "${body.worker}".`);
+  }
+  if (body.execution.adapterKind !== process.env.EXPECTED_ADAPTER_KIND) {
+    throw new Error(
+      `API execution adapter kind "${body.execution.adapterKind}" does not match deploy config "${process.env.EXPECTED_ADAPTER_KIND}".`,
+    );
+  }
   console.log(
     `Health: worker=${body.worker} runtime=${body.runtimeMode} execution=${body.execution.adapterKind}/${body.execution.executorKind} artifacts=${body.artifactStore} remote=${body.execution.remoteServiceConfigured}`,
   );
 '
 
-sandbox_ready="$(gcloud run services describe "${sandbox_service}" \
-  --project "${project_id}" \
-  --region "${region}" \
-  --format='value(status.conditions[0].status)' 2>/dev/null || true)"
+inspect_service_posture "${worker_service}" "internal" "${worker_service_account_email}" "Worker"
 
-if [[ -n "${sandbox_ready}" ]]; then
-  echo "Sandbox service ready condition: ${sandbox_ready}"
-fi
-
-worker_url="$(gcloud run services describe "${worker_service}" \
-  --project "${project_id}" \
-  --region "${region}" \
-  --format='value(status.url)' 2>/dev/null || true)"
-
-if [[ -n "${worker_url}" ]]; then
-  worker_health_response="$(curl --fail --silent --show-error "${worker_url}/healthz")"
-  printf '%s' "${worker_health_response}" | node -e '
-    const fs = require("node:fs");
-    const body = JSON.parse(fs.readFileSync(0, "utf8"));
-    if (!body.ok || body.service !== "worker" || !body.execution?.adapterKind || !body.notifications?.receiptTracking) {
-      throw new Error("Worker health response is missing runtime posture metadata.");
-    }
-    console.log(
-      `Worker health: runtime=${body.runtimeMode} execution=${body.execution.adapterKind}/${body.execution.executorKind} artifacts=${body.artifactStore} remote=${body.execution.remoteServiceConfigured}`,
-    );
-  '
+if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then
+  inspect_service_posture "${sandbox_service}" "internal" "${sandbox_service_account_email}" "Sandbox"
+  assert_run_invoker_binding "${sandbox_service}" "serviceAccount:${worker_service_account_email}" "Sandbox"
 fi
 
 timestamp="$(date +%s)"
@@ -76,6 +144,7 @@ register_response="$(
 
 access_token="$(printf '%s' "${register_response}" | node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(0, "utf8")); process.stdout.write(body.tokens.accessToken);')"
 workspace_id="$(printf '%s' "${register_response}" | node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(0, "utf8")); process.stdout.write(body.currentWorkspaceId);')"
+project_id="$(printf '%s' "${register_response}" | node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(0, "utf8")); process.stdout.write(body.project.id);')"
 
 echo "Registered smoke user workspace: ${workspace_id}"
 
@@ -111,4 +180,68 @@ printf '%s' "${catalog_response}" | node -e '
   }
   const readyCount = body.providers.filter((provider) => provider.readiness?.available).length;
   console.log(`Provider catalog: runtime=${body.runtimeMode} ready=${readyCount}/${body.providers.length}`);
+'
+
+run_payload="$(cat <<EOF
+{"command":"echo smoke-run-ok","projectId":"${project_id}","workspaceId":"${workspace_id}"}
+EOF
+)"
+
+run_response="$(
+  curl --fail --silent --show-error \
+    -X POST "${api_url}/v1/runs" \
+    -H "Authorization: Bearer ${access_token}" \
+    -H "Content-Type: application/json" \
+    -H "Idempotency-Key: smoke-run-${timestamp}" \
+    -d "${run_payload}"
+)"
+
+job_id="$(printf '%s' "${run_response}" | node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(0, "utf8")); process.stdout.write(body.job.id);')"
+echo "Submitted smoke run job: ${job_id}"
+
+job_status=""
+job_error_code=""
+job_error_message=""
+for _ in $(seq 1 20); do
+  job_response="$(
+    curl --fail --silent --show-error \
+      -H "Authorization: Bearer ${access_token}" \
+      "${api_url}/v1/jobs/${job_id}"
+  )"
+
+  job_status="$(printf '%s' "${job_response}" | node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(0, "utf8")); process.stdout.write(body.job.status);')"
+  job_error_code="$(printf '%s' "${job_response}" | node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(0, "utf8")); process.stdout.write(body.job.errorCode ?? "");')"
+  job_error_message="$(printf '%s' "${job_response}" | node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(0, "utf8")); process.stdout.write(body.job.errorMessage ?? "");')"
+
+  if [[ "${job_status}" == "succeeded" || "${job_status}" == "failed" || "${job_status}" == "canceled" || "${job_status}" == "timed_out" || "${job_status}" == "blocked_by_policy" ]]; then
+    break
+  fi
+
+  sleep 1
+done
+
+if [[ "${job_status}" != "succeeded" ]]; then
+  echo "Smoke run did not succeed. status=${job_status} code=${job_error_code} message=${job_error_message}" >&2
+  exit 1
+fi
+
+echo "Smoke run completed with status: ${job_status}"
+
+events_response="$(
+  curl --fail --silent --show-error \
+    -H "Authorization: Bearer ${access_token}" \
+    "${api_url}/v1/jobs/${job_id}/events"
+)"
+
+printf '%s' "${events_response}" | node -e '
+  const fs = require("node:fs");
+  const body = JSON.parse(fs.readFileSync(0, "utf8"));
+  const hasCompletion = body.events?.some((event) => event.eventType === "job.completed");
+  const hasLog = body.events?.some(
+    (event) => event.eventType === "run.log" && String(event.payload?.line ?? "").includes("smoke-run-ok"),
+  );
+  if (!hasCompletion || !hasLog) {
+    throw new Error("Smoke run events are missing completion or expected output.");
+  }
+  console.log(`Smoke run events: ${body.events.length} recorded`);
 '

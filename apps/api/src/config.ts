@@ -21,6 +21,7 @@ const envSchema = z.object({
   FLAUDE_EXECUTION_ADAPTER_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
   FLAUDE_SANDBOX_SERVICE_URL: z.string().url().optional(),
   FLAUDE_SANDBOX_SHARED_SECRET: z.string().min(16).optional(),
+  FLAUDE_SANDBOX_IDENTITY_AUDIENCE: z.string().url().optional(),
   FLAUDE_SANDBOX_ALLOWLIST_EGRESS: z.enum(["true", "false"]).default("false"),
   FLAUDE_SANDBOX_EXECUTOR_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
 });
@@ -58,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
           ? {
               allowlistEgressSupported: parsed.FLAUDE_SANDBOX_ALLOWLIST_EGRESS === "true",
               executorKind: parsed.FLAUDE_SANDBOX_EXECUTOR_KIND,
+              identityTokenAudience: parsed.FLAUDE_SANDBOX_IDENTITY_AUDIENCE,
               serviceUrl: parsed.FLAUDE_SANDBOX_SERVICE_URL,
               sharedSecret: parsed.FLAUDE_SANDBOX_SHARED_SECRET,
             }
