@@ -60,6 +60,7 @@ Flaude should not launch without:
 - sandbox timeout
 - sandbox service replay attempts and signature mismatch
 - provider outage
+- live provider mode with zero configured provider secrets
 - worker VPC `all-traffic` egress without Cloud NAT while live providers are enabled
 - partial stream recovery
 - run workspace cleanup failure

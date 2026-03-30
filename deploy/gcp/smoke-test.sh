@@ -147,7 +147,7 @@ fi
 
 echo "API URL: ${api_url}"
 health_response="$(curl --fail --silent --show-error "${api_url}/health")"
-printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_kind}" node -e '
+printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_kind}" EXPECTED_PROVIDER_MODE="${provider_mode}" node -e '
   const fs = require("node:fs");
   const body = JSON.parse(fs.readFileSync(0, "utf8"));
   if (!body.ok || !body.runtimeMode || !body.execution?.adapterKind || !body.notifications?.receiptTracking) {
@@ -165,6 +165,11 @@ printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_ki
   if (body.execution.adapterKind !== process.env.EXPECTED_ADAPTER_KIND) {
     throw new Error(
       `API execution adapter kind "${body.execution.adapterKind}" does not match deploy config "${process.env.EXPECTED_ADAPTER_KIND}".`,
+    );
+  }
+  if (body.runtimeMode !== process.env.EXPECTED_PROVIDER_MODE) {
+    throw new Error(
+      `API runtime mode "${body.runtimeMode}" does not match deploy config "${process.env.EXPECTED_PROVIDER_MODE}".`,
     );
   }
   console.log(
@@ -227,15 +232,30 @@ catalog_response="$(
     "${api_url}/v1/catalog/providers?workspaceId=${workspace_id}"
 )"
 
-printf '%s' "${catalog_response}" | node -e '
+printf '%s' "${catalog_response}" | EXPECTED_PROVIDER_MODE="${provider_mode}" node -e '
   const fs = require("node:fs");
   const body = JSON.parse(fs.readFileSync(0, "utf8"));
   if (!body.runtimeMode || !Array.isArray(body.providers)) {
     throw new Error("Provider catalog is missing runtime metadata.");
   }
-  const mockProvider = body.providers.find((provider) => provider.providerId === "mock");
-  if (!mockProvider || mockProvider.readiness?.requestPath !== "mock") {
-    throw new Error("Mock provider readiness is not healthy.");
+  if (body.runtimeMode !== process.env.EXPECTED_PROVIDER_MODE) {
+    throw new Error(`Provider catalog runtime "${body.runtimeMode}" does not match deploy config "${process.env.EXPECTED_PROVIDER_MODE}".`);
+  }
+  if (process.env.EXPECTED_PROVIDER_MODE === "mock") {
+    const mockProvider = body.providers.find((provider) => provider.providerId === "mock");
+    if (!mockProvider || mockProvider.readiness?.requestPath !== "mock") {
+      throw new Error("Mock provider readiness is not healthy.");
+    }
+  } else {
+    const readyLiveProviders = body.providers.filter(
+      (provider) =>
+        provider.providerId !== "mock"
+        && provider.readiness?.available
+        && provider.readiness?.requestPath === "live",
+    );
+    if (readyLiveProviders.length < 1) {
+      throw new Error("Live provider mode requires at least one ready non-mock provider.");
+    }
   }
   const readyCount = body.providers.filter((provider) => provider.readiness?.available).length;
   console.log(`Provider catalog: runtime=${body.runtimeMode} ready=${readyCount}/${body.providers.length}`);

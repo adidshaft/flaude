@@ -110,6 +110,8 @@
 13. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
 14. Deploy scripts are now prebuilt-first. Individual service deploys default to `DEPLOY_IMAGE_MODE=prebuilt`, so they require the requested Artifact Registry tag instead of quietly paying for another build. Use `deploy/gcp/build-images.sh` once up front, then reuse that `IMAGE_TAG` across `deploy-sandbox.sh`, `deploy-api.sh`, and `deploy-worker.sh`.
 15. Use `DEPLOY_IMAGE_MODE=build` only when you intentionally want a service deploy to trigger Cloud Build. Use `DEPLOY_IMAGE_MODE=auto` when you want a script to prefer an existing image and build once only if the tag is missing.
+16. `PROVIDER_MODE=live` is now fail-closed. At least one managed provider secret must already exist in Secret Manager, or the deploy scripts stop before rollout.
+17. If live providers run through worker VPC `all-traffic` egress, keep `ENABLE_CLOUD_NAT=true`. Flaude now blocks that posture when Cloud NAT is disabled because provider calls would otherwise fail at runtime.
 
 Example bootstrap:
 
@@ -138,6 +140,14 @@ Convenience full rollout:
 `PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/deploy-all.sh`
 
 `deploy-all.sh` now checks for the requested images first. If the tag is already in Artifact Registry, the rollout reuses it. If the tag is missing, the script builds once, then pins the child deploys back to `DEPLOY_IMAGE_MODE=prebuilt` so the rollout does not pay for repeated Cloud Build runs.
+
+Provider secret inputs:
+
+- `FLAUDE_OPENAI_API_KEY` or `FLAUDE_OPENAI_API_KEY_FILE`
+- `FLAUDE_ANTHROPIC_API_KEY` or `FLAUDE_ANTHROPIC_API_KEY_FILE`
+- `FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY` or `FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY_FILE`
+
+`deploy/gcp/provision-provider-secrets.sh` accepts either direct env values or file paths for those inputs, which makes it easier to provision real keys from local secure files without pasting them into shell history.
 
 Environment contract:
 

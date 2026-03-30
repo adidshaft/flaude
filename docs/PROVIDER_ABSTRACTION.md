@@ -133,3 +133,9 @@ Policies:
 | `gemini` | live adapter wired | Visible in catalog, but live traffic is still gated by readiness state, runtime mode, and key presence. |
 
 The current repo therefore demonstrates the full product loop with the mock provider while preserving the provider-neutral abstractions, BYOK precedence, and settings surface required for real keyed adapters.
+
+Operational rollout guardrails now match that abstraction:
+
+- `PROVIDER_MODE=live` is only a valid deploy posture when at least one environment-managed provider secret is actually configured.
+- the GCP deploy scripts fail closed rather than shipping a "live" runtime with zero live-capable providers.
+- the Cloud Run smoke test checks that a live rollout exposes at least one ready non-mock provider instead of only verifying the mock path.

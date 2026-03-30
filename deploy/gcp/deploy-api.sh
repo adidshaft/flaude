@@ -5,6 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 ensure_logged_in
 validate_db_connectivity_mode
+require_live_provider_posture
 
 secret_flags="$(runtime_secret_bindings_csv)"
 cloudsql_flag=()

@@ -115,6 +115,17 @@ validate_db_connectivity_mode() {
   esac
 }
 
+validate_provider_mode() {
+  case "${provider_mode}" in
+    live|mock)
+      ;;
+    *)
+      echo "Unsupported PROVIDER_MODE='${provider_mode}'. Expected 'mock' or 'live'." >&2
+      exit 1
+      ;;
+  esac
+}
+
 cloudsql_instance_exists() {
   gcloud sql instances describe "${cloudsql_instance}" --project "${project_id}" >/dev/null 2>&1
 }
@@ -195,6 +206,55 @@ secret_has_versions() {
 
 secret_ready() {
   secret_exists "$1" && secret_has_versions "$1"
+}
+
+configured_live_provider_ids() {
+  local configured=()
+
+  if secret_ready "${openai_api_key_secret_name}"; then
+    configured+=("openai")
+  fi
+  if secret_ready "${anthropic_api_key_secret_name}"; then
+    configured+=("anthropic")
+  fi
+  if secret_ready "${google_api_key_secret_name}"; then
+    configured+=("gemini")
+  fi
+
+  local IFS=","
+  echo "${configured[*]}"
+}
+
+configured_live_provider_count() {
+  local configured
+  configured="$(configured_live_provider_ids)"
+  if [[ -z "${configured}" ]]; then
+    echo 0
+    return
+  fi
+
+  awk -F',' '{ print NF }' <<< "${configured}"
+}
+
+require_live_provider_posture() {
+  validate_provider_mode
+
+  if [[ "${provider_mode}" != "live" ]]; then
+    return 0
+  fi
+
+  local configured_count
+  configured_count="$(configured_live_provider_count)"
+
+  if [[ "${configured_count}" -lt 1 ]]; then
+    echo "PROVIDER_MODE=live requires at least one configured provider secret. Run ./deploy/gcp/provision-provider-secrets.sh first." >&2
+    exit 1
+  fi
+
+  if [[ "${worker_use_vpc_connector}" == "true" && "${worker_vpc_egress}" == "all-traffic" && "${enable_cloud_nat}" != "true" ]]; then
+    echo "PROVIDER_MODE=live with WORKER_USE_VPC_CONNECTOR=true and WORKER_VPC_EGRESS=all-traffic requires ENABLE_CLOUD_NAT=true." >&2
+    exit 1
+  fi
 }
 
 create_or_update_secret() {

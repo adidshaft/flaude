@@ -5,6 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 ensure_logged_in
 require_secret "${sandbox_shared_secret_name}"
+require_live_provider_posture
 worker_member="serviceAccount:${worker_service_account}@${project_id}.iam.gserviceaccount.com"
 deploy_image="${sandbox_image}:${image_tag}"
 
