@@ -156,6 +156,9 @@ export function resolveProviderCredential(
   config: RuntimeProviderConfig,
   input: ProviderCredentialInput = {},
 ): ProviderCredentialSelection {
+  const workspaceKey = normalizeSecret(input.workspaceProviderKey);
+  const environmentKey = getEnvironmentKey(providerId, config);
+
   if (providerId === "mock") {
     return {
       apiKey: null,
@@ -167,14 +170,17 @@ export function resolveProviderCredential(
 
   if (config.forceMock) {
     return {
-      apiKey: null,
+      apiKey: workspaceKey ?? environmentKey,
       configured: false,
       providerId,
-      source: "mock",
+      source: workspaceKey
+        ? "workspace_byok"
+        : environmentKey
+          ? "environment_managed"
+          : "mock",
     };
   }
 
-  const workspaceKey = normalizeSecret(input.workspaceProviderKey);
   if (workspaceKey) {
     return {
       apiKey: workspaceKey,
@@ -184,7 +190,6 @@ export function resolveProviderCredential(
     };
   }
 
-  const environmentKey = getEnvironmentKey(providerId, config);
   if (environmentKey) {
     return {
       apiKey: environmentKey,

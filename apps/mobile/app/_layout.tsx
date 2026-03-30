@@ -3,7 +3,7 @@ import { AppState } from "react-native";
 import { Stack } from "expo-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ActivityIndicator, SafeAreaView, StyleSheet } from "react-native";
-import { useNotificationDeepLinks } from "../src/lib/notifications";
+import { useNotificationDeepLinks, useNotificationRegistration } from "../src/lib/notifications";
 import { useSessionStore } from "../src/state/session";
 
 const queryClient = new QueryClient({
@@ -48,6 +48,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <NotificationLifecycle />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="sign-in" />
@@ -56,6 +57,12 @@ export default function RootLayout() {
       </Stack>
     </QueryClientProvider>
   );
+}
+
+function NotificationLifecycle() {
+  useNotificationDeepLinks();
+  useNotificationRegistration();
+  return null;
 }
 
 const styles = StyleSheet.create({

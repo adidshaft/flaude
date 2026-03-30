@@ -10,11 +10,18 @@ export default function MoreScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const clearSession = useSessionStore((state) => state.clearSession);
+  const notificationRegistration = useSessionStore((state) => state.notificationRegistration);
   const setCurrentWorkspaceId = useSessionStore((state) => state.setCurrentWorkspaceId);
+  const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
   const setUser = useSessionStore((state) => state.setUser);
   const meQuery = useQuery({
     queryFn: () => api.fetchMe(),
     queryKey: ["me"],
+  });
+  const notificationDevicesQuery = useQuery({
+    enabled: Boolean(meQuery.data?.user.id),
+    queryFn: () => api.fetchNotificationDevices(),
+    queryKey: ["notificationDevices"],
   });
   const providerKeysQuery = useQuery({
     enabled: Boolean(workspaceId),
@@ -51,11 +58,27 @@ export default function MoreScreen() {
   }
 
   async function signOut() {
+    await api.revokeCurrentNotificationDevice().catch(() => undefined);
     await clearSession();
     setCurrentWorkspaceId(null);
+    setNotificationRegistration({
+      message: null,
+      status: "idle",
+      tokenHint: null,
+    });
     setUser(null);
     queryClient.clear();
     router.replace("/sign-in");
+  }
+
+  async function disconnectCurrentDevice() {
+    await api.revokeCurrentNotificationDevice();
+    setNotificationRegistration({
+      message: "Notification registration for this device was removed.",
+      status: "idle",
+      tokenHint: null,
+    });
+    await queryClient.invalidateQueries({ queryKey: ["notificationDevices"] });
   }
 
   return (
@@ -87,6 +110,28 @@ export default function MoreScreen() {
             {key.providerId} · {key.label} · {key.secretHint}
           </Muted>
         ))}
+      </Card>
+
+      <Card>
+        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Notification device</Text>
+        <Muted>
+          {notificationRegistration.status} {notificationRegistration.tokenHint ? `· ${notificationRegistration.tokenHint}` : ""}
+        </Muted>
+        {notificationRegistration.message ? <Muted>{notificationRegistration.message}</Muted> : null}
+        {notificationDevicesQuery.data?.devices.map((device) => (
+          <Muted key={device.id}>
+            {device.platform} · {device.pushTokenHint} · {device.workspaceId ?? "no workspace"}
+          </Muted>
+        ))}
+        {!notificationDevicesQuery.data?.devices.length ? (
+          <Muted>No registered notification devices yet.</Muted>
+        ) : null}
+        <ActionButton onPress={() => void queryClient.invalidateQueries({ queryKey: ["notificationDevices"] })} tone="secondary">
+          Refresh devices
+        </ActionButton>
+        <ActionButton onPress={() => void disconnectCurrentDevice()} tone="secondary">
+          Disconnect this device
+        </ActionButton>
       </Card>
 
       <Card>

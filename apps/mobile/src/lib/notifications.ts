@@ -1,7 +1,12 @@
 import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
+import { Platform } from "react-native";
+import { api } from "./api";
+import { buildTokenHint, mapNotificationPlatform, normalizeDevicePushToken } from "./notification-device";
 import { resolveNotificationRoute, type NotificationData } from "./notification-routing";
+import { useSessionStore } from "../state/session";
 
 export function useNotificationDeepLinks() {
   useEffect(() => {
@@ -36,4 +41,116 @@ export function useNotificationDeepLinks() {
       responseSubscription.remove();
     };
   }, []);
+}
+
+export function useNotificationRegistration() {
+  const queryClient = useQueryClient();
+  const accessToken = useSessionStore((state) => state.accessToken);
+  const currentWorkspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
+
+  useEffect(() => {
+    if (!accessToken) {
+      setNotificationRegistration({
+        message: null,
+        status: "idle",
+        tokenHint: null,
+      });
+      return;
+    }
+
+    const platform = mapNotificationPlatform(Platform.OS);
+    if (!platform) {
+      setNotificationRegistration({
+        message: "Push registration is unavailable on this platform.",
+        status: "unsupported",
+        tokenHint: null,
+      });
+      return;
+    }
+
+    let cancelled = false;
+
+    const sync = async () => {
+      setNotificationRegistration({
+        message: "Syncing notification device registration.",
+        status: "syncing",
+      });
+
+      try {
+        if (platform === "android") {
+          await Notifications.setNotificationChannelAsync("default", {
+            importance: Notifications.AndroidImportance.DEFAULT,
+            name: "default",
+          });
+        }
+
+        let permission = await Notifications.getPermissionsAsync();
+        if (permission.status !== "granted") {
+          permission = await Notifications.requestPermissionsAsync();
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        if (permission.status !== "granted") {
+          setNotificationRegistration({
+            message: "Notification permission was not granted on this device.",
+            status: "permission_denied",
+            tokenHint: null,
+          });
+          return;
+        }
+
+        const pushToken = normalizeDevicePushToken(await Notifications.getDevicePushTokenAsync());
+        if (!pushToken) {
+          setNotificationRegistration({
+            message: "This environment did not return a usable push token.",
+            status: "unavailable",
+            tokenHint: null,
+          });
+          return;
+        }
+
+        await api.registerNotificationDevice({
+          locale: Intl.DateTimeFormat().resolvedOptions().locale,
+          platform,
+          pushToken,
+          workspaceId: currentWorkspaceId,
+        });
+        await queryClient.invalidateQueries({ queryKey: ["notificationDevices"] });
+
+        if (cancelled) {
+          return;
+        }
+
+        setNotificationRegistration({
+          message: "Notification device registered with the workspace control plane.",
+          status: "registered",
+          tokenHint: buildTokenHint(pushToken),
+        });
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Notification registration failed in this environment.";
+        setNotificationRegistration({
+          message,
+          status: "failed",
+          tokenHint: null,
+        });
+      }
+    };
+
+    void sync();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, currentWorkspaceId, queryClient, setNotificationRegistration]);
 }

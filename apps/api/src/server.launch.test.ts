@@ -67,6 +67,56 @@ describe("Flaude launch safeguards", () => {
     expect(providerKeyBody.providerKey?.secretHint).toContain("...");
     expect(providerKeyBody.providerKey?.secretHint?.startsWith("sk-")).toBe(true);
 
+    const providerCatalogResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/catalog/providers?workspaceId=${registerBody.currentWorkspaceId}`,
+    });
+    expect(providerCatalogResponse.statusCode).toBe(200);
+    const providerCatalogBody = providerCatalogResponse.json() as {
+      providers: Array<{ credentialSource?: string; providerId: string; status: string }>;
+    };
+    expect(providerCatalogBody.providers.find((provider) => provider.providerId === "openai")).toMatchObject({
+      credentialSource: "workspace_byok",
+      status: "disabled",
+    });
+
+    const deviceRegistrationResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      payload: {
+        locale: "en-IN",
+        platform: "android",
+        pushToken: "fcm-test-token-123456",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/devices/notifications",
+    });
+    expect(deviceRegistrationResponse.statusCode).toBe(200);
+    expect(deviceRegistrationResponse.json()).toMatchObject({
+      device: {
+        deviceId: "device_launch",
+        platform: "android",
+        pushTokenHint: "fcm-te...3456",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+    });
+
+    const listDevicesResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: "/v1/devices/notifications",
+    });
+    expect(listDevicesResponse.statusCode).toBe(200);
+    expect(listDevicesResponse.json()).toMatchObject({
+      devices: [
+        {
+          deviceId: "device_launch",
+          platform: "android",
+        },
+      ],
+    });
+
     const deployResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "POST",
@@ -162,6 +212,14 @@ describe("Flaude launch safeguards", () => {
     });
     expect(markReadResponse.statusCode).toBe(200);
     expect(markReadResponse.json()).toMatchObject({ ok: true });
+
+    const revokeDeviceResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "DELETE",
+      url: "/v1/devices/notifications/current",
+    });
+    expect(revokeDeviceResponse.statusCode).toBe(200);
+    expect(revokeDeviceResponse.json()).toMatchObject({ ok: true });
 
     const suspendResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),

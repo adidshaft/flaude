@@ -9,12 +9,27 @@ type Tokens = {
   sessionId: string | null;
 };
 
+type NotificationRegistrationState = {
+  message: string | null;
+  status:
+    | "idle"
+    | "syncing"
+    | "registered"
+    | "permission_denied"
+    | "unsupported"
+    | "unavailable"
+    | "failed";
+  tokenHint: string | null;
+  updatedAt: string | null;
+};
+
 type SessionState = {
   accessToken: string | null;
   apiBaseUrl: string;
   currentWorkspaceId: string | null;
   deviceId: string;
   hasHydrated: boolean;
+  notificationRegistration: NotificationRegistrationState;
   refreshToken: string | null;
   sessionId: string | null;
   user: {
@@ -28,6 +43,7 @@ type SessionState = {
   setApiBaseUrl: (value: string) => void;
   setCurrentWorkspaceId: (value: string | null) => void;
   setHydrated: (value: boolean) => void;
+  setNotificationRegistration: (value: Partial<NotificationRegistrationState>) => void;
   setSession: (tokens: Tokens, extras: { currentWorkspaceId?: string | null; user?: SessionState["user"] }) => Promise<void>;
   setUser: (value: SessionState["user"]) => void;
 };
@@ -46,6 +62,12 @@ export const useSessionStore = create<SessionState>()(
       currentWorkspaceId: null,
       deviceId: createDeviceId(),
       hasHydrated: false,
+      notificationRegistration: {
+        message: null,
+        status: "idle",
+        tokenHint: null,
+        updatedAt: null,
+      },
       refreshToken: null,
       sessionId: null,
       user: null,
@@ -66,6 +88,12 @@ export const useSessionStore = create<SessionState>()(
         set({
           accessToken: null,
           currentWorkspaceId: null,
+          notificationRegistration: {
+            message: null,
+            status: "idle",
+            tokenHint: null,
+            updatedAt: new Date().toISOString(),
+          },
           refreshToken: null,
           sessionId: null,
           user: null,
@@ -74,6 +102,14 @@ export const useSessionStore = create<SessionState>()(
       setApiBaseUrl: (value) => set({ apiBaseUrl: value.trim() }),
       setCurrentWorkspaceId: (value) => set({ currentWorkspaceId: value }),
       setHydrated: (value) => set({ hasHydrated: value }),
+      setNotificationRegistration: (value) =>
+        set((state) => ({
+          notificationRegistration: {
+            ...state.notificationRegistration,
+            ...value,
+            updatedAt: value.updatedAt ?? new Date().toISOString(),
+          },
+        })),
       setSession: async (tokens, extras) => {
         await SecureStore.setItemAsync(TOKENS_KEY, JSON.stringify(tokens));
         set({

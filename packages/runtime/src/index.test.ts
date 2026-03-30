@@ -102,6 +102,17 @@ describe("runtime helpers", () => {
     expect(models.find((model) => model.providerId === "openai")?.status).toBe("beta");
   });
 
+  it("preserves credential source visibility when mock mode disables live calls", () => {
+    const credential = resolveProviderCredential(
+      "openai",
+      { forceMock: true, openaiApiKey: "env-openai-key" },
+      { workspaceProviderKey: "workspace-openai-key" },
+    );
+
+    expect(credential.source).toBe("workspace_byok");
+    expect(credential.configured).toBe(false);
+  });
+
   it("falls back safely when live keys are absent", async () => {
     const deltas: string[] = [];
     const result = await streamChatResponse(

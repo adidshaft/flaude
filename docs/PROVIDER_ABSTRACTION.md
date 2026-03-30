@@ -33,7 +33,7 @@ The runtime exports a small credential-selection surface so the control plane ca
 Selection order:
 
 1. `mock` provider always stays deterministic.
-1. Explicit `forceMock` mode disables live calls.
+1. Explicit `forceMock` mode disables live calls, but the credential source still reflects whether a workspace or environment key is present.
 1. Workspace BYOK wins when supplied.
 1. Environment-managed keys are the fallback.
 1. Missing keys degrade to a safe fallback response instead of throwing.

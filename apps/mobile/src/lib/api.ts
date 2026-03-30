@@ -161,6 +161,20 @@ export const api = {
         title: string;
       }>;
     }>(`/v1/notifications${workspaceId ? `?workspaceId=${workspaceId}` : ""}`),
+  fetchNotificationDevices: () =>
+    request<{
+      devices: Array<{
+        appVersion: string | null;
+        deviceId: string;
+        id: string;
+        locale: string | null;
+        platform: string;
+        pushTokenHint: string;
+        revokedAt: string | null;
+        updatedAt: string;
+        workspaceId: string | null;
+      }>;
+    }>("/v1/devices/notifications"),
   fetchOverview: (workspaceId: string) =>
     request<{
       chatSessions: Array<{ id: string; title: string; updatedAt: string }>;
@@ -244,6 +258,29 @@ export const api = {
       body: input,
       method: "POST",
       withAuth: false,
+    }),
+  registerNotificationDevice: (input: {
+    appVersion?: string | null;
+    locale?: string | null;
+    platform: "ios" | "android" | "web";
+    pushToken: string;
+    workspaceId?: string | null;
+  }) =>
+    request<{
+      device: {
+        deviceId: string;
+        id: string;
+        platform: string;
+        pushTokenHint: string;
+        workspaceId: string | null;
+      };
+    }>("/v1/devices/notifications", {
+      body: input,
+      method: "POST",
+    }),
+  revokeCurrentNotificationDevice: () =>
+    request<{ ok: boolean }>("/v1/devices/notifications/current", {
+      method: "DELETE",
     }),
   runCommand: (workspaceId: string, projectId: string, command: string, idempotencyKey: string) =>
     request<{ job: { id: string } }>("/v1/runs", {
