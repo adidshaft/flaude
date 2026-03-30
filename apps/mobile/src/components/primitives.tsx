@@ -1,5 +1,6 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import {
+  type DimensionValue,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -20,6 +21,8 @@ export function Screen({ children }: PropsWithChildren) {
 export function Card({ children }: PropsWithChildren) {
   return <View style={styles.card}>{children}</View>;
 }
+
+type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 
 export function SectionTitle({ eyebrow, title, detail }: { detail?: string; eyebrow?: string; title: string }) {
   return (
@@ -63,12 +66,68 @@ export function ActionButton({
   );
 }
 
-export function Pill({ children }: PropsWithChildren) {
+export function Pill({ children, tone = "neutral" }: PropsWithChildren<{ tone?: Tone }>) {
+  const theme = pillThemes[tone];
   return (
-    <View style={styles.pill}>
-      <Text style={styles.pillText}>{children}</Text>
+    <View style={[styles.pill, { backgroundColor: theme.background, borderColor: theme.border }]}>
+      <Text style={[styles.pillText, { color: theme.text }]}>{children}</Text>
     </View>
   );
+}
+
+export function MetricGrid({ children }: PropsWithChildren) {
+  return <View style={styles.metricGrid}>{children}</View>;
+}
+
+export function MetricCard({
+  detail,
+  label,
+  tone = "neutral",
+  value,
+}: {
+  detail?: ReactNode;
+  label: string;
+  tone?: Tone;
+  value: ReactNode;
+}) {
+  const theme = metricThemes[tone];
+  return (
+    <View style={[styles.metricCard, { borderColor: theme.border, backgroundColor: theme.background }]}>
+      <Text style={[styles.metricLabel, { color: theme.label }]}>{label}</Text>
+      <Text style={styles.metricValue}>{value}</Text>
+      {detail ? <Text style={styles.metricDetail}>{detail}</Text> : null}
+    </View>
+  );
+}
+
+export function ProgressBar({
+  detail,
+  label,
+  tone = "primary",
+  value,
+}: {
+  detail?: ReactNode;
+  label: string;
+  tone?: Tone;
+  value: number;
+}) {
+  const theme = progressThemes[tone];
+  const width = `${Math.max(0, Math.min(100, value * 100))}%` as DimensionValue;
+  return (
+    <View style={styles.progressBlock}>
+      <View style={styles.progressHeader}>
+        <Text style={styles.progressLabel}>{label}</Text>
+        {detail ? <Text style={styles.progressDetail}>{detail}</Text> : null}
+      </View>
+      <View style={styles.progressTrack}>
+        <View style={[styles.progressFill, { backgroundColor: theme.fill, width }]} />
+      </View>
+    </View>
+  );
+}
+
+export function Divider() {
+  return <View style={styles.divider} />;
 }
 
 export function InlineRow({ children }: PropsWithChildren) {
@@ -154,15 +213,79 @@ const styles = StyleSheet.create({
   },
   pill: {
     alignSelf: "flex-start",
-    backgroundColor: "#efe0d2",
+    borderColor: "#dac8ba",
+    borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   pillText: {
-    color: "#7f4e33",
     fontSize: 12,
     fontWeight: "600",
+  },
+  metricGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  metricCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    flexGrow: 1,
+    flexBasis: 140,
+    gap: 6,
+    minWidth: 140,
+    padding: 14,
+  },
+  metricLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  metricValue: {
+    color: "#1f1a17",
+    fontSize: 22,
+    fontWeight: "700",
+  },
+  metricDetail: {
+    color: "#63584d",
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  progressBlock: {
+    gap: 8,
+  },
+  progressHeader: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  progressLabel: {
+    color: "#3d322a",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  progressDetail: {
+    color: "#63584d",
+    fontSize: 12,
+  },
+  progressTrack: {
+    backgroundColor: "#f1e4d8",
+    borderRadius: 999,
+    height: 10,
+    overflow: "hidden",
+  },
+  progressFill: {
+    borderRadius: 999,
+    height: "100%",
+  },
+  divider: {
+    backgroundColor: "#ead8ca",
+    height: StyleSheet.hairlineWidth,
+    width: "100%",
   },
   inlineRow: {
     alignItems: "center",
@@ -171,3 +294,27 @@ const styles = StyleSheet.create({
     gap: 8,
   },
 });
+
+const pillThemes: Record<Tone, { background: string; border: string; text: string }> = {
+  danger: { background: "#f7e4e4", border: "#e0b8b8", text: "#8c2f2f" },
+  neutral: { background: "#efe0d2", border: "#dac8ba", text: "#7f4e33" },
+  primary: { background: "#f3dfd4", border: "#ddb9a2", text: "#b0522f" },
+  success: { background: "#e5f1e7", border: "#bdd9c2", text: "#2e6b3b" },
+  warning: { background: "#f7edda", border: "#e2cc97", text: "#8a6527" },
+};
+
+const metricThemes: Record<Tone, { background: string; border: string; label: string }> = {
+  danger: { background: "#fff5f5", border: "#e9cccc", label: "#8c2f2f" },
+  neutral: { background: "#fffdfb", border: "#ead8ca", label: "#7f4e33" },
+  primary: { background: "#fff8f4", border: "#e8c6b3", label: "#b0522f" },
+  success: { background: "#f6fbf7", border: "#cfe4d4", label: "#2e6b3b" },
+  warning: { background: "#fffaf0", border: "#ead9aa", label: "#8a6527" },
+};
+
+const progressThemes: Record<Tone, { fill: string }> = {
+  danger: { fill: "#b14646" },
+  neutral: { fill: "#9b7a60" },
+  primary: { fill: "#b0522f" },
+  success: { fill: "#2e6b3b" },
+  warning: { fill: "#a97a1c" },
+};
