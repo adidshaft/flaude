@@ -52,13 +52,26 @@ export default function ChatScreen() {
     enabled: Boolean(workspaceId),
     queryFn: () => api.fetchUsage(workspaceId!),
     queryKey: ["usage", workspaceId],
-    refetchInterval: 12_000,
+    refetchInterval: (query) => {
+      const data = query.state.data as
+        | {
+            reconciliation?: {
+              pendingEstimatedCostCents?: number;
+              pendingEstimatedTokens?: number;
+            };
+          }
+        | undefined;
+      const pendingCost = data?.reconciliation?.pendingEstimatedCostCents ?? 0;
+      const pendingTokens = data?.reconciliation?.pendingEstimatedTokens ?? 0;
+      return pendingCost > 0 || pendingTokens > 0 ? 12_000 : false;
+    },
   });
 
   const [draft, setDraft] = useState("Design a safe mobile-first coding flow for this workspace.");
   const [selectedProviderModel, setSelectedProviderModel] = useState<string | null>(null);
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [showProviderChoices, setShowProviderChoices] = useState(false);
 
   useEffect(() => {
     if (typeof params.chatSessionId === "string" && params.chatSessionId) {
@@ -90,6 +103,21 @@ export default function ChatScreen() {
     availableModels.find(
       (provider) => provider.providerId === selectedModel.providerId && provider.modelId === selectedModel.modelId,
     ) ?? null;
+  const sortedModels = useMemo(() => {
+    const entries = [...availableModels];
+    return entries.sort((left, right) => {
+      if (`${left.providerId}::${left.modelId}` === selectedProviderModel) {
+        return -1;
+      }
+      if (`${right.providerId}::${right.modelId}` === selectedProviderModel) {
+        return 1;
+      }
+      if (left.readiness.available !== right.readiness.available) {
+        return left.readiness.available ? -1 : 1;
+      }
+      return left.label.localeCompare(right.label);
+    });
+  }, [availableModels, selectedProviderModel]);
   const canSubmit =
     Boolean(draft.trim()) &&
     !sending &&
@@ -170,24 +198,52 @@ export default function ChatScreen() {
             ? `${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderCostLabel(selectedCatalogEntry.costTier)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)}`
             : "Select a ready provider before you send the first turn."}
         </Muted>
-        <InlineRow>
-          {availableModels.map((provider) => (
-            <ActionButton
-              key={provider.modelId}
-              onPress={() => setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`)}
-              size="compact"
-              tone={
-                selectedProviderModel === `${provider.providerId}::${provider.modelId}`
-                  ? provider.readiness.available
-                    ? "primary"
-                    : "danger"
-                  : "secondary"
-              }
-            >
-              {getProviderPickerLabel(provider)}
-            </ActionButton>
-          ))}
-        </InlineRow>
+        <ListRow
+          accessory={
+            <Pill tone={showProviderChoices ? "warning" : "primary"}>
+              {showProviderChoices ? "hide" : "change"}
+            </Pill>
+          }
+          detail={
+            selectedCatalogEntry
+              ? getProviderActionLabel(selectedCatalogEntry.readiness)
+              : "Choose a provider before you send the first turn."
+          }
+          onPress={() => setShowProviderChoices((current) => !current)}
+          title={
+            selectedCatalogEntry
+              ? `Using ${getProviderPickerLabel(selectedCatalogEntry)}`
+              : "Choose a provider and model"
+          }
+        />
+        {showProviderChoices
+          ? sortedModels.map((provider) => (
+              <ListRow
+                key={provider.modelId}
+                accessory={
+                  <Pill
+                    tone={
+                      selectedProviderModel === `${provider.providerId}::${provider.modelId}`
+                        ? provider.readiness.available
+                          ? "primary"
+                          : "danger"
+                        : getProviderStatusTone(provider.status)
+                    }
+                  >
+                    {selectedProviderModel === `${provider.providerId}::${provider.modelId}`
+                      ? "selected"
+                      : provider.status}
+                  </Pill>
+                }
+                detail={`${getProviderCredentialSourceLabel(provider.credentialSource)} · ${getProviderActionLabel(provider.readiness)}`}
+                onPress={() => {
+                  setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`);
+                  setShowProviderChoices(false);
+                }}
+                title={getProviderPickerLabel(provider)}
+              />
+            ))
+          : null}
         {selectedCatalogEntry ? <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted> : null}
         {providersQuery.isError ? <Muted>Provider readiness could not be refreshed. Retry from controls before sending.</Muted> : null}
         <MetricGrid>
@@ -206,8 +262,6 @@ export default function ChatScreen() {
         </MetricGrid>
       </Card>
 
-      <ChatTranscript chatSessionId={chatSessionId} />
-
       <Card>
         <Heading>Send a turn</Heading>
         <Field multiline onChangeText={setDraft} value={draft} />
@@ -219,6 +273,8 @@ export default function ChatScreen() {
           {sending ? "Sending..." : "Send chat turn"}
         </ActionButton>
       </Card>
+
+      <ChatTranscript chatSessionId={chatSessionId} />
     </Screen>
   );
 }
@@ -226,6 +282,7 @@ export default function ChatScreen() {
 function ChatTranscript({ chatSessionId }: { chatSessionId: string | null }) {
   const queryClient = useQueryClient();
   const [streamingText, setStreamingText] = useState("");
+  const [showFullTranscript, setShowFullTranscript] = useState(false);
   const chatSessionQuery = useQuery({
     enabled: Boolean(chatSessionId),
     queryFn: () => api.fetchChatSession(chatSessionId!),
@@ -249,15 +306,19 @@ function ChatTranscript({ chatSessionId }: { chatSessionId: string | null }) {
   }, [chatSessionId, queryClient, realtime.latest]);
 
   const messages = chatSessionQuery.data?.messages ?? [];
+  const visibleMessages = showFullTranscript ? messages : messages.slice(-6);
 
   return (
     <Card>
       <InlineRow>
-        <Heading>Conversation</Heading>
+        <Heading>Recent conversation</Heading>
         {streamingText ? <Pill tone="primary">{realtime.status}</Pill> : null}
       </InlineRow>
       {!messages.length && !streamingText ? <Muted>No messages yet. Send the first prompt from the phone.</Muted> : null}
-      {messages.map((message) => (
+      {messages.length > visibleMessages.length ? (
+        <Muted>{messages.length - visibleMessages.length} earlier messages are collapsed to keep the composer close.</Muted>
+      ) : null}
+      {visibleMessages.map((message) => (
         <View key={message.id} style={[styles.messageBubble, message.role === "assistant" ? styles.assistantBubble : styles.userBubble]}>
           <Text style={styles.messageRole}>{message.role === "assistant" ? "Assistant" : "You"}</Text>
           <Text style={styles.messageText}>{message.content}</Text>
@@ -275,6 +336,11 @@ function ChatTranscript({ chatSessionId }: { chatSessionId: string | null }) {
           detail="Durable session state lets the phone reconnect without depending on local memory."
           title={`Session ${chatSessionId}`}
         />
+      ) : null}
+      {messages.length > 6 ? (
+        <ActionButton onPress={() => setShowFullTranscript((current) => !current)} tone="secondary">
+          {showFullTranscript ? "Show recent messages" : `Show all ${messages.length} messages`}
+        </ActionButton>
       ) : null}
     </Card>
   );

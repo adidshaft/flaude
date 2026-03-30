@@ -67,6 +67,8 @@ export default function HomeScreen() {
   const usage = useMemo(() => summarizeUsage(data?.usageSummary ?? null), [data?.usageSummary]);
   const projectCount = data?.projects.length ?? 0;
   const notificationCount = data?.notifications.length ?? 0;
+  const visibleProjects = data?.projects.slice(0, 3) ?? [];
+  const visibleNotifications = data?.notifications.slice(0, 2) ?? [];
 
   return (
     <Screen>
@@ -151,7 +153,7 @@ export default function HomeScreen() {
           Preview-ready projects stay visible here, with direct links into each workspace file tree.
         </Muted>
         <Divider />
-        {data?.projects.map((project) => (
+        {visibleProjects.map((project) => (
           <ListRow
             key={project.id}
             accessory={
@@ -164,6 +166,9 @@ export default function HomeScreen() {
             title={project.name}
           />
         ))}
+        {projectCount > visibleProjects.length ? (
+          <Muted>{projectCount - visibleProjects.length} more projects stay available from chat and project detail.</Muted>
+        ) : null}
         {!data?.projects.length ? (
           <Muted>No projects yet. Create one from chat or the control surface.</Muted>
         ) : null}
@@ -191,6 +196,7 @@ export default function HomeScreen() {
               </InlineRow>
             }
             detail={formatRelativeTime(job.createdAt)}
+            onPress={() => router.push({ pathname: "/(tabs)/runs", params: { jobId: job.id } })}
             title={job.command ?? "No command attached"}
           />
         ))}
@@ -204,9 +210,17 @@ export default function HomeScreen() {
           screen.
         </Muted>
         <Divider />
-        {data?.notifications.slice(0, 3).map((notification) => (
-          <ListRow key={notification.id} detail={notification.body} title={notification.title} />
+        {visibleNotifications.map((notification) => (
+          <ListRow
+            key={notification.id}
+            detail={notification.body}
+            onPress={() => router.push("/(tabs)/inbox")}
+            title={notification.title}
+          />
         ))}
+        {notificationCount > visibleNotifications.length ? (
+          <Muted>{notificationCount - visibleNotifications.length} more notifications are waiting in Inbox.</Muted>
+        ) : null}
         {!data?.notifications.length ? <Muted>No notifications yet.</Muted> : null}
       </Card>
     </Screen>

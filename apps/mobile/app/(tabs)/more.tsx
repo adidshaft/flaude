@@ -248,10 +248,24 @@ export default function MoreScreen() {
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
 
   function toggleSection(section: MoreSectionKey) {
-    setOpenSections((current) => ({
-      ...current,
-      [section]: !current[section],
-    }));
+    setOpenSections((current) => {
+      if (current[section]) {
+        return {
+          notifications: false,
+          providers: false,
+          security: false,
+          workspace: false,
+        };
+      }
+
+      return {
+        notifications: false,
+        providers: false,
+        security: false,
+        workspace: false,
+        [section]: true,
+      };
+    });
   }
 
   async function performStepUp() {

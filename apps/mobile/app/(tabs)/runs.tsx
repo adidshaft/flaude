@@ -67,6 +67,7 @@ export default function RunsScreen() {
   const [canceling, setCanceling] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [showAllJobs, setShowAllJobs] = useState(false);
+  const [showProjectChoices, setShowProjectChoices] = useState(false);
 
   const overviewQuery = useQuery({
     enabled: Boolean(workspaceId),
@@ -78,7 +79,10 @@ export default function RunsScreen() {
     enabled: Boolean(workspaceId),
     queryFn: () => api.fetchJobs(workspaceId!, { limit: 25 }),
     queryKey: ["jobs", workspaceId],
-    refetchInterval: 8_000,
+    refetchInterval: (query) => {
+      const data = query.state.data as { jobs?: { status: string }[] } | undefined;
+      return data?.jobs?.some((job) => !isTerminalJobStatus(job.status)) ? 8_000 : false;
+    },
   });
   const healthQuery = useQuery({
     queryFn: () => api.fetchHealth(),
@@ -148,6 +152,16 @@ export default function RunsScreen() {
       .sort((left, right) => left.seq - right.seq)
       .slice(-40);
   }, [jobEventsQuery.data?.events, realtime.events]);
+  const jobActivity = useMemo(() => {
+    const jobs = jobsQuery.data?.jobs ?? [];
+    const activeCount = jobs.filter((job) => !isTerminalJobStatus(job.status)).length;
+    const finishedCount = jobs.length - activeCount;
+
+    return {
+      activeCount,
+      finishedCount,
+    };
+  }, [jobsQuery.data?.jobs]);
 
   const visibleEvents = showAllEvents ? mergedEvents : mergedEvents.slice(-6);
   const visibleJobs = showAllJobs ? jobsQuery.data?.jobs ?? [] : (jobsQuery.data?.jobs ?? []).slice(0, 6);
@@ -210,10 +224,10 @@ export default function RunsScreen() {
         <Muted>{getRealtimeStatusDescription(realtime.status)}</Muted>
         <MetricGrid>
           <MetricCard
-            detail={`${formatCompactNumber(jobsQuery.data?.jobs.filter((job) => isTerminalJobStatus(job.status)).length ?? 0)} finished`}
+            detail={`${formatCompactNumber(jobActivity.finishedCount)} finished`}
             label="Active jobs"
             tone={jobsQuery.data?.jobs.some((job) => !isTerminalJobStatus(job.status)) ? "warning" : "success"}
-            value={formatCompactNumber(jobsQuery.data?.jobs.filter((job) => !isTerminalJobStatus(job.status)).length ?? 0)}
+            value={formatCompactNumber(jobActivity.activeCount)}
           />
           <MetricCard
             detail={selectedProject ? selectedProject.type : "No project selected"}
@@ -274,18 +288,38 @@ export default function RunsScreen() {
           workflows should move into builds, deploys, or a stronger isolated sandbox tier.
         </Muted>
         <Divider />
-        <InlineRow>
-          {overviewQuery.data?.projects.map((project) => (
-            <ActionButton
-              key={project.id}
-              onPress={() => setSelectedProjectId(project.id)}
-              size="compact"
-              tone={selectedProjectId === project.id ? "primary" : "secondary"}
-            >
-              {project.name}
-            </ActionButton>
-          ))}
-        </InlineRow>
+        <ListRow
+          accessory={
+            <Pill tone={showProjectChoices ? "warning" : "primary"}>
+              {showProjectChoices ? "hide" : "change"}
+            </Pill>
+          }
+          detail={
+            selectedProject
+              ? `${selectedProject.type} · ${selectedProject.previewUrl ? "preview ready" : "no preview yet"}`
+              : "Choose a project before you run a command."
+          }
+          onPress={() => setShowProjectChoices((current) => !current)}
+          title={selectedProject ? `Targeting ${selectedProject.name}` : "Choose a project"}
+        />
+        {showProjectChoices
+          ? overviewQuery.data?.projects.map((project) => (
+              <ListRow
+                key={project.id}
+                accessory={
+                  <Pill tone={selectedProjectId === project.id ? "primary" : "neutral"}>
+                    {selectedProjectId === project.id ? "selected" : project.type}
+                  </Pill>
+                }
+                detail={project.previewUrl ? "preview ready" : "no preview yet"}
+                onPress={() => {
+                  setSelectedProjectId(project.id);
+                  setShowProjectChoices(false);
+                }}
+                title={project.name}
+              />
+            ))
+          : null}
         {!overviewQuery.data?.projects.length ? <Muted>No projects available yet.</Muted> : null}
         <Field autoCapitalize="none" onChangeText={setCommand} value={command} />
         <InlineRow>
