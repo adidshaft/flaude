@@ -4,7 +4,13 @@ import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { Platform } from "react-native";
 import { api } from "./api";
-import { buildTokenHint, mapNotificationPlatform, normalizeDevicePushToken } from "./notification-device";
+import {
+  buildTokenHint,
+  describeNotificationRegistrationError,
+  mapNotificationPlatform,
+  normalizeDevicePushToken,
+  resolveExpoProjectId,
+} from "./notification-device";
 import { resolveNotificationRoute, type NotificationData } from "./notification-routing";
 import { useSessionStore } from "../state/session";
 
@@ -103,10 +109,13 @@ export function useNotificationRegistration() {
           return;
         }
 
-        const pushToken = normalizeDevicePushToken(await Notifications.getDevicePushTokenAsync());
+        const expoProjectId = resolveExpoProjectId();
+        const pushToken = normalizeDevicePushToken(
+          await Notifications.getExpoPushTokenAsync(expoProjectId ? { projectId: expoProjectId } : undefined),
+        );
         if (!pushToken) {
           setNotificationRegistration({
-            message: "This environment did not return a usable push token.",
+            message: "This environment did not return a usable Expo push token.",
             status: "unavailable",
             tokenHint: null,
           });
@@ -126,7 +135,7 @@ export function useNotificationRegistration() {
         }
 
         setNotificationRegistration({
-          message: "Notification device registered with the workspace control plane.",
+          message: "Expo push token registered with the workspace control plane.",
           status: "registered",
           tokenHint: buildTokenHint(pushToken),
         });
@@ -135,13 +144,10 @@ export function useNotificationRegistration() {
           return;
         }
 
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Notification registration failed in this environment.";
+        const registrationError = describeNotificationRegistrationError(error);
         setNotificationRegistration({
-          message,
-          status: "failed",
+          message: registrationError.message,
+          status: registrationError.status,
           tokenHint: null,
         });
       }

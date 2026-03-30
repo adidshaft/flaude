@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { mapNotificationPlatform, normalizeDevicePushToken } from "./notification-device";
+import {
+  describeNotificationRegistrationError,
+  mapNotificationPlatform,
+  normalizeDevicePushToken,
+  resolveExpoProjectId,
+} from "./notification-device";
 import { resolveNotificationRoute } from "./notification-routing";
 
 describe("notification routing", () => {
@@ -36,5 +41,29 @@ describe("notification helpers", () => {
     expect(normalizeDevicePushToken({ data: "token_123" })).toBe("token_123");
     expect(normalizeDevicePushToken({ data: "   " })).toBeNull();
     expect(normalizeDevicePushToken(null)).toBeNull();
+  });
+
+  it("resolves the Expo project id from the public environment", () => {
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID = "project-123";
+    expect(resolveExpoProjectId()).toBe("project-123");
+    delete process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+    expect(resolveExpoProjectId()).toBeUndefined();
+  });
+
+  it("turns missing Expo project id errors into actionable registration copy", () => {
+    expect(describeNotificationRegistrationError(new Error('No "projectId" found.'))).toEqual({
+      message:
+        "Expo push setup is incomplete. Add EXPO_PUBLIC_EAS_PROJECT_ID or app config extra.eas.projectId before registering this device.",
+      status: "unavailable",
+    });
+  });
+
+  it("turns Expo token network failures into retryable copy", () => {
+    expect(
+      describeNotificationRegistrationError(new Error("Error encountered while fetching Expo token: network timeout.")),
+    ).toEqual({
+      message: "Expo push token fetch failed over the network. Retry when this device is back online.",
+      status: "failed",
+    });
   });
 });
