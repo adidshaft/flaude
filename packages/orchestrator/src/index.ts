@@ -19,6 +19,10 @@ type WorkerLoop = {
   stop: () => void;
 };
 
+type JobSummary = {
+  payload: Record<string, unknown>;
+};
+
 export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
   let stopped = false;
   let active = false;
@@ -71,24 +75,40 @@ export async function processNextJob(config: OrchestratorConfig) {
   });
 
   try {
+    let summary: JobSummary | null = null;
+
     switch (job.type) {
       case "chat_turn":
-        await handleChatJob(config, job);
+        summary = await handleChatJob(config, job);
         break;
       case "sandbox_command":
-        await handleCommandJob(config, job);
+        summary = await handleCommandJob(config, job);
         break;
       case "build":
-        await handleBuildJob(config, job, false);
+        summary = await handleBuildJob(config, job, false);
         break;
       case "deploy":
-        await handleBuildJob(config, job, true);
+        summary = await handleBuildJob(config, job, true);
         break;
+      default:
+        throw Object.assign(new Error(`Unsupported job type '${job.type}'.`), { code: "stale_state" });
     }
 
     await config.store.updateJob(job.id, {
       finishedAt: new Date().toISOString(),
       status: "succeeded",
+    });
+
+    await config.store.appendEvent({
+      workspaceId: job.workspaceId,
+      entityType: "job",
+      entityId: job.id,
+      eventType: "job.updated",
+      payload: {
+        status: "succeeded",
+        type: job.type,
+        ...(summary?.payload ?? {}),
+      },
     });
 
     await config.store.appendEvent({
@@ -126,8 +146,21 @@ export async function processNextJob(config: OrchestratorConfig) {
       workspaceId: job.workspaceId,
       entityType: "job",
       entityId: job.id,
+      eventType: "job.updated",
+      payload: {
+        code,
+        message,
+        status,
+        type: job.type,
+      },
+    });
+
+    await config.store.appendEvent({
+      workspaceId: job.workspaceId,
+      entityType: "job",
+      entityId: job.id,
       eventType: code === "policy_blocked" ? "policy.blocked" : "job.failed",
-      payload: { message, code },
+      payload: { code, message, status },
     });
 
     if (code === "policy_blocked") {
@@ -157,7 +190,10 @@ export async function processNextJob(config: OrchestratorConfig) {
   }
 }
 
-async function handleChatJob(config: OrchestratorConfig, job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never) {
+async function handleChatJob(
+  config: OrchestratorConfig,
+  job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never,
+): Promise<JobSummary> {
   if (!job.chatSessionId) {
     throw Object.assign(new Error("Chat job is missing a chat session."), { code: "stale_state" });
   }
@@ -222,9 +258,21 @@ async function handleChatJob(config: OrchestratorConfig, job: Awaited<ReturnType
       result.usage.actualCostCents,
     );
   }
+
+  return {
+    payload: {
+      actualCostCents: result.usage.actualCostCents,
+      actualTokens: result.usage.actualTotalTokens,
+      messageId: message.id,
+      usageEntryId: usageEntryId || null,
+    },
+  };
 }
 
-async function handleCommandJob(config: OrchestratorConfig, job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never) {
+async function handleCommandJob(
+  config: OrchestratorConfig,
+  job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never,
+): Promise<JobSummary> {
   const project = job.projectId ? await config.store.getProject(job.projectId) : null;
   const files = project ? await config.store.listProjectFiles(project.id) : [];
 
@@ -266,13 +314,27 @@ async function handleCommandJob(config: OrchestratorConfig, job: Awaited<ReturnT
       actualCostCents,
     );
   }
+
+  return {
+    payload: {
+      cleanupStatus: result.cleanupStatus,
+      durationMs: result.durationMs,
+      exitCode: result.exitCode,
+      logBytes: result.logBytes,
+      manifestPath: result.manifestPath,
+      timedOut: result.timedOut,
+      truncated: result.truncated,
+      usageEntryId: usageEntryId || null,
+      workspaceDir: result.workingDirectory,
+    },
+  };
 }
 
 async function handleBuildJob(
   config: OrchestratorConfig,
   job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never,
   deploy: boolean,
-) {
+): Promise<JobSummary> {
   const project = job.projectId ? await config.store.getProject(job.projectId) : null;
   if (!project) {
     throw Object.assign(new Error("Build or deploy job is missing a project."), { code: "stale_state" });
@@ -281,6 +343,7 @@ async function handleBuildJob(
   const files = await config.store.listProjectFiles(project.id);
   const build = await buildStaticPreview(
     config.executionConfig,
+    job.workspaceId,
     job.id,
     project,
     files,
@@ -297,7 +360,13 @@ async function handleBuildJob(
 
   const artifact = deploy
     ? await (async () => {
-        const deployed = await createDeployArtifact(config.executionConfig, job.id, build.buildDirectory);
+        const deployed = await createDeployArtifact(
+          config.executionConfig,
+          job.workspaceId,
+          job.id,
+          build.buildDirectory,
+          project,
+        );
         return config.store.createArtifact({
           workspaceId: job.workspaceId,
           projectId: project.id,
@@ -308,7 +377,11 @@ async function handleBuildJob(
           sizeBytes: build.bytes,
           expiresAt: null,
           metadata: {
+            buildManifestPath: build.manifestPath,
+            deployManifestPath: deployed.manifestPath,
+            fileCount: build.fileCount,
             relativePath: deployed.relativePath,
+            sourceDigest: build.sourceDigest,
           },
         });
       })()
@@ -323,17 +396,27 @@ async function handleBuildJob(
         expiresAt: null,
         metadata: {
           buildDirectory: build.buildDirectory,
+          buildManifestPath: build.manifestPath,
+          fileCount: build.fileCount,
+          sourceDigest: build.sourceDigest,
         },
       });
 
   const previewUrl = `${config.previewBasePath ?? "/v1"}/artifacts/${artifact.id}/content`;
+  const artifactManifestPath = deploy
+    ? (artifact.metadata as Record<string, unknown>).deployManifestPath
+    : build.manifestPath;
   await config.store.updateProjectPreview(project.id, previewUrl);
 
   await config.store.updateJob(job.id, {
     payload: {
-      previewUrl,
-      artifactId: artifact.id,
+      artifactManifestPath,
       artifactKind: deploy ? "deploy" : "preview",
+      artifactId: artifact.id,
+      buildManifestPath: build.manifestPath,
+      fileCount: build.fileCount,
+      previewUrl,
+      sourceDigest: build.sourceDigest,
     },
   });
 
@@ -341,10 +424,22 @@ async function handleBuildJob(
   if (usageEntryId) {
     await config.store.settleUsageEntry(
       usageEntryId,
-      Math.max(files.reduce((sum, file) => sum + file.content.length, 0) / 4, 64),
+      Math.max(Math.ceil(files.reduce((sum, file) => sum + file.content.length, 0) / 4), 64),
       deploy ? 25 : 12,
     );
   }
+
+  return {
+    payload: {
+      artifactId: artifact.id,
+      artifactKind: deploy ? "deploy" : "preview",
+      artifactManifestPath,
+      bytes: build.bytes,
+      fileCount: build.fileCount,
+      previewUrl,
+      sourceDigest: build.sourceDigest,
+    },
+  };
 }
 
 function capitalize(value: string) {
