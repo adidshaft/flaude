@@ -1,0 +1,484 @@
+# Flaude Testing Guide
+
+This is the step-by-step manual test guide for the current Flaude MVP. If you follow it in order, you will verify the core local product flow:
+
+- auth and onboarding
+- workspace overview
+- provider-aware chat
+- project files
+- cloud-side runs and logs
+- cancel flow
+- worker recovery
+- build and deploy
+- usage dashboard
+- inbox and operator controls
+
+This guide assumes you are testing locally on the current branch.
+
+## 1. Prerequisites
+
+Make sure you have:
+
+- Node.js 20+
+- `pnpm` 10+
+- `curl`
+- `jq`
+- an iOS simulator, Android emulator, or a real phone with Expo Go
+
+If you are using a real phone, it must be on the same network as your computer.
+
+## 2. Prepare The Repo
+
+From the repo root:
+
+```bash
+cd /Users/amanpandey/projects/flaude
+pnpm install
+cp .env.example .env
+rm -rf data
+```
+
+`rm -rf data` gives you a clean local database and artifact store, which makes the rest of this guide deterministic.
+
+## 3. Start The Services
+
+Open 4 terminals.
+
+Terminal 1: sandbox
+
+```bash
+cd /Users/amanpandey/projects/flaude
+set -a
+source .env
+set +a
+PORT=8080 pnpm --filter @flaude/sandbox dev
+```
+
+Terminal 2: worker
+
+```bash
+cd /Users/amanpandey/projects/flaude
+set -a
+source .env
+set +a
+PORT=3001 pnpm --filter @flaude/worker dev
+```
+
+Terminal 3: API
+
+```bash
+cd /Users/amanpandey/projects/flaude
+set -a
+source .env
+set +a
+PORT=3000 pnpm --filter @flaude/api dev
+```
+
+Terminal 4: mobile app
+
+```bash
+cd /Users/amanpandey/projects/flaude
+pnpm --filter @flaude/mobile dev
+```
+
+When Expo starts:
+
+- press `i` for iOS simulator, or
+- press `a` for Android emulator, or
+- scan the QR code with Expo Go on a real phone
+
+## 4. Check Service Health
+
+In a fifth terminal, run:
+
+```bash
+curl -s http://127.0.0.1:3000/health | jq
+curl -s http://127.0.0.1:3001/healthz | jq
+curl -s http://127.0.0.1:8080/healthz | jq
+```
+
+Expected:
+
+- API returns `"ok": true`
+- worker returns `"service": "worker"`
+- sandbox returns a healthy JSON response
+
+If the worker or sandbox health checks fail, stop here and fix that first.
+
+## 5. Create Your Test Account In The App
+
+On the sign-in screen:
+
+1. Leave the default values as-is:
+   - email: `demo@flaude.app`
+   - name: `Flaude Builder`
+   - password: `mobile-first`
+2. Tap `Need an account?`
+3. If you are on a simulator, leave API base URL as `http://127.0.0.1:3000`
+4. If you are on a real phone:
+   - tap `Show connection settings`
+   - replace `http://127.0.0.1:3000` with `http://<YOUR-LAN-IP>:3000`
+   - on macOS, you can usually get your LAN IP with:
+
+```bash
+ipconfig getifaddr en0 || ipconfig getifaddr en1
+```
+
+5. Tap `Create Account`
+
+Expected:
+
+- the app routes into the main tab shell
+- the Home screen loads a workspace
+- the workspace status pill shows `active`
+
+## 6. Seed A Website Project
+
+Project creation is not fully first-class in the mobile shell yet, so use this one-time API setup step.
+
+In a terminal:
+
+```bash
+API_BASE_URL=http://127.0.0.1:3000
+
+LOGIN_JSON=$(curl -s "$API_BASE_URL/v1/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "deviceId": "testing-cli",
+    "email": "demo@flaude.app",
+    "password": "mobile-first"
+  }')
+
+export ACCESS_TOKEN=$(echo "$LOGIN_JSON" | jq -r '.tokens.accessToken')
+export WORKSPACE_ID=$(echo "$LOGIN_JSON" | jq -r '.currentWorkspaceId')
+
+PROJECT_JSON=$(curl -s "$API_BASE_URL/v1/projects" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: testing-project-1" \
+  -d "{
+    \"workspaceId\": \"$WORKSPACE_ID\",
+    \"name\": \"Testing Site\",
+    \"type\": \"website\"
+  }")
+
+export PROJECT_ID=$(echo "$PROJECT_JSON" | jq -r '.project.id')
+echo "$PROJECT_JSON" | jq
+```
+
+Expected:
+
+- the API returns a project
+- the project type is `website`
+- the project already has a starter `index.html`
+
+Back in the app, go to Home and pull-to-refresh by leaving the screen and returning, or simply reopen the app tab. You should now see `Testing Site` under Projects.
+
+## 7. Verify Home Screen
+
+On the Home tab, verify:
+
+1. The workspace name is visible
+2. The budget and token pills render
+3. `Testing Site` appears in Projects
+4. The quick actions list shows:
+   - `Chat workspace`
+   - `Runs and logs`
+   - `Usage and budget`
+   - `Controls and settings`
+
+Expected:
+
+- the screen loads without empty-state errors
+- project count is at least `1`
+
+## 8. Verify Chat
+
+Go to `Chat workspace`.
+
+1. Confirm the runtime pill shows `Mock mode`
+2. Open the provider picker row
+3. Select the currently available mock provider/model if it is not already selected
+4. Send this prompt:
+
+```text
+Summarize this workspace in 3 short bullets and mention safety, runs, and budgets.
+```
+
+Expected:
+
+- a chat session is created automatically
+- the message sends successfully
+- an assistant reply appears
+- returning to Home shows updated recent activity
+
+## 9. Verify Project File Editing
+
+Open `Testing Site` from the Home screen.
+
+1. Wait for the project detail screen to load
+2. Select `index.html`
+3. Replace the paragraph text with:
+
+```html
+<p>Manual test build from Flaude.</p>
+```
+
+4. Tap `Save`
+
+Expected:
+
+- save completes without error
+- leaving and reopening the project still shows the updated content
+
+## 10. Verify A Successful Run
+
+Go to `Runs and logs`.
+
+1. Make sure `Testing Site` is selected as the target project
+2. Tap the preset `pwd`
+3. Tap `Run on Testing Site`
+
+Expected:
+
+- the selected job moves through `queued` -> `running` -> `succeeded`
+- Event history shows `job.started`
+- Event history shows at least one `run.log`
+- Event history ends with `job.completed`
+
+## 11. Verify Cancel Flow
+
+Stay on `Runs and logs`.
+
+1. Replace the command with:
+
+```text
+python3 -c "import time; print('start'); time.sleep(15); print('done')"
+```
+
+2. Tap `Run on Testing Site`
+3. As soon as the job reaches `running`, tap `Cancel run`
+
+Expected:
+
+- the button changes to `Cancellation pending`
+- the main job pill changes to `cancel requested`
+- Event history shows `job.cancel_requested`
+- the job eventually reaches `canceled`
+- Event history later shows `job.canceled`
+
+Important: for a remote sandbox job, immediate `canceling` is the correct behavior. It should not jump straight to terminal `canceled` before the worker confirms termination.
+
+## 12. Verify Worker Recovery
+
+This is the most important durability test in the current branch.
+
+1. In `Runs and logs`, run:
+
+```text
+python3 -c "import time; print('start'); time.sleep(20); print('done')"
+```
+
+2. Wait until the job is clearly `running`
+3. In the worker terminal, press `Ctrl+C`
+4. Wait 3 to 5 seconds
+5. Start the worker again:
+
+```bash
+cd /Users/amanpandey/projects/flaude
+set -a
+source .env
+set +a
+PORT=3001 pnpm --filter @flaude/worker dev
+```
+
+Expected:
+
+- the run does not disappear
+- the job eventually completes instead of getting stuck forever
+- the selected run card or recent job row shows `recovered attempt 2`
+- the run still finishes truthfully with final status
+
+If this fails, the recovery path is broken.
+
+## 13. Verify Build And Preview
+
+Go back to the project detail screen for `Testing Site`.
+
+1. Tap `Build`
+2. Wait for the build job to complete
+3. Confirm a preview URL appears
+4. Open the preview
+
+Expected:
+
+- the build job succeeds
+- the preview opens
+- the HTML includes `Manual test build from Flaude.`
+
+## 14. Verify Deploy
+
+On the same project detail screen:
+
+1. Tap `Deploy`
+2. Wait for the deploy job to complete
+3. Open the resulting preview/deploy URL
+
+Expected:
+
+- deploy job succeeds
+- artifact-backed content opens
+- the deployed page still reflects your latest saved `index.html`
+
+## 15. Verify Usage Dashboard
+
+Go to `Usage and budget`.
+
+Verify:
+
+1. `settled today` is non-zero after chat/run/build/deploy
+2. `Pending spend` is visible if a run has not fully settled yet
+3. Category breakdown shows at least:
+   - `chat`
+   - `run`
+   - `build`
+   - `deploy`
+4. Switching to `Ledger entries` shows recent usage rows
+
+Expected:
+
+- usage is not blank
+- settled and estimated values are both visible
+- the UI does not collapse everything into one opaque total
+
+## 16. Verify Inbox
+
+Go to `Inbox`.
+
+Expected:
+
+- you see notifications for project creation, build completion, deploy completion, or job results
+- unread notifications have a `Mark read` button
+- tapping `Mark read` removes the unread action after refresh
+
+## 17. Verify Controls And Step-Up
+
+Go to `Controls and settings`.
+
+### Workspace section
+
+Verify:
+
+- current workspace is visible
+- health/runtime summary is present
+- artifact store, execution posture, and database posture render
+
+### Security section
+
+1. Open `Security`
+2. Enter the password:
+
+```text
+mobile-first
+```
+
+3. Unlock sensitive actions
+
+Expected:
+
+- the step-up action succeeds
+- runtime posture data loads
+- risk events and rollout posture render without auth errors
+
+### Optional admin mutation
+
+If you want to verify a real admin write:
+
+1. Change the daily budget from `2500` to `2600`
+2. Save controls
+3. Change it back to `2500`
+4. Save again
+
+Expected:
+
+- both saves succeed
+- Home and Usage continue to load afterward
+
+## 18. Optional BYOK Test
+
+Do this only if you explicitly want to test credential storage UX.
+
+1. In `Controls and settings`, open `Providers`
+2. Perform step-up first if required
+3. Add a fake key like `sk-test-placeholder`
+
+Expected in mock mode:
+
+- the key can be stored and listed
+- provider readiness still stays truthful about mock mode
+- the UI should not pretend live traffic is enabled just because a key exists
+
+Then revoke the key and confirm it disappears from the list.
+
+## 19. Automated Regression Checks
+
+From the repo root:
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm test:deploy
+```
+
+Expected:
+
+- all commands pass
+
+## 20. Pass Criteria
+
+Treat the build as working if all of the following are true:
+
+- you can register and sign in from the app
+- Home loads a workspace and at least one project
+- chat sends and receives a response
+- file edits save
+- a safe command run succeeds
+- a long-running command can be canceled
+- a long-running command survives worker restart and shows a recovered attempt
+- build and deploy both complete
+- preview content matches the saved file
+- usage dashboard shows meaningful non-zero data
+- inbox shows notifications
+- controls load truthful runtime posture and allow step-up
+- automated checks pass
+
+## 21. Troubleshooting
+
+### The phone cannot reach the API
+
+Use your computer's LAN IP in the sign-in screen instead of `127.0.0.1`.
+
+### Runs stay queued forever
+
+The worker is not running, or `FLAUDE_ENABLE_EMBEDDED_WORKER` is false and you forgot to start the worker.
+
+### Runs fail with sandbox or adapter errors
+
+Make sure:
+
+- the sandbox terminal is running
+- `FLAUDE_SANDBOX_SERVICE_URL=http://127.0.0.1:8080`
+- `FLAUDE_SANDBOX_SHARED_SECRET` matches in API, worker, and sandbox shells
+
+### Chat is disabled
+
+That is expected if provider readiness fails. In the default local setup, mock mode should still leave the mock provider available.
+
+### Notification registration is unavailable
+
+That is acceptable locally if Expo push credentials are not configured. The app should show an honest unsupported or unavailable state rather than a fake success.
+
+### Build or deploy succeeds but preview does not open
+
+Check the API terminal first. Local preview serving depends on the API process being alive and able to read the local artifact store.

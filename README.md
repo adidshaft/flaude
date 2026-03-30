@@ -33,6 +33,8 @@ Local development defaults:
 - `FLAUDE_ARTIFACT_STORE=local` keeps preview artifacts on local disk.
 - `FLAUDE_PROVIDER_MODE=mock` preserves end-to-end chat/build/deploy flows without external spend.
 
+For a full manual product walkthrough, use [TESTING.md](/Users/amanpandey/projects/flaude/TESTING.md). It includes the split local API/worker/sandbox setup, mobile testing flow, recovery checks, and expected pass criteria.
+
 ## Production-leaning Dev Path
 
 Flaude now supports a more honest split deployment path:
