@@ -89,7 +89,8 @@
 
 1. Use `GET /v1/admin/workspaces/:id` to inspect the current workspace posture before changing limits.
 2. Use `PATCH /v1/admin/workspaces/:id` for budget/token updates or suspend/reactivate actions.
-3. Require step-up auth before any admin mutation.
+3. Use `GET /v1/admin/workspaces/:id/runtime-posture` for the authenticated rollout checklist: worker/API VPC egress, Cloud NAT posture, and image-reference pinning. This endpoint is intentionally admin-only and still requires fresh step-up auth.
+4. Require step-up auth before any admin mutation.
 4. Treat `operator` role as global override and workspace `owner` as workspace-local admin only.
 5. Record a risk event for every suspend/reactivate action.
 
