@@ -91,6 +91,7 @@ describe("@flaude/sandbox", () => {
         if (pollBody.execution.status === "succeeded") {
           break;
         }
+        await new Promise((resolve) => setTimeout(resolve, 25));
       }
 
       expect(pollBody.execution.status).toBe("succeeded");
