@@ -1,9 +1,11 @@
 import type { FlaudeStore } from "@flaude/db";
 import {
   buildStaticPreview,
+  createDenyAllExecutionPolicy,
   createDeployArtifact,
   executeSandboxCommand,
   type ExecutionConfig,
+  type SandboxExecutionPolicy,
 } from "@flaude/execution";
 import { streamChatResponse, type RuntimeProviderConfig } from "@flaude/runtime";
 import { decryptSecret } from "@flaude/security";
@@ -26,6 +28,32 @@ type WorkerLoop = {
 type JobSummary = {
   payload: Record<string, unknown>;
 };
+
+function getExecutionPolicyFromPayload(payload: Record<string, unknown>): SandboxExecutionPolicy {
+  const rawPolicy = payload.executionPolicy;
+  if (!rawPolicy || typeof rawPolicy !== "object") {
+    return createDenyAllExecutionPolicy("job_default_deny_all");
+  }
+
+  const policyRecord = rawPolicy as {
+    egress?: {
+      allowedHosts?: unknown;
+      mode?: unknown;
+      reason?: unknown;
+    };
+  };
+  const rawEgress = policyRecord.egress;
+
+  return {
+    egress: {
+      allowedHosts: Array.isArray(rawEgress?.allowedHosts)
+        ? rawEgress.allowedHosts.filter((host): host is string => typeof host === "string")
+        : [],
+      mode: rawEgress?.mode === "allowlist" ? "allowlist" : "deny_all",
+      reason: typeof rawEgress?.reason === "string" ? rawEgress.reason : "job_default_deny_all",
+    },
+  };
+}
 
 export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
   let stopped = false;
@@ -320,6 +348,7 @@ async function handleCommandJob(
 ): Promise<JobSummary> {
   const project = job.projectId ? await config.store.getProject(job.projectId) : null;
   const files = project ? await config.store.listProjectFiles(project.id) : [];
+  const executionPolicy = getExecutionPolicyFromPayload(job.payload);
 
   const startedAt = Date.now();
   const result = await executeSandboxCommand(
@@ -328,6 +357,7 @@ async function handleCommandJob(
       workspaceId: job.workspaceId,
       jobId: job.id,
       command: job.command ?? "",
+      executionPolicy,
       project,
       files,
     },
@@ -377,8 +407,10 @@ async function handleCommandJob(
 
   return {
     payload: {
+      adapterKind: result.adapterKind,
       cleanupStatus: result.cleanupStatus,
       durationMs: result.durationMs,
+      executionPolicy: result.executionPolicy,
       exitCode: result.exitCode,
       logBytes: result.logBytes,
       manifestPath: result.manifestPath,

@@ -197,6 +197,27 @@ describe("Flaude launch safeguards", () => {
     expect(runResponse.statusCode).toBe(200);
     const runBody = runResponse.json() as { job: { id: string } };
 
+    const runDetailResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/jobs/${runBody.job.id}`,
+    });
+    expect(runDetailResponse.statusCode).toBe(200);
+    expect(runDetailResponse.json()).toMatchObject({
+      job: {
+        id: runBody.job.id,
+        payload: {
+          executionPolicy: {
+            egress: {
+              allowedHosts: [],
+              mode: "deny_all",
+              reason: "mobile_run_default",
+            },
+          },
+        },
+      },
+    });
+
     const cancelRunResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "POST",

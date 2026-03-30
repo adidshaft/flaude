@@ -8,6 +8,7 @@ import { jwtVerify, SignJWT } from "jose";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { ProviderId, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
+import { createDenyAllExecutionPolicy } from "@flaude/execution";
 import { getModelCatalog, getProviderReadiness, getRuntimeMode, estimateTokens } from "@flaude/runtime";
 import { startWorkerLoop } from "@flaude/orchestrator";
 import {
@@ -1377,10 +1378,13 @@ export async function buildServer(configInput?: AppConfig) {
           workspaceId: input.workspaceId,
         });
 
+        const executionPolicy =
+          input.type === "sandbox_command" ? createDenyAllExecutionPolicy("mobile_run_default") : null;
         const job = await store.createJob({
           command: input.command ?? null,
           idempotencyKey: getIdempotencyKey(input.request),
           payload: {
+            ...(executionPolicy ? { executionPolicy } : {}),
             usageEntryId: usageEntry.id,
           },
           projectId:

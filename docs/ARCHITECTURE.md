@@ -63,6 +63,7 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - Notification-device records are persisted per user and device, with revocation support and workspace scoping as a groundwork layer for real push delivery.
 - The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
 - Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the local runner later.
+- Run jobs now carry an explicit execution policy from API to worker to manifest, including egress mode and allowed-host metadata. The local runner only accepts `deny_all`; any allowlist request fails closed until a managed adapter can enforce it.
 
 ## Core Runtime Model
 
@@ -113,6 +114,7 @@ All long-running operations append structured events with sequence numbers befor
 ## Safety Model
 
 - Default-deny network posture for execution.
+- Execution policy is explicit and auditable per run. The local runner records `adapterKind` and `executionPolicy` in the run manifest instead of silently assuming network behavior.
 - Hard limits on CPU, RAM, disk, wall time, subprocess count, and log volume.
 - Step-up auth for secrets, billing changes, destructive actions, and high-spend workflows.
 - Audit logging and operator kill-switch support.

@@ -18,6 +18,7 @@
 - notification delivery failures
 - notification delivery history visibility
 - execution manifest path and artifact manifest path
+- sandbox adapter kind and execution policy on each run manifest
 - workspace cleanup failures and retained run roots
 - worker health endpoint and minimum-instance status
 - artifact store mode and storage bucket/prefix
@@ -38,6 +39,7 @@
 3. Rotate any execution-scoped credentials.
 4. Review risk events, run manifests, and artifacts for leakage.
 5. Verify that ephemeral workspaces were removed and that only signed-off artifacts remain.
+6. Confirm any non-default egress request either ran on a managed adapter or failed closed with `network_unavailable`.
 
 ### Billing Anomaly
 

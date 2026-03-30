@@ -6,6 +6,8 @@ import type { ProjectFile } from "@flaude/contracts";
 import {
   buildStaticPreview,
   cleanupExecutionWorkspace,
+  createAllowlistExecutionPolicy,
+  createDenyAllExecutionPolicy,
   createDeployArtifact,
   executeSandboxCommand,
   materializeProjectWorkspace,
@@ -64,6 +66,7 @@ describe("@flaude/execution", () => {
       config,
       {
         command: "echo hello",
+        executionPolicy: createDenyAllExecutionPolicy("user_command_default"),
         files,
         jobId: "job_echo",
         project: null,
@@ -79,13 +82,39 @@ describe("@flaude/execution", () => {
     await expect(stat(join(root, "runs", "job_echo", "workspace"))).rejects.toThrow();
 
     const manifest = JSON.parse(await readFile(result.manifestPath, "utf8")) as {
+      adapterKind: string;
       cleanupStatus: string;
+      executionPolicy: { egress: { mode: string } };
       status: string;
       workspaceId: string;
     };
+    expect(manifest.adapterKind).toBe("local_process");
+    expect(manifest.executionPolicy.egress.mode).toBe("deny_all");
     expect(manifest.status).toBe("succeeded");
     expect(manifest.cleanupStatus).toBe("completed");
     expect(manifest.workspaceId).toBe("workspace_1");
+  });
+
+  it("rejects allowlist egress on the local process runner", async () => {
+    const root = await makeTempRoot();
+    const config = { storageRoot: root };
+
+    await expect(
+      executeSandboxCommand(
+        config,
+        {
+          command: "echo hello",
+          executionPolicy: createAllowlistExecutionPolicy(["registry.npmjs.org"], "package_install"),
+          files: [],
+          jobId: "job_allowlist",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+        async () => {},
+      ),
+    ).rejects.toMatchObject({
+      code: "network_unavailable",
+    });
   });
 
   it("honors cancel checks for running commands", async () => {
@@ -96,6 +125,7 @@ describe("@flaude/execution", () => {
       config,
       {
         command: 'node -e "setTimeout(() => {}, 5000)"',
+        executionPolicy: createDenyAllExecutionPolicy("user_command_default"),
         files: [],
         jobId: "job_cancel",
         project: null,

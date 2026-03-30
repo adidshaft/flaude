@@ -9,6 +9,18 @@ export type ExecutionConfig = {
   storageRoot: string;
   maxWallTimeMs?: number;
   maxLogBytes?: number;
+  adapterKind?: SandboxAdapterKind;
+};
+
+export type SandboxAdapterKind = "local_process" | "managed_vendor";
+export type SandboxEgressMode = "deny_all" | "allowlist";
+
+export type SandboxExecutionPolicy = {
+  egress: {
+    allowedHosts: string[];
+    mode: SandboxEgressMode;
+    reason: string;
+  };
 };
 
 export type SandboxRunInput = {
@@ -17,9 +29,12 @@ export type SandboxRunInput = {
   command: string;
   project: Project | null;
   files: ProjectFile[];
+  executionPolicy?: SandboxExecutionPolicy;
 };
 
 export type SandboxRunResult = {
+  adapterKind: SandboxAdapterKind;
+  executionPolicy: SandboxExecutionPolicy;
   canceled: boolean;
   exitCode: number;
   timedOut: boolean;
@@ -48,6 +63,7 @@ export type DeployResult = {
 };
 
 export type ExecutionRunManifest = {
+  adapterKind: SandboxAdapterKind;
   jobId: string;
   workspaceId: string;
   projectId: string | null;
@@ -68,6 +84,7 @@ export type ExecutionRunManifest = {
   workspaceDir: string;
   fileCount: number;
   sourceDigest: string;
+  executionPolicy: SandboxExecutionPolicy;
 };
 
 export type ArtifactManifest = {
@@ -92,6 +109,7 @@ function tokenizeCommand(command: string) {
 
 function getConfig(config: ExecutionConfig) {
   return {
+    adapterKind: config.adapterKind ?? "local_process",
     maxLogBytes: config.maxLogBytes ?? defaultWorkspaceLimits.maxLogBytes,
     maxWallTimeMs: config.maxWallTimeMs ?? defaultWorkspaceLimits.maxWallTimeMs,
     storageRoot: resolve(config.storageRoot),
@@ -100,6 +118,75 @@ function getConfig(config: ExecutionConfig) {
 
 function createExecutionError(code: string, message: string) {
   return Object.assign(new Error(message), { code });
+}
+
+function normalizeAllowedHosts(allowedHosts: string[]) {
+  const normalized = allowedHosts
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+
+  for (const host of normalized) {
+    if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(host)) {
+      throw createExecutionError("policy_blocked", `Egress host '${host}' is not a valid allowlist target.`);
+    }
+  }
+
+  return Array.from(new Set(normalized)).sort();
+}
+
+function normalizeExecutionPolicy(
+  adapterKind: SandboxAdapterKind,
+  policy?: SandboxExecutionPolicy,
+): SandboxExecutionPolicy {
+  const mode = policy?.egress.mode ?? "deny_all";
+  const allowedHosts = normalizeAllowedHosts(policy?.egress.allowedHosts ?? []);
+  const reason = policy?.egress.reason?.trim() || "default_deny_all";
+
+  if (mode === "deny_all" && allowedHosts.length > 0) {
+    throw createExecutionError("policy_blocked", "Deny-all egress policy cannot declare allowed hosts.");
+  }
+
+  if (mode === "allowlist" && allowedHosts.length === 0) {
+    throw createExecutionError("policy_blocked", "Allowlist egress policy requires at least one host.");
+  }
+
+  if (adapterKind === "local_process" && mode === "allowlist") {
+    throw createExecutionError(
+      "network_unavailable",
+      "The local process runner cannot honor allowlist egress. Use a managed sandbox adapter.",
+    );
+  }
+
+  return {
+    egress: {
+      allowedHosts,
+      mode,
+      reason,
+    },
+  };
+}
+
+export function createDenyAllExecutionPolicy(reason = "default_deny_all"): SandboxExecutionPolicy {
+  return {
+    egress: {
+      allowedHosts: [],
+      mode: "deny_all",
+      reason,
+    },
+  };
+}
+
+export function createAllowlistExecutionPolicy(
+  allowedHosts: string[],
+  reason = "managed_allowlist_required",
+): SandboxExecutionPolicy {
+  return {
+    egress: {
+      allowedHosts,
+      mode: "allowlist",
+      reason,
+    },
+  };
 }
 
 function hashContent(value: string) {
@@ -168,6 +255,8 @@ export async function executeSandboxCommand(
   onLog: (line: string) => Promise<void> | void,
   shouldCancel?: () => Promise<boolean> | boolean,
 ): Promise<SandboxRunResult> {
+  const resolved = getConfig(config);
+  const executionPolicy = normalizeExecutionPolicy(resolved.adapterKind, input.executionPolicy);
   const classification = classifyCommand(input.command);
   if (!classification.allowed) {
     throw Object.assign(new Error(classification.reason ?? "Command blocked by policy."), {
@@ -177,7 +266,6 @@ export async function executeSandboxCommand(
   }
 
   const workingDirectory = await materializeProjectWorkspace(config, input.jobId, input.files);
-  const resolved = getConfig(config);
   const runDirectory = join(resolved.storageRoot, "runs", input.jobId);
   const manifestPath = join(runDirectory, "manifest.json");
   const [command, ...args] = tokenizeCommand(input.command);
@@ -193,6 +281,7 @@ export async function executeSandboxCommand(
   const startedAt = Date.now();
   const sourceDigest = fingerprintFiles(input.files);
   const baseManifest: ExecutionRunManifest = {
+    adapterKind: resolved.adapterKind,
     cleanupError: null,
     cleanupStatus: "pending",
     command: redactSensitiveText(input.command),
@@ -213,6 +302,7 @@ export async function executeSandboxCommand(
     truncated: false,
     workspaceDir: workingDirectory,
     workspaceId: input.workspaceId,
+    executionPolicy,
   };
   await persistRunManifest(manifestPath, baseManifest);
 
@@ -226,9 +316,13 @@ export async function executeSandboxCommand(
         PATH: process.env.PATH ?? "",
         HOME: workingDirectory,
         NODE_ENV: "production",
-        FLAUDE_ALLOWED_EGRESS: "none",
+        FLAUDE_ALLOWED_EGRESS:
+          executionPolicy.egress.mode === "deny_all" ? "none" : executionPolicy.egress.allowedHosts.join(","),
+        FLAUDE_ALLOWED_EGRESS_HOSTS: executionPolicy.egress.allowedHosts.join(","),
+        FLAUDE_EGRESS_MODE: executionPolicy.egress.mode,
         FLAUDE_RUN_ID: input.jobId,
         FLAUDE_RUN_MANIFEST: manifestPath,
+        FLAUDE_SANDBOX_ADAPTER: resolved.adapterKind,
         TMPDIR: workingDirectory,
       },
       shell: false,
@@ -337,8 +431,10 @@ export async function executeSandboxCommand(
   }
 
   return {
+    adapterKind: resolved.adapterKind,
     cleanupError: null,
     cleanupStatus: "completed",
+    executionPolicy,
     durationMs,
     exitCode,
     logBytes: totalBytes,
