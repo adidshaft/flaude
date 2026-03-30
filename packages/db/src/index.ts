@@ -994,6 +994,45 @@ export class FlaudeStore {
     }));
   }
 
+  async listProjectFileSummaries(projectId: string) {
+    const result = await this.db.query<{
+      id: string;
+      project_id: string;
+      path: string;
+      updated_at: string;
+    }>(`select id, project_id, path, updated_at from project_files where project_id = $1 order by path asc`, [projectId]);
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      projectId: row.project_id,
+      path: row.path,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  async getProjectFile(projectId: string, path: string) {
+    const result = await this.db.query<{
+      id: string;
+      project_id: string;
+      path: string;
+      content: string;
+      updated_at: string;
+    }>(`select * from project_files where project_id = $1 and path = $2 limit 1`, [projectId, path]);
+
+    const row = result.rows[0];
+    if (!row) {
+      return null;
+    }
+
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      path: row.path,
+      content: row.content,
+      updatedAt: row.updated_at,
+    } satisfies ProjectFile;
+  }
+
   async upsertProjectFile(projectId: string, path: string, content: string) {
     const existing = await this.db.query<{ id: string }>(
       `select id from project_files where project_id = $1 and path = $2 limit 1`,

@@ -647,9 +647,30 @@ export async function buildServer(configInput?: AppConfig) {
     await requireWorkspace(request, project.workspaceId);
     return {
       artifacts: await store.listArtifacts(project.id),
-      files: await store.listProjectFiles(project.id),
+      files: await store.listProjectFileSummaries(project.id),
       project,
     };
+  });
+
+  app.get("/v1/projects/:id/files/content", async (request) => {
+    await authenticate(request);
+    const project = await store.getProject(getRouteParam(request, "id"));
+    if (!project) {
+      throwApiError(request, 404, "project_not_found", "Project does not exist.");
+    }
+    await requireWorkspace(request, project.workspaceId);
+
+    const path = getQueryParam(request, "path", null);
+    if (!path) {
+      throwApiError(request, 400, "path_required", "A project file path is required.");
+    }
+
+    const file = await store.getProjectFile(project.id, path);
+    if (!file) {
+      throwApiError(request, 404, "project_file_not_found", "Project file does not exist.");
+    }
+
+    return { file };
   });
 
   app.post("/v1/projects/:id/files", async (request) => {

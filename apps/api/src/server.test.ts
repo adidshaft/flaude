@@ -102,9 +102,24 @@ describe("Flaude API", () => {
         method: "GET",
         url: `/v1/projects/${registerBody.project.id}`,
       });
-      const body = project.json() as { project: { previewUrl: string | null } };
+      const body = project.json() as {
+        files: Array<{ content?: string; path: string }>;
+        project: { previewUrl: string | null };
+      };
+      expect(body.files[0]).not.toHaveProperty("content");
       return Boolean(body.project.previewUrl);
     });
+
+    const fileResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/projects/${registerBody.project.id}/files/content?path=${encodeURIComponent("index.html")}`,
+    });
+    expect(fileResponse.statusCode).toBe(200);
+    const fileBody = fileResponse.json() as { file: { content: string; path: string } };
+    expect(fileBody.file.path).toBe("index.html");
+    expect(fileBody.file.content).toContain("Flaude preview artifact");
+    expect(fileBody.file.content).toContain("Hello from your mobile workspace.");
 
     const usageResponse = await app.inject({
       headers: authHeaders,

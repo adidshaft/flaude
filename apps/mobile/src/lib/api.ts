@@ -477,9 +477,13 @@ export const api = {
   fetchProject: (projectId: string) =>
     request<{
       artifacts: Array<{ id: string; kind: string }>;
-      files: Array<{ content: string; id: string; path: string }>;
+      files: Array<{ id: string; path: string; updatedAt: string }>;
       project: { id: string; name: string; previewUrl: string | null; workspaceId: string };
     }>(`/v1/projects/${projectId}`),
+  fetchProjectFile: (projectId: string, path: string) =>
+    request<{
+      file: { content: string; id: string; path: string; updatedAt: string };
+    }>(`/v1/projects/${projectId}/files/content?path=${encodeURIComponent(path)}`),
   fetchProviderCatalog: (workspaceId?: string | null) =>
     request<ApiProviderCatalog>(`/v1/catalog/providers${workspaceId ? `?workspaceId=${workspaceId}` : ""}`),
   fetchProviderKeys: (workspaceId: string) =>
