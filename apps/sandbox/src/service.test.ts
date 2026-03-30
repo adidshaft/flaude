@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,6 +22,87 @@ async function makeTempRoot() {
   return root;
 }
 
+async function createExecution(baseUrl: string, body: string, nonce: string) {
+  const headers = createSignedRequestHeaders({
+    body,
+    method: "POST",
+    nonce,
+    path: "/v1/executions",
+    secret: "sandbox-shared-secret-123456",
+    timestamp: new Date().toISOString(),
+  });
+
+  return fetch(`${baseUrl}/v1/executions`, {
+    body,
+    headers: {
+      "content-type": "application/json",
+      ...headers,
+    },
+    method: "POST",
+  });
+}
+
+async function pollExecution(baseUrl: string, executionId: string, noncePrefix: string) {
+  return pollUntilExecution(
+    baseUrl,
+    executionId,
+    noncePrefix,
+    (pollBody) => pollBody.execution.status !== "queued" && pollBody.execution.status !== "running",
+  );
+}
+
+async function pollUntilExecution(
+  baseUrl: string,
+  executionId: string,
+  noncePrefix: string,
+  predicate: (pollBody: any) => boolean,
+) {
+  let pollBody: any = null;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const path = `/v1/executions/${executionId}?cursor=0`;
+    const pollHeaders = createSignedRequestHeaders({
+      body: "",
+      method: "GET",
+      nonce: `${noncePrefix}-${attempt}`,
+      path,
+      secret: "sandbox-shared-secret-123456",
+      timestamp: new Date().toISOString(),
+    });
+
+    const pollResponse = await fetch(`${baseUrl}${path}`, {
+      headers: pollHeaders,
+    });
+    pollBody = await pollResponse.json();
+    if (predicate(pollBody)) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  return pollBody;
+}
+
+async function pollPersistedExecutionState(
+  statePath: string,
+  predicate: (state: any) => boolean,
+) {
+  let persistedState: any = null;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try {
+      persistedState = JSON.parse(await readFile(statePath, "utf8"));
+      if (predicate(persistedState)) {
+        break;
+      }
+    } catch {
+      persistedState = null;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  return persistedState;
+}
+
 describe("@flaude/sandbox", () => {
   it("executes signed sandbox requests and returns durable poll state", async () => {
     const root = await makeTempRoot();
@@ -43,7 +124,6 @@ describe("@flaude/sandbox", () => {
     const baseUrl = `http://127.0.0.1:${port}`;
 
     try {
-      const createTimestamp = new Date().toISOString();
       const createBody = JSON.stringify({
         input: {
           command: "echo sandbox",
@@ -53,46 +133,9 @@ describe("@flaude/sandbox", () => {
           workspaceId: "workspace_1",
         },
       });
-      const createHeaders = createSignedRequestHeaders({
-        body: createBody,
-        method: "POST",
-        nonce: "sandbox-create-1",
-        path: "/v1/executions",
-        secret: "sandbox-shared-secret-123456",
-        timestamp: createTimestamp,
-      });
-
-      const createResponse = await fetch(`${baseUrl}/v1/executions`, {
-        body: createBody,
-        headers: {
-          "content-type": "application/json",
-          ...createHeaders,
-        },
-        method: "POST",
-      });
+      const createResponse = await createExecution(baseUrl, createBody, "sandbox-create-1");
       expect(createResponse.status).toBe(200);
-
-      let pollBody: any = null;
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        const path = "/v1/executions/job_sandbox?cursor=0";
-        const pollHeaders = createSignedRequestHeaders({
-          body: "",
-          method: "GET",
-          nonce: `sandbox-poll-${attempt}`,
-          path,
-          secret: "sandbox-shared-secret-123456",
-          timestamp: new Date().toISOString(),
-        });
-
-        const pollResponse = await fetch(`${baseUrl}${path}`, {
-          headers: pollHeaders,
-        });
-        pollBody = await pollResponse.json();
-        if (pollBody.execution.status === "succeeded") {
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
+      const pollBody = await pollExecution(baseUrl, "job_sandbox", "sandbox-poll");
 
       expect(pollBody.execution.status).toBe("succeeded");
       expect(pollBody.result).toMatchObject({
@@ -168,8 +211,239 @@ describe("@flaude/sandbox", () => {
           code: "replay_blocked",
         },
       });
+      const replayPoll = await pollExecution(baseUrl, "job_replay", "sandbox-replay-poll");
+      expect(replayPoll.execution.status).toBe("succeeded");
     } finally {
       await service.close();
+    }
+  });
+
+  it("reloads terminal execution state after a sandbox-service restart", async () => {
+    const root = await makeTempRoot();
+    const firstService = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      finishedExecutionTtlMs: 60_000,
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await firstService.listen();
+    const firstAddress = firstService.server.address();
+    const firstPort = typeof firstAddress === "object" && firstAddress ? firstAddress.port : 0;
+    const firstBaseUrl = `http://127.0.0.1:${firstPort}`;
+
+    try {
+      const createBody = JSON.stringify({
+        input: {
+          command: "echo durable sandbox",
+          files: [],
+          jobId: "job_restartable",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+      });
+
+      const createResponse = await createExecution(firstBaseUrl, createBody, "sandbox-restartable-create");
+      expect(createResponse.status).toBe(200);
+
+      const initialPoll = await pollExecution(firstBaseUrl, "job_restartable", "sandbox-restartable-poll");
+      expect(initialPoll.execution.status).toBe("succeeded");
+      expect(initialPoll.result?.exitCode).toBe(0);
+    } finally {
+      await firstService.close();
+    }
+
+    const restartedService = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      finishedExecutionTtlMs: 60_000,
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await restartedService.listen();
+    const restartedAddress = restartedService.server.address();
+    const restartedPort = typeof restartedAddress === "object" && restartedAddress ? restartedAddress.port : 0;
+    const restartedBaseUrl = `http://127.0.0.1:${restartedPort}`;
+
+    try {
+      const reloadedPoll = await pollExecution(
+        restartedBaseUrl,
+        "job_restartable",
+        "sandbox-restartable-reloaded-poll",
+      );
+
+      expect(reloadedPoll.execution.status).toBe("succeeded");
+      expect(reloadedPoll.result).toMatchObject({
+        cleanupStatus: "completed",
+        exitCode: 0,
+      });
+    } finally {
+      await restartedService.close();
+    }
+  });
+
+  it("marks persisted in-flight executions as interrupted after restart", async () => {
+    const root = await makeTempRoot();
+    const persistedStatePath = join(root, "sandbox-service", "executions", "job_interrupted.json");
+    await mkdir(join(root, "sandbox-service", "executions"), { recursive: true });
+    await writeFile(
+      persistedStatePath,
+      `${JSON.stringify(
+        {
+          createdAt: "2026-03-31T00:00:00.000Z",
+          error: null,
+          id: "job_interrupted",
+          logs: ["Booting sandbox..."],
+          result: null,
+          status: "running",
+          updatedAt: "2026-03-31T00:00:02.000Z",
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const service = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      finishedExecutionTtlMs: 60_000,
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await service.listen();
+    const address = service.server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const interruptedPoll = await pollExecution(baseUrl, "job_interrupted", "sandbox-interrupted-poll");
+      expect(interruptedPoll.execution.status).toBe("failed");
+      expect(interruptedPoll.error).toMatchObject({
+        code: "sandbox_interrupted",
+      });
+      expect(interruptedPoll.logs.some((line: string) => line.includes("Booting sandbox..."))).toBe(true);
+      expect(interruptedPoll.result).toBeNull();
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("recovers a real active execution as interrupted after restart", async () => {
+    const root = await makeTempRoot();
+    const persistedStatePath = join(root, "sandbox-service", "executions", "job_live_interrupted.json");
+    const firstService = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      finishedExecutionTtlMs: 60_000,
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await firstService.listen();
+    const firstAddress = firstService.server.address();
+    const firstPort = typeof firstAddress === "object" && firstAddress ? firstAddress.port : 0;
+    const firstBaseUrl = `http://127.0.0.1:${firstPort}`;
+
+    const createBody = JSON.stringify({
+      input: {
+        command: 'node -e "console.log(\'Booting sandbox...\'); setTimeout(() => process.exit(0), 1500)"',
+        files: [],
+        jobId: "job_live_interrupted",
+        project: null,
+        workspaceId: "workspace_1",
+      },
+    });
+
+    try {
+      const createResponse = await createExecution(
+        firstBaseUrl,
+        createBody,
+        "sandbox-live-interrupted-create",
+      );
+      expect(createResponse.status).toBe(200);
+
+      const runningPoll = await pollUntilExecution(
+        firstBaseUrl,
+        "job_live_interrupted",
+        "sandbox-live-interrupted-running",
+        (pollBody) =>
+          pollBody.execution.status === "running" &&
+          pollBody.logs.some((line: string) => line.includes("Booting sandbox...")),
+      );
+      expect(runningPoll.execution.status).toBe("running");
+
+      const persistedState = await pollPersistedExecutionState(
+        persistedStatePath,
+        (state) =>
+          state?.status === "running" &&
+          Array.isArray(state.logs) &&
+          state.logs.some((line: string) => line.includes("Booting sandbox...")),
+      );
+      expect(persistedState).toMatchObject({
+        id: "job_live_interrupted",
+        status: "running",
+      });
+    } finally {
+      await firstService.close();
+    }
+
+    const restartedService = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      finishedExecutionTtlMs: 60_000,
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await restartedService.listen();
+    const restartedAddress = restartedService.server.address();
+    const restartedPort = typeof restartedAddress === "object" && restartedAddress ? restartedAddress.port : 0;
+    const restartedBaseUrl = `http://127.0.0.1:${restartedPort}`;
+
+    try {
+      const interruptedPoll = await pollExecution(
+        restartedBaseUrl,
+        "job_live_interrupted",
+        "sandbox-live-interrupted-reloaded",
+      );
+
+      expect(interruptedPoll.execution.status).toBe("failed");
+      expect(interruptedPoll.error).toMatchObject({
+        code: "sandbox_interrupted",
+      });
+      expect(interruptedPoll.logs.some((line: string) => line.includes("Booting sandbox..."))).toBe(true);
+      expect(interruptedPoll.result).toBeNull();
+    } finally {
+      await restartedService.close();
     }
   });
 });

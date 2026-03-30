@@ -10,6 +10,34 @@ export default defineWorkspace([
   },
   {
     test: {
+      include: ["apps/mobile/src/**/*.test.ts"],
+      name: "mobile",
+      root: ".",
+    },
+  },
+  {
+    test: {
+      include: ["apps/sandbox/src/**/*.test.ts"],
+      name: "sandbox",
+      root: ".",
+    },
+  },
+  {
+    test: {
+      include: ["apps/worker/src/**/*.test.ts"],
+      name: "worker",
+      root: ".",
+    },
+  },
+  {
+    test: {
+      include: ["packages/db/src/**/*.test.ts"],
+      name: "db",
+      root: ".",
+    },
+  },
+  {
+    test: {
       include: ["packages/execution/src/**/*.test.ts"],
       name: "execution",
       root: ".",
@@ -19,6 +47,13 @@ export default defineWorkspace([
     test: {
       include: ["packages/orchestrator/src/**/*.test.ts"],
       name: "orchestrator",
+      root: ".",
+    },
+  },
+  {
+    test: {
+      include: ["packages/push/src/**/*.test.ts"],
+      name: "push",
       root: ".",
     },
   },

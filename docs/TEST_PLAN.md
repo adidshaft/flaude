@@ -61,6 +61,8 @@ Flaude should not launch without:
 - queue retry storms
 - sandbox timeout
 - sandbox service replay attempts and signature mismatch
+- sandbox service restart with persisted terminal execution state
+- sandbox service restart while an execution is still in-flight, expecting a terminal `sandbox_interrupted` failure on the next poll
 - provider outage
 - live provider mode with zero configured provider secrets
 - worker VPC `all-traffic` egress without Cloud NAT while live providers are enabled

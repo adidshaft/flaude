@@ -84,6 +84,7 @@
 11. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
 12. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
 13. Confirm the sandbox service is deployed, reports healthy posture, and still rejects unsigned or replayed handoffs.
+14. If the sandbox service restarts mid-run, the next poll should surface a terminal `sandbox_interrupted` failure instead of `execution_not_found`. That indicates the durability path is working and the operator is seeing an honest interruption reason.
 14. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
 15. Review the current release constraints before any store submission or billing change.
 
@@ -112,6 +113,7 @@
 11. Use the smoke test after deploy; it now validates health posture, database connectivity mode, API/worker VPC connector posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
 12. Treat Cloud SQL changes as eventually consistent. If the private-IP patch is still running, retry after the operation becomes idle rather than forcing a second patch and creating a 409 race.
 13. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
+14. Sandbox execution state now persists under the sandbox storage root so terminal runs can survive service restarts long enough for the worker to finish polling. Treat that state as control-plane-visible metadata, not as a durable artifact store.
 14. Deploy scripts are now prebuilt-first. Individual service deploys default to `DEPLOY_IMAGE_MODE=prebuilt`, so they require the requested Artifact Registry tag instead of quietly paying for another build. Use `deploy/gcp/build-images.sh` once up front, then reuse that `IMAGE_TAG` across `deploy-sandbox.sh`, `deploy-api.sh`, and `deploy-worker.sh`.
 15. Service deploys are digest-pinned by default. `DEPLOY_IMAGE_REFERENCE_MODE=digest` resolves each requested Artifact Registry tag to an immutable digest before Cloud Run rollout. Use `DEPLOY_IMAGE_REFERENCE_MODE=tag` only as an emergency fallback when digest resolution itself is the blocker.
 16. Use `DEPLOY_IMAGE_MODE=build` only when you intentionally want a service deploy to trigger Cloud Build. Use `DEPLOY_IMAGE_MODE=auto` when you want a script to prefer an existing image and build once only if the tag is missing.

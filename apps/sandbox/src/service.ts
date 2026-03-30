@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   createDenyAllExecutionPolicy,
   executeSandboxCommand,
@@ -24,6 +25,8 @@ type ExecutionState = {
   updatedAt: string;
 };
 
+type PersistedExecutionState = Omit<ExecutionState, "cancelRequested">;
+
 export type SandboxServiceConfig = {
   allowlistEgressSupported: boolean;
   executionConfig: ExecutionConfig;
@@ -42,6 +45,83 @@ export type SandboxService = {
   listen: () => Promise<void>;
   server: Server;
 };
+
+function getExecutionStateRoot(storageRoot: string) {
+  return join(storageRoot, "sandbox-service", "executions");
+}
+
+function getExecutionStatePath(storageRoot: string, executionId: string) {
+  return join(getExecutionStateRoot(storageRoot), `${executionId}.json`);
+}
+
+function toPersistedExecutionState(state: ExecutionState): PersistedExecutionState {
+  return {
+    createdAt: state.createdAt,
+    error: state.error,
+    id: state.id,
+    logs: state.logs,
+    result: state.result,
+    status: state.status,
+    updatedAt: state.updatedAt,
+  };
+}
+
+async function loadPersistedExecutionStates(
+  storageRoot: string,
+  finishedExecutionTtlMs: number,
+) {
+  const executions = new Map<string, ExecutionState>();
+  const stateRoot = getExecutionStateRoot(storageRoot);
+  await mkdir(stateRoot, { recursive: true });
+
+  const entries = await readdir(stateRoot, { withFileTypes: true }).catch(() => []);
+  const now = Date.now();
+
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) {
+      continue;
+    }
+
+    const path = join(stateRoot, entry.name);
+
+    try {
+      const raw = await readFile(path, "utf8");
+      const parsed = JSON.parse(raw) as Partial<PersistedExecutionState>;
+      if (!parsed.id || !parsed.createdAt || !parsed.updatedAt || !parsed.status) {
+        await rm(path, { force: true });
+        continue;
+      }
+
+      const updatedAtMs = Date.parse(parsed.updatedAt);
+      const terminal = parsed.status !== "queued" && parsed.status !== "running";
+      if (terminal && Number.isFinite(updatedAtMs) && now - updatedAtMs > finishedExecutionTtlMs) {
+        await rm(path, { force: true });
+        continue;
+      }
+
+      const restartedWhileActive = parsed.status === "queued" || parsed.status === "running";
+      executions.set(parsed.id, {
+        cancelRequested: false,
+        createdAt: parsed.createdAt,
+        error: restartedWhileActive
+          ? {
+              code: "sandbox_interrupted",
+              message: "Sandbox service restarted before the execution reached a terminal state.",
+            }
+          : parsed.error ?? null,
+        id: parsed.id,
+        logs: Array.isArray(parsed.logs) ? parsed.logs.filter((line) => typeof line === "string") : [],
+        result: restartedWhileActive ? null : (parsed.result as SandboxRunResult | null) ?? null,
+        status: restartedWhileActive ? "failed" : parsed.status,
+        updatedAt: restartedWhileActive ? new Date().toISOString() : parsed.updatedAt,
+      });
+    } catch {
+      await rm(path, { force: true }).catch(() => undefined);
+    }
+  }
+
+  return executions;
+}
 
 function getErrorCode(error: unknown) {
   if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
@@ -113,13 +193,62 @@ function snapshotExecution(
 export async function createSandboxService(config: SandboxServiceConfig): Promise<SandboxService> {
   await mkdir(config.executionConfig.storageRoot, { recursive: true });
 
-  const executions = new Map<string, ExecutionState>();
+  const finishedExecutionTtlMs = config.finishedExecutionTtlMs ?? 10 * 60 * 1000;
+  const executions = await loadPersistedExecutionStates(config.executionConfig.storageRoot, finishedExecutionTtlMs);
   const seenNonces = new Map<string, number>();
   const nonceTtlMs = config.nonceTtlMs ?? 5 * 60 * 1000;
-  const finishedExecutionTtlMs = config.finishedExecutionTtlMs ?? 10 * 60 * 1000;
   const maxBodyBytes = config.maxBodyBytes ?? 4 * 1024 * 1024;
+  const persistenceQueue = new Map<string, Promise<void>>();
+  let closing = false;
 
-  const scheduleExecutionCleanup = (executionId: string) => {
+  const persistExecution = (state: ExecutionState) => {
+    if (closing) {
+      return Promise.resolve();
+    }
+    const current = persistenceQueue.get(state.id) ?? Promise.resolve();
+    const next = current
+      .catch(() => undefined)
+      .then(async () => {
+        if (closing) {
+          return;
+        }
+        const path = getExecutionStatePath(config.executionConfig.storageRoot, state.id);
+        const tempPath = `${path}.tmp`;
+        await mkdir(getExecutionStateRoot(config.executionConfig.storageRoot), { recursive: true });
+        await writeFile(tempPath, `${JSON.stringify(toPersistedExecutionState(state), null, 2)}\n`, "utf8");
+        await rename(tempPath, path);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (persistenceQueue.get(state.id) === next) {
+          persistenceQueue.delete(state.id);
+        }
+      });
+
+    persistenceQueue.set(state.id, next);
+    return next;
+  };
+
+  const deletePersistedExecution = (executionId: string) => {
+    if (closing) {
+      return Promise.resolve();
+    }
+    const current = persistenceQueue.get(executionId) ?? Promise.resolve();
+    const next = current
+      .catch(() => undefined)
+      .then(() => rm(getExecutionStatePath(config.executionConfig.storageRoot, executionId), { force: true }))
+      .catch(() => undefined)
+      .finally(() => {
+        if (persistenceQueue.get(executionId) === next) {
+          persistenceQueue.delete(executionId);
+        }
+      });
+
+    persistenceQueue.set(executionId, next);
+    return next;
+  };
+
+  const scheduleExecutionCleanup = (executionId: string, delayMs = finishedExecutionTtlMs) => {
     setTimeout(() => {
       const state = executions.get(executionId);
       if (!state) {
@@ -129,8 +258,17 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
         return;
       }
       executions.delete(executionId);
-    }, finishedExecutionTtlMs).unref();
+      void deletePersistedExecution(executionId);
+    }, Math.max(0, delayMs)).unref();
   };
+
+  for (const state of executions.values()) {
+    if (state.status !== "running" && state.status !== "queued") {
+      await persistExecution(state);
+      const ageMs = Math.max(0, Date.now() - Date.parse(state.updatedAt));
+      scheduleExecutionCleanup(state.id, finishedExecutionTtlMs - ageMs);
+    }
+  }
 
   const cleanupNonces = () => {
     const now = Date.now();
@@ -145,6 +283,7 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
     void (async () => {
       state.status = "running";
       state.updatedAt = new Date().toISOString();
+      await persistExecution(state);
 
       try {
         const result = await executeSandboxCommand(
@@ -156,6 +295,7 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
           async (line) => {
             state.logs.push(line);
             state.updatedAt = new Date().toISOString();
+            void persistExecution(state);
           },
           () => state.cancelRequested,
         );
@@ -163,6 +303,7 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
         state.result = result;
         state.status = result.canceled ? "canceled" : result.timedOut ? "timed_out" : result.exitCode === 0 ? "succeeded" : "failed";
         state.updatedAt = new Date().toISOString();
+        await persistExecution(state);
       } catch (error) {
         state.error = {
           code: getErrorCode(error),
@@ -170,6 +311,7 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
         };
         state.status = state.error.code === "job_canceled" ? "canceled" : "failed";
         state.updatedAt = new Date().toISOString();
+        await persistExecution(state);
       } finally {
         scheduleExecutionCleanup(state.id);
       }
@@ -281,6 +423,7 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
           updatedAt: new Date().toISOString(),
         };
         executions.set(state.id, state);
+        await persistExecution(state);
         runExecution(input, state);
 
         json(
@@ -311,6 +454,7 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
         if (request.method === "POST" && url.pathname.endsWith("/cancel")) {
           state.cancelRequested = true;
           state.updatedAt = new Date().toISOString();
+          await persistExecution(state);
           json(
             response,
             200,
@@ -355,8 +499,10 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
   });
 
   return {
-    close: async () =>
-      new Promise<void>((resolvePromise, reject) => {
+    close: async () => {
+      closing = true;
+      await Promise.allSettled(persistenceQueue.values());
+      await new Promise<void>((resolvePromise, reject) => {
         server.close((error) => {
           if (error) {
             reject(error);
@@ -364,7 +510,8 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
           }
           resolvePromise();
         });
-      }),
+      });
+    },
     listen: async () =>
       new Promise<void>((resolvePromise, reject) => {
         server.once("error", reject);
