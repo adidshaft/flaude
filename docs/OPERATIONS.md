@@ -60,9 +60,10 @@
 3. Confirm notification-device registration, revocation, and deep-link routing still behave correctly after auth refresh or app reinstall.
 4. Confirm `/v1/notification-deliveries` returns workspace-scoped and current-device-scoped history with redacted payloads.
 5. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
-6. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
-7. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm.
-8. Review the current release constraints before any store submission or billing change.
+6. Confirm `/v1/catalog/providers?workspaceId=<id>` reports the expected `runtimeMode`, credential sources, and readiness reasons before enabling live traffic.
+7. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
+8. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm.
+9. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 

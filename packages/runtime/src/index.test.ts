@@ -39,6 +39,8 @@ vi.mock("@google/genai", () => ({
 import {
   getModelCatalog,
   getProviderCredentialSummary,
+  getProviderReadiness,
+  getRuntimeMode,
   resolveProviderCredential,
   streamChatResponse,
   calculateContextBudget,
@@ -100,6 +102,37 @@ describe("runtime helpers", () => {
   it("enables catalog entries when workspace BYOK is supplied", () => {
     const models = getModelCatalog({}, { workspaceProviderKey: "workspace-openai-key" });
     expect(models.find((model) => model.providerId === "openai")?.status).toBe("beta");
+  });
+
+  it("reports provider readiness reasons and request path", () => {
+    expect(getRuntimeMode({ forceMock: true })).toBe("mock");
+    expect(
+      getProviderReadiness(
+        "openai",
+        { forceMock: true, openaiApiKey: "env-openai-key" },
+        { workspaceProviderKey: "workspace-openai-key" },
+      ),
+    ).toMatchObject({
+      available: false,
+      liveCallable: false,
+      reasonCode: "workspace_key_configured_but_mock_mode",
+      requestPath: "disabled",
+      runtimeMode: "mock",
+      workspaceByokAvailable: true,
+    });
+    expect(getProviderReadiness("gemini", { googleApiKey: "env-gemini-key" })).toMatchObject({
+      available: true,
+      liveCallable: true,
+      reasonCode: "environment_ready",
+      requestPath: "live",
+      runtimeMode: "live",
+    });
+    expect(getProviderReadiness("mock", { forceMock: true })).toMatchObject({
+      available: true,
+      liveCallable: false,
+      reasonCode: "mock_provider",
+      requestPath: "mock",
+    });
   });
 
   it("preserves credential source visibility when mock mode disables live calls", () => {

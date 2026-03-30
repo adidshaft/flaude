@@ -7,6 +7,19 @@ import { api, createNonce } from "../../src/lib/api";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useSessionStore } from "../../src/state/session";
 
+function toneForProviderStatus(status: string): "danger" | "neutral" | "primary" | "success" | "warning" {
+  if (status === "enabled") {
+    return "success";
+  }
+  if (status === "beta") {
+    return "primary";
+  }
+  if (status === "disabled") {
+    return "warning";
+  }
+  return "neutral";
+}
+
 export default function ChatScreen() {
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ chatSessionId?: string }>();
@@ -69,10 +82,15 @@ export default function ChatScreen() {
   }, [chatSessionId, queryClient, realtime.latest]);
 
   const availableModels = providersQuery.data?.providers ?? [];
+  const runtimeMode = providersQuery.data?.runtimeMode ?? "mock";
   const selectedModel = useMemo(() => {
     const [providerId, modelId] = (selectedProviderModel ?? "mock::mock/ship-fast").split("::");
     return { modelId, providerId };
   }, [selectedProviderModel]);
+  const selectedCatalogEntry =
+    availableModels.find(
+      (provider) => provider.providerId === selectedModel.providerId && provider.modelId === selectedModel.modelId,
+    ) ?? null;
 
   async function ensureChatSession() {
     if (chatSessionId || !workspaceId) {
@@ -119,9 +137,15 @@ export default function ChatScreen() {
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Provider / model</Text>
         <InlineRow>
+          <Pill tone={runtimeMode === "live" ? "success" : "warning"}>{runtimeMode} runtime</Pill>
+          {selectedCatalogEntry ? <Pill tone={toneForProviderStatus(selectedCatalogEntry.status)}>{selectedCatalogEntry.status}</Pill> : null}
+          {selectedCatalogEntry ? <Pill tone="neutral">{selectedCatalogEntry.readiness.requestPath}</Pill> : null}
+        </InlineRow>
+        <InlineRow>
           {availableModels.map((provider) => (
             <ActionButton
               key={provider.modelId}
+              disabled={provider.status === "disabled"}
               onPress={() => setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`)}
               tone={selectedProviderModel === `${provider.providerId}::${provider.modelId}` ? "primary" : "secondary"}
             >
@@ -129,6 +153,14 @@ export default function ChatScreen() {
             </ActionButton>
           ))}
         </InlineRow>
+        {selectedCatalogEntry ? (
+          <>
+            <Muted>{selectedCatalogEntry.readiness.summary}</Muted>
+            <Muted>
+              Credential source: {selectedCatalogEntry.credentialSource} · Cost tier: {selectedCatalogEntry.costTier}
+            </Muted>
+          </>
+        ) : null}
       </Card>
 
       <Card>
@@ -151,7 +183,7 @@ export default function ChatScreen() {
 
       <Card>
         <Field multiline onChangeText={setDraft} value={draft} />
-        <ActionButton disabled={sending} onPress={() => void submit()}>
+        <ActionButton disabled={sending || selectedCatalogEntry?.status === "disabled"} onPress={() => void submit()}>
           {sending ? "Sending..." : "Send chat turn"}
         </ActionButton>
       </Card>

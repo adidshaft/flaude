@@ -1,7 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
-import type { ChatMessage, ProviderId, ProviderModel } from "@flaude/contracts";
+import type {
+  ChatMessage,
+  ProviderCredentialSource,
+  ProviderId,
+  ProviderModel,
+  ProviderReadiness,
+  ProviderReadinessReason,
+  RuntimeMode,
+} from "@flaude/contracts";
 
 export type RuntimeProviderConfig = {
   openaiApiKey?: string;
@@ -9,12 +17,6 @@ export type RuntimeProviderConfig = {
   googleApiKey?: string;
   forceMock?: boolean;
 };
-
-export type ProviderCredentialSource =
-  | "environment_managed"
-  | "workspace_byok"
-  | "mock"
-  | "unavailable";
 
 export type ProviderCredentialSelection = {
   apiKey: string | null;
@@ -231,17 +233,127 @@ export function getProviderCredentialSummary(
   };
 }
 
+export function getRuntimeMode(config: RuntimeProviderConfig = {}): RuntimeMode {
+  return config.forceMock ? "mock" : "live";
+}
+
+export function getProviderReadiness(
+  providerId: ProviderId,
+  config: RuntimeProviderConfig,
+  input: ProviderCredentialInput = {},
+): ProviderReadiness {
+  const runtimeMode = getRuntimeMode(config);
+  const workspaceByokAvailable = Boolean(normalizeSecret(input.workspaceProviderKey));
+  const environmentManagedAvailable = Boolean(getEnvironmentKey(providerId, config));
+  const credential = resolveProviderCredential(providerId, config, input);
+  const credentialSource: ProviderCredentialSource =
+    providerId === "mock"
+      ? "mock"
+      : workspaceByokAvailable
+        ? "workspace_byok"
+        : environmentManagedAvailable
+          ? "environment_managed"
+          : "unavailable";
+
+  if (providerId === "mock") {
+    return {
+      providerId,
+      runtimeMode,
+      credentialSource,
+      configured: credential.configured,
+      environmentManagedAvailable: false,
+      workspaceByokAvailable: false,
+      available: true,
+      liveCallable: false,
+      requestPath: "mock",
+      reasonCode: "mock_provider",
+      summary: "Deterministic mock execution is available for this provider path.",
+    };
+  }
+
+  if (runtimeMode === "mock") {
+    const reasonCode: ProviderReadinessReason = workspaceByokAvailable
+      ? "workspace_key_configured_but_mock_mode"
+      : environmentManagedAvailable
+        ? "environment_key_configured_but_mock_mode"
+        : "forced_mock_mode";
+
+    return {
+      providerId,
+      runtimeMode,
+      credentialSource,
+      configured: credential.configured,
+      environmentManagedAvailable,
+      workspaceByokAvailable,
+      available: false,
+      liveCallable: false,
+      requestPath: "disabled",
+      reasonCode,
+      summary: workspaceByokAvailable
+        ? "Workspace BYOK is configured, but this Flaude environment is pinned to mock mode."
+        : environmentManagedAvailable
+          ? "Platform-managed credentials are configured, but this Flaude environment is pinned to mock mode."
+          : "This Flaude environment is pinned to mock mode, so live providers stay disabled until runtime mode changes.",
+    };
+  }
+
+  if (workspaceByokAvailable) {
+    return {
+      providerId,
+      runtimeMode,
+      credentialSource,
+      configured: credential.configured,
+      environmentManagedAvailable,
+      workspaceByokAvailable,
+      available: true,
+      liveCallable: true,
+      requestPath: "live",
+      reasonCode: "workspace_byok_ready",
+      summary: "Workspace BYOK is configured and ready for live requests.",
+    };
+  }
+
+  if (environmentManagedAvailable) {
+    return {
+      providerId,
+      runtimeMode,
+      credentialSource,
+      configured: credential.configured,
+      environmentManagedAvailable,
+      workspaceByokAvailable,
+      available: true,
+      liveCallable: true,
+      requestPath: "live",
+      reasonCode: "environment_ready",
+      summary: "Platform-managed credentials are configured and ready for live requests.",
+    };
+  }
+
+  return {
+    providerId,
+    runtimeMode,
+    credentialSource,
+    configured: credential.configured,
+    environmentManagedAvailable,
+    workspaceByokAvailable,
+    available: false,
+    liveCallable: false,
+    requestPath: "disabled",
+    reasonCode: "missing_credentials",
+    summary: "No workspace BYOK or platform-managed API key is configured for this provider.",
+  };
+}
+
 export function getModelCatalog(config: RuntimeProviderConfig = {}, input: ProviderCredentialInput = {}) {
   return MODEL_CATALOG.map((model) => {
     if (model.providerId === "mock") {
       return model;
     }
 
-    const configured = isProviderConfigured(model.providerId, config, input);
+    const readiness = getProviderReadiness(model.providerId, config, input);
     return {
       ...model,
-      status: configured ? model.status : "disabled",
-      platformManagedSupported: configured,
+      status: readiness.available ? model.status : "disabled",
     } satisfies ProviderModel;
   });
 }

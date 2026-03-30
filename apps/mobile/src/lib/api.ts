@@ -124,6 +124,53 @@ export type ApiAdminWorkspace = {
   };
 };
 
+export type ApiProviderReadiness = {
+  available: boolean;
+  configured: boolean;
+  credentialSource: "environment_managed" | "workspace_byok" | "mock" | "unavailable";
+  environmentManagedAvailable: boolean;
+  liveCallable: boolean;
+  providerId: "mock" | "openai" | "anthropic" | "gemini";
+  reasonCode:
+    | "mock_provider"
+    | "forced_mock_mode"
+    | "workspace_key_configured_but_mock_mode"
+    | "environment_key_configured_but_mock_mode"
+    | "workspace_byok_ready"
+    | "environment_ready"
+    | "missing_credentials";
+  requestPath: "disabled" | "mock" | "live";
+  runtimeMode: "mock" | "live";
+  summary: string;
+  workspaceByokAvailable: boolean;
+};
+
+export type ApiProviderCatalogEntry = {
+  byokSupported: boolean;
+  capabilities: {
+    imagesIn: boolean;
+    imagesOut: boolean;
+    maxInputTokens: number;
+    maxOutputTokens: number;
+    streaming: boolean;
+    structuredOutput: boolean;
+    toolUse: "native" | "simulated" | "none";
+  };
+  costTier: "low" | "medium" | "high";
+  credentialSource: ApiProviderReadiness["credentialSource"];
+  label: string;
+  modelId: string;
+  platformManagedSupported: boolean;
+  providerId: ApiProviderReadiness["providerId"];
+  readiness: ApiProviderReadiness;
+  status: "enabled" | "beta" | "disabled";
+};
+
+export type ApiProviderCatalog = {
+  providers: ApiProviderCatalogEntry[];
+  runtimeMode: "mock" | "live";
+};
+
 export type ApiNotificationDeliveryAttempt = {
   deliveryId: string;
   deviceId: string;
@@ -408,15 +455,7 @@ export const api = {
       project: { id: string; name: string; previewUrl: string | null; workspaceId: string };
     }>(`/v1/projects/${projectId}`),
   fetchProviderCatalog: (workspaceId?: string | null) =>
-    request<{
-      providers: Array<{
-        credentialSource?: string;
-        label: string;
-        modelId: string;
-        providerId: string;
-        status: string;
-      }>;
-    }>(`/v1/catalog/providers${workspaceId ? `?workspaceId=${workspaceId}` : ""}`),
+    request<ApiProviderCatalog>(`/v1/catalog/providers${workspaceId ? `?workspaceId=${workspaceId}` : ""}`),
   fetchProviderKeys: (workspaceId: string) =>
     request<{
       providerKeys: Array<{ id: string; label: string; providerId: string; secretHint: string }>;

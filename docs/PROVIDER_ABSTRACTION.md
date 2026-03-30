@@ -28,6 +28,8 @@ The runtime exports a small credential-selection surface so the control plane ca
 - `resolveProviderCredential(providerId, config, { workspaceProviderKey })`
 - `isProviderConfigured(providerId, config, { workspaceProviderKey })`
 - `getProviderCredentialSummary(providerId, config, { workspaceProviderKey })`
+- `getRuntimeMode(config)`
+- `getProviderReadiness(providerId, config, { workspaceProviderKey })`
 - `getModelCatalog(config, { workspaceProviderKey })`
 
 Selection order:
@@ -37,6 +39,24 @@ Selection order:
 1. Workspace BYOK wins when supplied.
 1. Environment-managed keys are the fallback.
 1. Missing keys degrade to a safe fallback response instead of throwing.
+
+Readiness states are exposed separately from raw model metadata so the UI can explain why a provider is disabled instead of silently hiding it. Each provider readiness record includes:
+
+- runtime mode: `mock` or `live`
+- credential source: workspace BYOK, environment-managed, mock, or unavailable
+- request path: `mock`, `live`, or `disabled`
+- reason code and summary for the current state
+- booleans for workspace-key presence and environment-key presence
+
+Typical reasons:
+
+- `mock_provider`
+- `forced_mock_mode`
+- `workspace_key_configured_but_mock_mode`
+- `environment_key_configured_but_mock_mode`
+- `workspace_byok_ready`
+- `environment_ready`
+- `missing_credentials`
 
 ## Capability Model
 

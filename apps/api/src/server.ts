@@ -8,7 +8,7 @@ import { jwtVerify, SignJWT } from "jose";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { ProviderId, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
-import { getModelCatalog, getProviderCredentialSummary, estimateTokens } from "@flaude/runtime";
+import { getModelCatalog, getProviderReadiness, getRuntimeMode, estimateTokens } from "@flaude/runtime";
 import { startWorkerLoop } from "@flaude/orchestrator";
 import {
   calculateRiskScore,
@@ -451,16 +451,18 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     return {
+      runtimeMode: getRuntimeMode(config.providerConfig),
       providers: getModelCatalog(config.providerConfig).map((model) => {
-        const credentialSummary = getProviderCredentialSummary(model.providerId, config.providerConfig, {
+        const readiness = getProviderReadiness(model.providerId, config.providerConfig, {
           workspaceProviderKey:
             workspaceProviderPresence?.has(model.providerId) ? "workspace-provider-key-configured" : null,
         });
 
         return {
           ...model,
-          credentialSource: credentialSummary.source,
-          status: credentialSummary.configured ? model.status : "disabled",
+          credentialSource: readiness.credentialSource,
+          readiness,
+          status: readiness.available ? model.status : "disabled",
         };
       }),
     };

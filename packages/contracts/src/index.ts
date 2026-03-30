@@ -3,6 +3,31 @@ import { z } from "zod";
 export const providerIdSchema = z.enum(["mock", "openai", "anthropic", "gemini"]);
 export type ProviderId = z.infer<typeof providerIdSchema>;
 
+export const runtimeModeSchema = z.enum(["mock", "live"]);
+export type RuntimeMode = z.infer<typeof runtimeModeSchema>;
+
+export const providerCredentialSourceSchema = z.enum([
+  "environment_managed",
+  "workspace_byok",
+  "mock",
+  "unavailable",
+]);
+export type ProviderCredentialSource = z.infer<typeof providerCredentialSourceSchema>;
+
+export const providerRequestPathSchema = z.enum(["disabled", "mock", "live"]);
+export type ProviderRequestPath = z.infer<typeof providerRequestPathSchema>;
+
+export const providerReadinessReasonSchema = z.enum([
+  "mock_provider",
+  "forced_mock_mode",
+  "workspace_key_configured_but_mock_mode",
+  "environment_key_configured_but_mock_mode",
+  "workspace_byok_ready",
+  "environment_ready",
+  "missing_credentials",
+]);
+export type ProviderReadinessReason = z.infer<typeof providerReadinessReasonSchema>;
+
 export const roleSchema = z.enum(["owner", "member", "operator"]);
 export type Role = z.infer<typeof roleSchema>;
 
@@ -124,6 +149,27 @@ export const providerModelSchema = z.object({
   status: z.enum(["enabled", "beta", "disabled"]),
 });
 export type ProviderModel = z.infer<typeof providerModelSchema>;
+
+export const providerReadinessSchema = z.object({
+  providerId: providerIdSchema,
+  runtimeMode: runtimeModeSchema,
+  credentialSource: providerCredentialSourceSchema,
+  configured: z.boolean(),
+  environmentManagedAvailable: z.boolean(),
+  workspaceByokAvailable: z.boolean(),
+  available: z.boolean(),
+  liveCallable: z.boolean(),
+  requestPath: providerRequestPathSchema,
+  reasonCode: providerReadinessReasonSchema,
+  summary: z.string(),
+});
+export type ProviderReadiness = z.infer<typeof providerReadinessSchema>;
+
+export const providerCatalogEntrySchema = providerModelSchema.extend({
+  credentialSource: providerCredentialSourceSchema,
+  readiness: providerReadinessSchema,
+});
+export type ProviderCatalogEntry = z.infer<typeof providerCatalogEntrySchema>;
 
 export const chatSessionSchema = z.object({
   id: z.string(),

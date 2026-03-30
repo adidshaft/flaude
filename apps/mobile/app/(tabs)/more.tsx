@@ -46,6 +46,19 @@ function toneForDeliveryStatus(status: string): "danger" | "neutral" | "primary"
   return "neutral";
 }
 
+function toneForProviderStatus(status: string): "danger" | "neutral" | "primary" | "success" | "warning" {
+  if (status === "enabled") {
+    return "success";
+  }
+  if (status === "beta") {
+    return "primary";
+  }
+  if (status === "disabled") {
+    return "warning";
+  }
+  return "neutral";
+}
+
 export default function MoreScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -69,6 +82,11 @@ export default function MoreScreen() {
     queryFn: () => api.fetchNotificationDeliveries(workspaceId!),
     queryKey: ["notificationDeliveries", workspaceId],
     retry: false,
+  });
+  const providerCatalogQuery = useQuery({
+    enabled: Boolean(workspaceId),
+    queryFn: () => api.fetchProviderCatalog(workspaceId),
+    queryKey: ["providerCatalog", workspaceId],
   });
   const providerKeysQuery = useQuery({
     enabled: Boolean(workspaceId),
@@ -118,6 +136,8 @@ export default function MoreScreen() {
   const notificationDeliveries = notificationDeliveriesQuery.data ?? null;
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
+  const providerCatalog = providerCatalogQuery.data?.providers ?? [];
+  const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? "mock";
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
   const adminWorkspace = adminWorkspaceQuery.data ?? null;
   const adminAccessMessage =
@@ -226,6 +246,7 @@ export default function MoreScreen() {
         <Muted>Switch workspaces intentionally. Keys, budgets, risk posture, and device registrations all follow the selected workspace.</Muted>
         <MetricGrid>
           <MetricCard label="Provider keys" tone="primary" value={providerKeys.length} />
+          <MetricCard label="Ready providers" tone={providerCatalog.filter((provider) => provider.readiness.available).length > 1 ? "success" : "warning"} value={providerCatalog.filter((provider) => provider.readiness.available).length} />
           <MetricCard label="Devices" tone={notificationDevices.length > 0 ? "success" : "neutral"} value={notificationDevices.length} />
           <MetricCard label="Risk events" tone={riskEvents.length > 0 ? "warning" : "success"} value={riskEvents.length} />
         </MetricGrid>
@@ -317,6 +338,32 @@ export default function MoreScreen() {
         ) : (
           <Muted>Workspace admin controls are unavailable for this account or workspace.</Muted>
         )}
+      </Card>
+
+      <Card>
+        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Provider readiness</Text>
+        <Muted>Runtime mode, workspace BYOK, and platform-managed credentials all show up here before anyone spends real tokens.</Muted>
+        <Divider />
+        <InlineRow>
+          <Pill tone={runtimeMode === "live" ? "success" : "warning"}>{runtimeMode} runtime</Pill>
+          <Pill tone="neutral">{providerCatalog.filter((provider) => provider.readiness.available).length} ready</Pill>
+        </InlineRow>
+        {providerCatalog.map((provider) => (
+          <Card key={provider.modelId}>
+            <InlineRow>
+              <Pill tone="primary">{provider.providerId}</Pill>
+              <Pill tone={toneForProviderStatus(provider.status)}>{provider.status}</Pill>
+              <Pill tone="neutral">{provider.readiness.requestPath}</Pill>
+            </InlineRow>
+            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{provider.label}</Text>
+            <Muted>{provider.readiness.summary}</Muted>
+            <Muted>
+              Credential source: {provider.credentialSource} · BYOK {provider.readiness.workspaceByokAvailable ? "present" : "missing"} · Platform key{" "}
+              {provider.readiness.environmentManagedAvailable ? "present" : "missing"}
+            </Muted>
+          </Card>
+        ))}
+        {!providerCatalog.length ? <Muted>No provider catalog data yet.</Muted> : null}
       </Card>
 
       <Card>

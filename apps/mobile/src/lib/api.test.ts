@@ -94,4 +94,52 @@ describe("mobile api delivery history", () => {
     );
     expect(result.currentDeviceDeliveries[0]?.delivery.status).toBe("skipped");
   });
+
+  it("fetches provider readiness with runtime mode", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        providers: [
+          {
+            credentialSource: "workspace_byok",
+            label: "OpenAI GPT-5.4",
+            modelId: "openai/gpt-5.4",
+            providerId: "openai",
+            readiness: {
+              available: false,
+              configured: false,
+              credentialSource: "workspace_byok",
+              environmentManagedAvailable: false,
+              liveCallable: false,
+              providerId: "openai",
+              reasonCode: "workspace_key_configured_but_mock_mode",
+              requestPath: "disabled",
+              runtimeMode: "mock",
+              summary: "Workspace BYOK is configured, but this Flaude environment is pinned to mock mode.",
+              workspaceByokAvailable: true,
+            },
+            status: "disabled",
+          },
+        ],
+        runtimeMode: "mock",
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.fetchProviderCatalog("workspace_1");
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/catalog/providers?workspaceId=workspace_1",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+      }),
+    );
+    expect(result.runtimeMode).toBe("mock");
+    expect(result.providers[0]?.readiness.reasonCode).toBe("workspace_key_configured_but_mock_mode");
+  });
 });

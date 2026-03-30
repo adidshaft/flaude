@@ -32,6 +32,17 @@ describe("Flaude API", () => {
       url: "/v1/catalog/providers",
     });
     expect(catalogResponse.statusCode).toBe(200);
+    expect(catalogResponse.json()).toMatchObject({
+      runtimeMode: "mock",
+      providers: expect.arrayContaining([
+        expect.objectContaining({
+          providerId: "mock",
+          readiness: expect.objectContaining({
+            requestPath: "mock",
+          }),
+        }),
+      ]),
+    });
 
     const chatSessionResponse = await app.inject({
       headers: authHeaders,

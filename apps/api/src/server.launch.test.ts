@@ -74,10 +74,21 @@ describe("Flaude launch safeguards", () => {
     });
     expect(providerCatalogResponse.statusCode).toBe(200);
     const providerCatalogBody = providerCatalogResponse.json() as {
-      providers: Array<{ credentialSource?: string; providerId: string; status: string }>;
+      providers: Array<{
+        credentialSource?: string;
+        providerId: string;
+        readiness?: { reasonCode?: string; runtimeMode?: string };
+        status: string;
+      }>;
+      runtimeMode: string;
     };
+    expect(providerCatalogBody.runtimeMode).toBe("mock");
     expect(providerCatalogBody.providers.find((provider) => provider.providerId === "openai")).toMatchObject({
       credentialSource: "workspace_byok",
+      readiness: {
+        reasonCode: "workspace_key_configured_but_mock_mode",
+        runtimeMode: "mock",
+      },
       status: "disabled",
     });
 
