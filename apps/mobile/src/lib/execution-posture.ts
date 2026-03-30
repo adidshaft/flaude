@@ -1,4 +1,5 @@
 import type { ApiHealth } from "./api";
+import type { RealtimeStatus } from "./realtime";
 
 type ExecutionHealth = ApiHealth["execution"];
 
@@ -86,5 +87,98 @@ export function getRunErrorLabel(errorCode: string | null, status: string) {
       return "State mismatch";
     default:
       return null;
+  }
+}
+
+export function getExecutionAdapterLabel(adapterKind?: ExecutionHealth["adapterKind"]) {
+  switch (adapterKind) {
+    case "managed_vendor":
+      return "Remote sandbox adapter";
+    case "local_process":
+      return "Local process runner";
+    default:
+      return "Unknown adapter";
+  }
+}
+
+export function getExecutionExecutorLabel(executorKind?: ExecutionHealth["executorKind"]) {
+  switch (executorKind) {
+    case "managed_vendor":
+      return "Remote sandbox service";
+    case "local_process":
+      return "Control-plane host";
+    default:
+      return "Unknown executor";
+  }
+}
+
+export function getWorkerModeLabel(worker?: ApiHealth["worker"]) {
+  switch (worker) {
+    case "external":
+      return "External worker";
+    case "embedded":
+      return "Embedded worker";
+    default:
+      return "Worker unknown";
+  }
+}
+
+export function getArtifactStoreLabel(artifactStore?: ApiHealth["artifactStore"]) {
+  switch (artifactStore) {
+    case "gcs":
+      return "Cloud artifacts";
+    case "local":
+      return "Local artifacts";
+    default:
+      return "Artifacts unknown";
+  }
+}
+
+export function getRealtimeStatusLabel(status: RealtimeStatus) {
+  switch (status) {
+    case "connected":
+      return "live connected";
+    case "connecting":
+      return "opening live stream";
+    case "reconnecting":
+      return "reconnecting";
+    case "offline":
+      return "stream offline";
+    case "idle":
+    default:
+      return "stream idle";
+  }
+}
+
+export function getRealtimeStatusTone(
+  status: RealtimeStatus,
+): "danger" | "neutral" | "primary" | "success" | "warning" {
+  switch (status) {
+    case "connected":
+      return "success";
+    case "connecting":
+    case "reconnecting":
+      return "warning";
+    case "offline":
+      return "danger";
+    case "idle":
+    default:
+      return "neutral";
+  }
+}
+
+export function getRealtimeStatusDescription(status: RealtimeStatus) {
+  switch (status) {
+    case "connected":
+      return "Live logs are attached and new events should appear in real time.";
+    case "connecting":
+      return "Opening the live event stream for the selected job.";
+    case "reconnecting":
+      return "The socket dropped. Flaude is reconnecting while durable job history remains the source of truth.";
+    case "offline":
+      return "The live stream is offline. Use refresh to reload durable job state while the connection recovers.";
+    case "idle":
+    default:
+      return "Select a job to attach the live event stream.";
   }
 }

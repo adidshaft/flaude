@@ -1,3 +1,5 @@
+import { getRunErrorLabel } from "./execution-posture";
+
 type JobLike = {
   command: string | null;
   errorCode?: string | null;
@@ -56,9 +58,9 @@ export function summarizeJobEvent(event: EventLike) {
     case "job.canceled":
       return "Job was canceled before completion.";
     case "job.failed":
-      return String(event.payload.message ?? "Job failed.");
+      return summarizeFailedJobEvent(event.payload);
     case "policy.blocked":
-      return String(event.payload.message ?? "Blocked by policy.");
+      return `${getRunErrorLabel(String(event.payload.code ?? "policy_blocked"), String(event.payload.status ?? "blocked_by_policy")) ?? "Blocked by policy"}. ${String(event.payload.message ?? "Blocked by policy.")}`;
     case "usage.updated":
       return `Usage settled at ${formatCents(Number(event.payload.actualCostCents ?? 0))}.`;
     case "run.log":
@@ -70,4 +72,13 @@ export function summarizeJobEvent(event: EventLike) {
 
 function formatCents(cents: number) {
   return `$${(Math.max(cents, 0) / 100).toFixed(2)}`;
+}
+
+function summarizeFailedJobEvent(payload: Record<string, unknown>) {
+  const code = typeof payload.code === "string" ? payload.code : null;
+  const status = typeof payload.status === "string" ? payload.status : "failed";
+  const message = typeof payload.message === "string" ? payload.message : "Job failed.";
+  const label = getRunErrorLabel(code, status);
+
+  return label ? `${label}. ${message}` : message;
 }

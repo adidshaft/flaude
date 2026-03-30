@@ -19,11 +19,16 @@ import {
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
 import {
+  getArtifactStoreLabel,
   getExecutionPostureLabel,
   getExecutionPostureTone,
   getExecutionRuntimeDescription,
+  getRealtimeStatusDescription,
+  getRealtimeStatusLabel,
+  getRealtimeStatusTone,
   getRunErrorLabel,
   getRunScreenTitle,
+  getWorkerModeLabel,
 } from "../../src/lib/execution-posture";
 import { buildJobSummary, getJobStatusLabel, isTerminalJobStatus, summarizeJobEvent } from "../../src/lib/jobs";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
@@ -188,7 +193,7 @@ export default function RunsScreen() {
           <Pill tone={activeJob ? getJobStatusTone(activeJob.status) : "neutral"}>
             {activeJob ? getJobStatusLabel(activeJob.status) : "no run selected"}
           </Pill>
-          <Pill tone={realtime.status === "connected" ? "success" : "warning"}>{realtime.status}</Pill>
+          <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
           <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
           <Pill tone="primary">{formatCompactNumber(jobsQuery.data?.jobs.length ?? 0)} recent</Pill>
         </InlineRow>
@@ -200,6 +205,7 @@ export default function RunsScreen() {
             ? `Created ${formatRelativeTime(activeJob.createdAt)}${activeJob.finishedAt ? ` · finished ${formatRelativeTime(activeJob.finishedAt)}` : ""}`
             : "Pick a recent job or submit a safe preset command."}
         </Muted>
+        <Muted>{getRealtimeStatusDescription(realtime.status)}</Muted>
         <MetricGrid>
           <MetricCard
             detail={`${formatCompactNumber(jobsQuery.data?.jobs.filter((job) => isTerminalJobStatus(job.status)).length ?? 0)} finished`}
@@ -212,6 +218,12 @@ export default function RunsScreen() {
             label="Target project"
             tone="neutral"
             value={selectedProject?.name ?? "Select one"}
+          />
+          <MetricCard
+            detail={getWorkerModeLabel(health?.worker)}
+            label="Artifacts"
+            tone={health?.artifactStore === "gcs" ? "success" : "warning"}
+            value={getArtifactStoreLabel(health?.artifactStore)}
           />
         </MetricGrid>
         <ProgressBar
@@ -293,6 +305,7 @@ export default function RunsScreen() {
         <InlineRow>
           <Pill tone={jobEventsQuery.isFetching ? "warning" : "success"}>{jobEventsQuery.isFetching ? "syncing" : "synced"}</Pill>
           <Pill tone={mergedEvents.length ? "primary" : "neutral"}>{mergedEvents.length} events</Pill>
+          <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
         </InlineRow>
         {mergedEvents.map((event) => (
           <Card key={`${event.entityType}:${event.entityId}:${event.seq}`}>

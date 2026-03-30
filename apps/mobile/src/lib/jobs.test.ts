@@ -42,4 +42,18 @@ describe("job helpers", () => {
       }),
     ).toContain("canceled");
   });
+
+  it("summarizes execution failures with a stable label", () => {
+    expect(
+      summarizeJobEvent({
+        createdAt: new Date().toISOString(),
+        eventType: "job.failed",
+        payload: {
+          code: "sandbox_failed",
+          message: "Command exited with status 1.",
+          status: "failed",
+        },
+      }),
+    ).toBe("Sandbox command failed. Command exited with status 1.");
+  });
 });

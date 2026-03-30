@@ -20,9 +20,13 @@ import {
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime } from "../../src/lib/dashboard";
 import {
+  getArtifactStoreLabel,
+  getExecutionAdapterLabel,
+  getExecutionExecutorLabel,
   getExecutionPostureLabel,
   getExecutionPostureTone,
   getExecutionRuntimeDescription,
+  getWorkerModeLabel,
 } from "../../src/lib/execution-posture";
 import {
   getProviderActionLabel,
@@ -421,14 +425,14 @@ export default function MoreScreen() {
         <Divider />
         <InlineRow>
           <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
-          <Pill tone={health?.worker === "external" ? "success" : "warning"}>{health?.worker ?? "worker unknown"}</Pill>
+          <Pill tone={health?.worker === "external" ? "success" : "warning"}>{getWorkerModeLabel(health?.worker)}</Pill>
           <Pill tone={health?.artifactStore === "gcs" ? "success" : "warning"}>
-            {health?.artifactStore ?? "artifact store unknown"}
+            {getArtifactStoreLabel(health?.artifactStore)}
           </Pill>
         </InlineRow>
         <MetricGrid>
-          <MetricCard label="Adapter" tone="primary" value={health?.execution.adapterKind ?? "unknown"} />
-          <MetricCard label="Executor" tone="neutral" value={health?.execution.executorKind ?? "unknown"} />
+          <MetricCard label="Adapter" tone="primary" value={getExecutionAdapterLabel(health?.execution.adapterKind)} />
+          <MetricCard label="Executor" tone="neutral" value={getExecutionExecutorLabel(health?.execution.executorKind)} />
           <MetricCard
             label="Egress"
             tone={health?.execution.allowlistEgressSupported ? "success" : "warning"}
