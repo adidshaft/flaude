@@ -11,9 +11,11 @@ gcloud services enable \
   artifactregistry.googleapis.com \
   run.googleapis.com \
   cloudbuild.googleapis.com \
+  compute.googleapis.com \
   secretmanager.googleapis.com \
   storage.googleapis.com \
   sqladmin.googleapis.com \
+  vpcaccess.googleapis.com \
   pubsub.googleapis.com \
   --project "${project_id}"
 

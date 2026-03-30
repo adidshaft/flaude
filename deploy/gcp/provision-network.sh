@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+ensure_logged_in
+print_env
+
+if ! gcloud compute networks subnets describe "${vpc_subnet}" \
+  --region "${region}" \
+  --project "${project_id}" >/dev/null 2>&1; then
+  if ! gcloud compute networks describe "${vpc_network}" \
+    --project "${project_id}" >/dev/null 2>&1; then
+    gcloud compute networks create "${vpc_network}" \
+      --project "${project_id}" \
+      --subnet-mode=custom >/dev/null
+  fi
+
+  gcloud compute networks subnets create "${vpc_subnet}" \
+    --network "${vpc_network}" \
+    --range "${vpc_subnet_range}" \
+    --region "${region}" \
+    --project "${project_id}" >/dev/null
+fi
+
+gcloud compute networks subnets update "${vpc_subnet}" \
+  --region "${region}" \
+  --project "${project_id}" \
+  --enable-private-ip-google-access >/dev/null
+
+if ! gcloud compute networks vpc-access connectors describe "${vpc_connector_name}" \
+  --region "${region}" \
+  --project "${project_id}" >/dev/null 2>&1; then
+  gcloud compute networks vpc-access connectors create "${vpc_connector_name}" \
+    --network "${vpc_network}" \
+    --range "${vpc_connector_range}" \
+    --region "${region}" \
+    --project "${project_id}" \
+    --min-instances 2 \
+    --max-instances 3
+fi
+
+for _ in $(seq 1 30); do
+  connector_state="$(
+    gcloud compute networks vpc-access connectors describe "${vpc_connector_name}" \
+      --region "${region}" \
+      --project "${project_id}" \
+      --format='value(state)'
+  )"
+
+  if [[ "${connector_state}" == "READY" ]]; then
+    echo "VPC connector '${vpc_connector_name}' is ready."
+    exit 0
+  fi
+
+  if [[ "${connector_state}" == "FAILED" || "${connector_state}" == "ERROR" ]]; then
+    echo "VPC connector '${vpc_connector_name}' entered state '${connector_state}'." >&2
+    exit 1
+  fi
+
+  sleep 10
+done
+
+echo "Timed out waiting for VPC connector '${vpc_connector_name}' to become ready." >&2
+exit 1

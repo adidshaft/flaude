@@ -100,10 +100,11 @@
 4. Use `FLAUDE_ARTIFACT_STORE=gcs` with a dedicated bucket and prefix so artifact access does not depend on instance-local disk.
 5. Treat `FLAUDE_STORAGE_ROOT` as scratch space only when running on Cloud Run.
 6. Set a minimum worker instance count and keep CPU allocated on the worker service so queued jobs do not stall during scale-to-zero or idle-throttling gaps.
-7. Keep the sandbox service internal-only and bind a dedicated shared secret to both the worker and sandbox services.
+7. Current beta default keeps the sandbox service authenticated but publicly addressable (`SANDBOX_INGRESS=all`) so Cloud Run worker traffic can reach it without breaking the current Cloud SQL auth-proxy path. Treat this as a deliberate beta compromise, not the final isolation target.
 8. Keep worker-to-sandbox Cloud Run service identity enabled. Flaude now attaches an identity token for the sandbox audience and still requires the HMAC shared secret, so both IAM and request signing have to pass.
-9. Use the smoke test after deploy; it now validates health posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
-10. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
+9. If you switch `SANDBOX_INGRESS=internal`, also move the worker onto the serverless VPC connector and rework Cloud SQL networking before rollout. The connector flow is scaffolded, but the current Cloud SQL auth-proxy path times out under `all-traffic` egress.
+10. Use the smoke test after deploy; it now validates health posture, optional worker VPC connector posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
+11. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
 
 Example bootstrap:
 

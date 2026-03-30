@@ -20,7 +20,7 @@ gcloud run deploy "${sandbox_service}" \
   --region "${region}" \
   --platform managed \
   --no-allow-unauthenticated \
-  --ingress internal \
+  --ingress "${sandbox_ingress}" \
   --port 8080 \
   --cpu 1 \
   --memory 512Mi \

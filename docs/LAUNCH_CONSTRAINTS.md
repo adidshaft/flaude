@@ -53,6 +53,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - The control plane remains the source of truth for user state, budget limits, and operator actions; execution stays behind the server-side job boundary.
 - The branch now supports PostgreSQL DSNs for production control-plane state and Google Cloud Storage-backed artifacts for split API/worker deployment.
 - Cloud Run deployment scaffolding now exists for separate API, worker, and sandbox services, with signed handoff between worker and sandbox and posture metadata exposed in health checks.
+- Current GCP beta posture keeps the sandbox service authenticated but publicly addressable so worker traffic can reach it without a deeper Cloud SQL private-network migration. This is an explicit launch risk and should be narrowed before broader release.
 - Provider catalog responses now expose runtime mode, credential source, and readiness reasons so launch-time operator checks can distinguish visible models from live-callable models.
 - Notification delivery history now distinguishes `receipt_pending` from `delivered`, which is the minimum launch-safe truthfulness bar for backend-driven push status.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.

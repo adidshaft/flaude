@@ -85,6 +85,36 @@ assert_run_invoker_binding() {
     '
 }
 
+assert_worker_network_posture() {
+  local service_json
+
+  service_json="$(gcloud run services describe "${worker_service}" \
+    --project "${project_id}" \
+    --region "${region}" \
+    --format=json)"
+
+  printf '%s' "${service_json}" | \
+    EXPECTED_CONNECTOR="${vpc_connector_name}" \
+    EXPECTED_EGRESS="${worker_vpc_egress}" \
+    node -e '
+      const fs = require("node:fs");
+      const body = JSON.parse(fs.readFileSync(0, "utf8"));
+      const annotations = {
+        ...(body.metadata?.annotations ?? {}),
+        ...(body.spec?.template?.metadata?.annotations ?? {}),
+      };
+      const connector = annotations["run.googleapis.com/vpc-access-connector"] ?? "";
+      const egress = annotations["run.googleapis.com/vpc-access-egress"] ?? "";
+      if (process.env.EXPECTED_CONNECTOR && connector !== process.env.EXPECTED_CONNECTOR) {
+        throw new Error(`Worker VPC connector is "${connector}", expected "${process.env.EXPECTED_CONNECTOR}".`);
+      }
+      if (process.env.EXPECTED_EGRESS && egress !== process.env.EXPECTED_EGRESS) {
+        throw new Error(`Worker VPC egress is "${egress}", expected "${process.env.EXPECTED_EGRESS}".`);
+      }
+      console.log(`Worker network posture: connector=${connector} egress=${egress}`);
+    '
+}
+
 worker_service_account_email="${worker_service_account}@${project_id}.iam.gserviceaccount.com"
 sandbox_service_account_email="${sandbox_service_account}@${project_id}.iam.gserviceaccount.com"
 
@@ -123,9 +153,12 @@ printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_ki
 '
 
 inspect_service_posture "${worker_service}" "internal" "${worker_service_account_email}" "Worker"
+if [[ "${execution_adapter_kind}" == "managed_vendor" && "${worker_use_vpc_connector}" == "true" ]]; then
+  assert_worker_network_posture
+fi
 
 if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then
-  inspect_service_posture "${sandbox_service}" "internal" "${sandbox_service_account_email}" "Sandbox"
+  inspect_service_posture "${sandbox_service}" "${sandbox_ingress}" "${sandbox_service_account_email}" "Sandbox"
   assert_run_invoker_binding "${sandbox_service}" "serviceAccount:${worker_service_account_email}" "Sandbox"
 fi
 
