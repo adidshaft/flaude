@@ -24,7 +24,8 @@
 - API to storage and queue
 - API to provider adapters
 - API to execution worker
-- Worker to sandbox
+- Worker to sandbox service
+- Sandbox service to executor
 - Preview/artifact delivery back to users
 
 ## Primary Threats And Mitigations
@@ -36,6 +37,7 @@
 | Prompt or tool injection | Treat prompts, files, logs, and tool outputs as hostile; sanitize and scope tools |
 | Secret exfiltration through logs | Redaction filters before persistence or broadcast |
 | Sandboxed abuse for malware/scanning | Policy-driven command allowlists, network deny by default, resource caps |
+| Worker-to-sandbox replay or spoofing | HMAC-signed requests, timestamp windows, nonce replay blocking, internal-only ingress |
 | Notification spoofing or false success claims | Treat push payloads and provider receipts as untrusted until durable receipt state is stored; never equate send acceptance with delivery |
 | Cross-tenant artifact leakage | Workspace-scoped prefixes, signed URLs, isolated writable volumes |
 | Operator misuse | Step-up auth, audit logs, role checks, least privilege |
@@ -59,3 +61,4 @@
 - App-store review outcomes remain uncertain for cloud execution products.
 - Provider accounting mismatches can create user-facing reconciliation lag.
 - Preview content can still be hostile even after basic redaction and scanning.
+- The current sandbox service improves trust-boundary separation but still runs a restricted local-process executor internally, so outbound isolation is not yet equivalent to a managed microVM.

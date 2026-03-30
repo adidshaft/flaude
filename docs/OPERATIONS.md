@@ -15,6 +15,7 @@
 - provider request id and settlement source
 - policy-block counts
 - sandbox timeout and kill counts
+- sandbox handoff failures between worker and sandbox service
 - notification delivery failures
 - notification receipt lag, `receipt_pending` age, and repeated receipt lookup errors
 - notification delivery history visibility
@@ -24,6 +25,7 @@
 - API `/health` and worker `/healthz` runtime posture metadata
 - workspace cleanup failures and retained run roots
 - worker health endpoint and minimum-instance status
+- sandbox health endpoint, replay-block count, and internal-only ingress posture
 - artifact store mode and storage bucket/prefix
 
 ## Core Runbooks
@@ -50,6 +52,7 @@
 4. Review risk events, run manifests, and artifacts for leakage.
 5. Verify that ephemeral workspaces were removed and that only signed-off artifacts remain.
 6. Confirm any non-default egress request either ran on a managed adapter or failed closed with `network_unavailable`.
+7. Distinguish worker failure from sandbox failure before resuming traffic. A healthy worker with an unhealthy sandbox should still block command execution.
 
 ### Billing Anomaly
 
@@ -77,7 +80,9 @@
 8. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
 9. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
 10. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
-11. Review the current release constraints before any store submission or billing change.
+11. Confirm the sandbox service is deployed, reports healthy posture, and still rejects unsigned or replayed handoffs.
+12. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
+13. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 
@@ -89,18 +94,22 @@
 
 ### Cloud Run Deployment Notes
 
-1. Run the API and worker as separate services.
+1. Run the API, worker, and sandbox as separate services.
 2. Keep `FLAUDE_ENABLE_EMBEDDED_WORKER=false` in production.
 3. Point `FLAUDE_DB_URL` at PostgreSQL, not a local file path.
 4. Use `FLAUDE_ARTIFACT_STORE=gcs` with a dedicated bucket and prefix so artifact access does not depend on instance-local disk.
 5. Treat `FLAUDE_STORAGE_ROOT` as scratch space only when running on Cloud Run.
 6. Set a minimum worker instance count and keep CPU allocated on the worker service so queued jobs do not stall during scale-to-zero or idle-throttling gaps.
+7. Keep the sandbox service internal-only and bind a dedicated shared secret to both the worker and sandbox services.
+8. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
 
 Example bootstrap:
 
 `PROJECT_ID=your-project REGION=us-central1 ARTIFACT_BUCKET=your-flaude-artifacts ./deploy/gcp/bootstrap.sh`
 
 Example deploy:
+
+`PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-sandbox.sh`
 
 `PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-api.sh`
 
@@ -111,6 +120,7 @@ Environment contract:
 - Use `PROJECT_ID`, `REGION`, and `ARTIFACT_BUCKET` as the deploy-time variables.
 - Optional overrides live in `deploy/gcp/.env`, based on `deploy/gcp/env.example`.
 - Treat `PROVIDER_MODE=mock` as the safe default until `/v1/catalog/providers?workspaceId=<id>` shows the intended provider readiness for the target workspace.
+- Treat `EXECUTION_ADAPTER_KIND=managed_vendor` as the remote-service path. If the sandbox service URL or shared secret is missing, deploys should fail rather than silently dropping back to worker-local execution.
 
 ## Retention Notes
 
@@ -127,5 +137,5 @@ Environment contract:
 - Worker notification delivery and receipt-polling coverage live in `apps/worker/src/notification-loop.ts` and `apps/worker/src/notification-loop.test.ts`.
 - Mobile dashboard helpers for jobs and usage live in `apps/mobile/src/lib/dashboard.ts`, `apps/mobile/src/lib/jobs.ts`, and `apps/mobile/src/lib/usage.ts` with corresponding tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.
-- Deployment scaffolding lives in `Dockerfile.api`, `Dockerfile.worker`, `deploy/gcp/cloudbuild.yaml`, `deploy/gcp/deploy-api.sh`, and `deploy/gcp/deploy-worker.sh`.
+- Deployment scaffolding lives in `Dockerfile.api`, `Dockerfile.worker`, `Dockerfile.sandbox`, `deploy/gcp/cloudbuild.yaml`, `deploy/gcp/deploy-sandbox.sh`, `deploy/gcp/deploy-api.sh`, and `deploy/gcp/deploy-worker.sh`.
 - Treat these tests as the minimum evidence set before shipping a new control-plane change.

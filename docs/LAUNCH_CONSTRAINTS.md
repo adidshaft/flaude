@@ -27,6 +27,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - High-risk capabilities stay feature-flagged or operator-gated.
 - Notification device registration is launch-safe groundwork; user-facing push success should remain tied to durable provider receipt state, not just send acceptance.
 - Live provider traffic should stay gated by runtime readiness metadata, operator-controlled environment mode, and key presence instead of assuming that a visible model is launch-ready.
+- Remote sandbox execution should be presented as a separate trust boundary, but not oversold as fully isolated until the executor behind that service is upgraded beyond the current restricted local-process model.
 
 ## Deferred Or Gated Features
 
@@ -43,6 +44,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - Billing posture may need adjustment if product positioning shifts toward consumer subscriptions.
 - Managed sandbox vendor capabilities can materially affect abuse controls and launch readiness.
 - The current execution adapter is still a restricted local runner, not a managed microVM sandbox with enforceable outbound allowlists.
+- The new sandbox service boundary is launch-safer than worker-local command execution, but it still fails closed on adapter or policy mismatch and should be treated as an interim step, not final isolation posture.
 
 ## Current Launch Evidence
 
@@ -50,7 +52,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - API coverage also now includes workspace admin inspection/update, job inspection/cancel, and richer usage reconciliation outputs with metadata.
 - The control plane remains the source of truth for user state, budget limits, and operator actions; execution stays behind the server-side job boundary.
 - The branch now supports PostgreSQL DSNs for production control-plane state and Google Cloud Storage-backed artifacts for split API/worker deployment.
-- Cloud Run deployment scaffolding exists for separate API and worker services, with a worker health endpoint and environment contract for managed deployment.
+- Cloud Run deployment scaffolding now exists for separate API, worker, and sandbox services, with signed handoff between worker and sandbox and posture metadata exposed in health checks.
 - Provider catalog responses now expose runtime mode, credential source, and readiness reasons so launch-time operator checks can distinguish visible models from live-callable models.
 - Notification delivery history now distinguishes `receipt_pending` from `delivered`, which is the minimum launch-safe truthfulness bar for backend-driven push status.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
