@@ -16,6 +16,8 @@ sandbox_identity_audience_value="${sandbox_identity_audience}"
 
 if [[ "${db_connectivity_mode}" == "connector" ]] && cloudsql_instance_exists; then
   cloudsql_flag+=(--add-cloudsql-instances "$(cloudsql_connection_name)")
+else
+  cloudsql_flag+=(--clear-cloudsql-instances)
 fi
 
 if [[ "${db_connectivity_mode}" == "private_ip" && "${worker_use_vpc_connector}" != "true" ]]; then
