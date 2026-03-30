@@ -3,11 +3,36 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-if [[ -f "${repo_root}/deploy/gcp/.env" ]]; then
-  # Optional local override file for deploy-time variables.
-  set -a
-  source "${repo_root}/deploy/gcp/.env"
-  set +a
+if [[ "${SKIP_DEPLOY_ENV_FILE:-0}" != "1" && -f "${repo_root}/deploy/gcp/.env" ]]; then
+  # Optional local defaults file for deploy-time variables. Explicit shell env should still win.
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    if [[ -z "${line//[[:space:]]/}" || "${line}" =~ ^[[:space:]]*# ]]; then
+      continue
+    fi
+
+    if [[ "${line}" != *=* ]]; then
+      continue
+    fi
+
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+
+    if [[ -z "${key}" || -n "${!key+x}" ]]; then
+      continue
+    fi
+
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ "${value}" == \"*\" && "${value}" == *\" ]]; then
+      value="${value:1:${#value}-2}"
+    elif [[ "${value}" == \'*\' && "${value}" == *\' ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+
+    export "${key}=${value}"
+  done < "${repo_root}/deploy/gcp/.env"
 fi
 
 project_id="${PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
@@ -99,12 +124,62 @@ build_tag() {
 }
 
 image_tag="${IMAGE_TAG:-$(build_tag)}"
+legacy_skip_image_build="${SKIP_IMAGE_BUILD:-}"
+if [[ -n "${DEPLOY_IMAGE_MODE:-}" ]]; then
+  deploy_image_mode="${DEPLOY_IMAGE_MODE}"
+elif [[ "${legacy_skip_image_build}" == "1" ]]; then
+  deploy_image_mode="prebuilt"
+elif [[ -n "${legacy_skip_image_build}" ]]; then
+  deploy_image_mode="build"
+else
+  deploy_image_mode="prebuilt"
+fi
+
+validate_deploy_image_mode() {
+  case "${deploy_image_mode}" in
+    auto|build|prebuilt)
+      ;;
+    *)
+      echo "Unsupported DEPLOY_IMAGE_MODE='${deploy_image_mode}'. Expected 'auto', 'build', or 'prebuilt'." >&2
+      exit 1
+      ;;
+  esac
+}
+
+image_exists() {
+  gcloud artifacts docker images describe "$1" \
+    --project "${project_id}" >/dev/null 2>&1
+}
 
 build_images() {
   gcloud builds submit "${repo_root}" \
     --config "${repo_root}/deploy/gcp/cloudbuild.yaml" \
     --substitutions "_REGION=${region},_REPOSITORY=${repository},_IMAGE_TAG=${image_tag}" \
     --project "${project_id}"
+}
+
+ensure_deploy_image() {
+  local image_ref="$1"
+
+  validate_deploy_image_mode
+
+  case "${deploy_image_mode}" in
+    build)
+      build_images
+      ;;
+    prebuilt)
+      if ! image_exists "${image_ref}"; then
+        echo "Prebuilt image '${image_ref}' is missing. Run ./deploy/gcp/build-images.sh first or set DEPLOY_IMAGE_MODE=build." >&2
+        exit 1
+      fi
+      ;;
+    auto)
+      if ! image_exists "${image_ref}"; then
+        echo "Prebuilt image '${image_ref}' was not found. Building images now." >&2
+        build_images
+      fi
+      ;;
+  esac
 }
 
 secret_exists() {
@@ -381,5 +456,6 @@ API_IMAGE=${api_image}
 WORKER_IMAGE=${worker_image}
 SANDBOX_IMAGE=${sandbox_image}
 IMAGE_TAG=${image_tag}
+DEPLOY_IMAGE_MODE=${deploy_image_mode}
 EOF
 }

@@ -108,34 +108,42 @@
 11. Use the smoke test after deploy; it now validates health posture, database connectivity mode, API/worker VPC connector posture, IAM bindings, provider catalog metadata, and a real safe run (`echo smoke-run-ok`) through API -> worker -> sandbox.
 12. Treat Cloud SQL changes as eventually consistent. If the private-IP patch is still running, retry after the operation becomes idle rather than forcing a second patch and creating a 409 race.
 13. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
-14. When you are deploying a tag that has already been built, set `SKIP_IMAGE_BUILD=1` for `deploy-sandbox.sh`, `deploy-api.sh`, and `deploy-worker.sh`. Use `deploy/gcp/build-images.sh` once up front so you do not pay for repeated Cloud Build runs during the same rollout.
+14. Deploy scripts are now prebuilt-first. Individual service deploys default to `DEPLOY_IMAGE_MODE=prebuilt`, so they require the requested Artifact Registry tag instead of quietly paying for another build. Use `deploy/gcp/build-images.sh` once up front, then reuse that `IMAGE_TAG` across `deploy-sandbox.sh`, `deploy-api.sh`, and `deploy-worker.sh`.
+15. Use `DEPLOY_IMAGE_MODE=build` only when you intentionally want a service deploy to trigger Cloud Build. Use `DEPLOY_IMAGE_MODE=auto` when you want a script to prefer an existing image and build once only if the tag is missing.
 
 Example bootstrap:
 
 `PROJECT_ID=your-project REGION=us-central1 ARTIFACT_BUCKET=your-flaude-artifacts ./deploy/gcp/bootstrap.sh`
 
-Example deploy:
-
-`PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-sandbox.sh`
-
-`PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-api.sh`
-
-`PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-worker.sh`
-
-Cheaper prebuilt flow:
+Recommended prebuilt deploy:
 
 `PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/build-images.sh`
 
-`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) SKIP_IMAGE_BUILD=1 ./deploy/gcp/deploy-sandbox.sh`
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/deploy-sandbox.sh`
 
-`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) SKIP_IMAGE_BUILD=1 ./deploy/gcp/deploy-api.sh`
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/deploy-api.sh`
 
-`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) SKIP_IMAGE_BUILD=1 ./deploy/gcp/deploy-worker.sh`
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/deploy-worker.sh`
+
+Explicit build-during-deploy fallback:
+
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) DEPLOY_IMAGE_MODE=build ./deploy/gcp/deploy-sandbox.sh`
+
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) DEPLOY_IMAGE_MODE=build ./deploy/gcp/deploy-api.sh`
+
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) DEPLOY_IMAGE_MODE=build ./deploy/gcp/deploy-worker.sh`
+
+Convenience full rollout:
+
+`PROJECT_ID=your-project REGION=us-central1 IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/deploy-all.sh`
+
+`deploy-all.sh` now checks for the requested images first. If the tag is already in Artifact Registry, the rollout reuses it. If the tag is missing, the script builds once, then pins the child deploys back to `DEPLOY_IMAGE_MODE=prebuilt` so the rollout does not pay for repeated Cloud Build runs.
 
 Environment contract:
 
 - Use `PROJECT_ID`, `REGION`, and `ARTIFACT_BUCKET` as the deploy-time variables.
 - Optional overrides live in `deploy/gcp/.env`, based on `deploy/gcp/env.example`.
+- `DEPLOY_IMAGE_MODE=prebuilt|auto|build` controls whether deploy scripts require an existing image tag, prefer one but recover by building once, or force a fresh Cloud Build.
 - Treat `PROVIDER_MODE=mock` as the safe default until `/v1/catalog/providers?workspaceId=<id>` shows the intended provider readiness for the target workspace.
 - Treat `EXECUTION_ADAPTER_KIND=managed_vendor` as the remote-service path. If the sandbox service URL or shared secret is missing, deploys should fail rather than silently dropping back to worker-local execution.
 - Treat `SANDBOX_INGRESS=internal` as the private-launch target. It should only be used when the worker is already VPC-connected and Cloud SQL is already on private IP.

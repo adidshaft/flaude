@@ -5,17 +5,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 ensure_logged_in
 require_secret "${sandbox_shared_secret_name}"
-skip_image_build="${SKIP_IMAGE_BUILD:-0}"
 worker_member="serviceAccount:${worker_service_account}@${project_id}.iam.gserviceaccount.com"
+deploy_image="${sandbox_image}:${image_tag}"
 
-if [[ "${skip_image_build}" != "1" ]]; then
-  build_images
-fi
+ensure_deploy_image "${deploy_image}"
 
 secret_flags="$(sandbox_secret_bindings_csv)"
 
 gcloud run deploy "${sandbox_service}" \
-  --image "${sandbox_image}:${image_tag}" \
+  --image "${deploy_image}" \
   --project "${project_id}" \
   --region "${region}" \
   --platform managed \

@@ -9,6 +9,7 @@
     "lint": "turbo run lint",
     "format": "turbo run format",
     "test": "turbo run test",
+    "test:deploy": "bash deploy/gcp/test-deploy-images.sh",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {

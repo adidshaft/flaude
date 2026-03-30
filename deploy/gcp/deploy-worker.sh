@@ -10,9 +10,9 @@ secret_flags="$(runtime_secret_bindings_csv)"
 cloudsql_flag=()
 network_flags=()
 deploy_flags=()
-skip_image_build="${SKIP_IMAGE_BUILD:-0}"
 sandbox_url=""
 sandbox_identity_audience_value="${sandbox_identity_audience}"
+deploy_image="${worker_image}:${image_tag}"
 
 if [[ "${db_connectivity_mode}" == "connector" ]] && cloudsql_instance_exists; then
   cloudsql_flag+=(--add-cloudsql-instances "$(cloudsql_connection_name)")
@@ -46,9 +46,7 @@ else
   network_flags+=(--clear-vpc-connector --vpc-egress private-ranges-only)
 fi
 
-if [[ "${skip_image_build}" != "1" ]]; then
-  build_images
-fi
+ensure_deploy_image "${deploy_image}"
 
 if (( ${#cloudsql_flag[@]} > 0 )); then
   deploy_flags+=("${cloudsql_flag[@]}")
@@ -58,7 +56,7 @@ if (( ${#network_flags[@]} > 0 )); then
 fi
 
 gcloud run deploy "${worker_service}" \
-  --image "${worker_image}:${image_tag}" \
+  --image "${deploy_image}" \
   --project "${project_id}" \
   --region "${region}" \
   --platform managed \

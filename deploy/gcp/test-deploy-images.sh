@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "${tmp_dir}"' EXIT
+
+fake_bin="${tmp_dir}/bin"
+mkdir -p "${fake_bin}"
+log_file="${tmp_dir}/gcloud.log"
+build_state_file="${tmp_dir}/image-built"
+
+cat > "${fake_bin}/gcloud" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+log_file="${FAKE_GCLOUD_LOG:?}"
+printf '%s\n' "$*" >> "${log_file}"
+
+if [[ "${1:-}" == "config" && "${2:-}" == "get-value" && "${3:-}" == "project" ]]; then
+  echo "fake-project"
+  exit 0
+fi
+
+if [[ "${1:-}" == "artifacts" && "${2:-}" == "docker" && "${3:-}" == "images" && "${4:-}" == "describe" ]]; then
+  if [[ "${FAKE_MISSING_IMAGE:-0}" == "1" && ! -f "${FAKE_BUILD_STATE_FILE:-}" ]]; then
+    exit 1
+  fi
+  echo "{}"
+  exit 0
+fi
+
+if [[ "${1:-}" == "builds" && "${2:-}" == "submit" ]]; then
+  if [[ -n "${FAKE_BUILD_STATE_FILE:-}" ]]; then
+    : > "${FAKE_BUILD_STATE_FILE}"
+  fi
+  echo "build submitted"
+  exit 0
+fi
+
+if [[ "${1:-}" == "secrets" && "${2:-}" == "describe" ]]; then
+  echo "{}"
+  exit 0
+fi
+
+if [[ "${1:-}" == "secrets" && "${2:-}" == "versions" && "${3:-}" == "list" ]]; then
+  echo "ENABLED"
+  exit 0
+fi
+
+if [[ "${1:-}" == "sql" && "${2:-}" == "instances" && "${3:-}" == "describe" ]]; then
+  exit 1
+fi
+
+if [[ "${1:-}" == "run" && "${2:-}" == "deploy" ]]; then
+  echo "deployed"
+  exit 0
+fi
+
+if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "add-iam-policy-binding" ]]; then
+  echo "binding added"
+  exit 0
+fi
+
+if [[ "${1:-}" == "run" && "${2:-}" == "services" && "${3:-}" == "describe" ]]; then
+  echo "https://sandbox.example.test"
+  exit 0
+fi
+
+echo "Unhandled fake gcloud invocation: $*" >&2
+exit 1
+EOF
+chmod +x "${fake_bin}/gcloud"
+
+run_with_fake_gcloud() {
+  env \
+    PATH="${fake_bin}:$PATH" \
+    FAKE_GCLOUD_LOG="${log_file}" \
+    FAKE_BUILD_STATE_FILE="${build_state_file}" \
+    PROJECT_ID="fake-project" \
+    REGION="us-central1" \
+    SKIP_DEPLOY_ENV_FILE="1" \
+    EXECUTION_ADAPTER_KIND="${EXECUTION_ADAPTER_KIND:-local_process}" \
+    "$@"
+}
+
+assert_log_contains() {
+  local pattern="$1"
+
+  if ! grep -Fq -- "${pattern}" "${log_file}"; then
+    echo "Expected log to contain '${pattern}'." >&2
+    cat "${log_file}" >&2
+    exit 1
+  fi
+}
+
+assert_log_not_contains() {
+  local pattern="$1"
+
+  if grep -Fq -- "${pattern}" "${log_file}"; then
+    echo "Expected log to omit '${pattern}'." >&2
+    cat "${log_file}" >&2
+    exit 1
+  fi
+}
+
+: > "${log_file}"
+rm -f "${build_state_file}"
+run_with_fake_gcloud bash "${repo_root}/deploy/gcp/deploy-api.sh"
+assert_log_contains "artifacts docker images describe us-central1-docker.pkg.dev/fake-project/flaude/api:"
+assert_log_not_contains "builds submit"
+
+: > "${log_file}"
+rm -f "${build_state_file}"
+run_with_fake_gcloud DEPLOY_IMAGE_MODE=build bash "${repo_root}/deploy/gcp/deploy-worker.sh"
+assert_log_contains "builds submit"
+
+: > "${log_file}"
+rm -f "${build_state_file}"
+missing_output="${tmp_dir}/missing-output.txt"
+if run_with_fake_gcloud FAKE_MISSING_IMAGE=1 DEPLOY_IMAGE_MODE=prebuilt bash "${repo_root}/deploy/gcp/deploy-sandbox.sh" >"${missing_output}" 2>&1; then
+  echo "Expected deploy-sandbox.sh to fail when the prebuilt image is missing." >&2
+  cat "${missing_output}" >&2
+  exit 1
+fi
+assert_log_not_contains "builds submit"
+if ! grep -Fq "Run ./deploy/gcp/build-images.sh first" "${missing_output}"; then
+  echo "Expected missing-image guidance in deploy-sandbox.sh failure output." >&2
+  cat "${missing_output}" >&2
+  exit 1
+fi
+
+: > "${log_file}"
+rm -f "${build_state_file}"
+run_with_fake_gcloud SKIP_DEPLOY_PREREQS=1 SKIP_SMOKE_TEST=1 bash "${repo_root}/deploy/gcp/deploy-all.sh"
+assert_log_not_contains "builds submit"
+
+: > "${log_file}"
+rm -f "${build_state_file}"
+run_with_fake_gcloud FAKE_MISSING_IMAGE=1 SKIP_DEPLOY_PREREQS=1 SKIP_SMOKE_TEST=1 bash "${repo_root}/deploy/gcp/deploy-all.sh"
+assert_log_contains "builds submit"

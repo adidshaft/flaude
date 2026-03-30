@@ -54,12 +54,16 @@ Next steps:
    - ${openai_api_key_secret_name}
    - ${anthropic_api_key_secret_name}
    - ${google_api_key_secret_name}
-6. Deploy with:
-   PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-sandbox.sh
-   PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-api.sh
-   PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-worker.sh
-7. Smoke-test with:
+6. Build images once for the current tag:
+   PROJECT_ID=${project_id} REGION=${region} IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/build-images.sh
+7. Deploy those prebuilt images:
+   PROJECT_ID=${project_id} REGION=${region} IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/deploy-sandbox.sh
+   PROJECT_ID=${project_id} REGION=${region} IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/deploy-api.sh
+   PROJECT_ID=${project_id} REGION=${region} IMAGE_TAG=$(git rev-parse --short HEAD) ./deploy/gcp/deploy-worker.sh
+   If you intentionally want a deploy command to build first, set DEPLOY_IMAGE_MODE=build.
+8. Smoke-test with:
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/smoke-test.sh
-8. Or run the whole sequence once values are ready:
+9. Or run the whole sequence once values are ready:
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-all.sh
+   deploy-all prefers prebuilt images and will build once only if the requested IMAGE_TAG is missing.
 EOF
