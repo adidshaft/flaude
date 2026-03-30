@@ -36,12 +36,20 @@ cat <<EOF
 Bootstrap complete for project ${project_id}.
 
 Next steps:
-1. Create Secret Manager entries for:
-   - ${db_url_secret_name}
-   - ${jwt_secret_name}
-   - optionally ${openai_api_key_secret_name}, ${anthropic_api_key_secret_name}, ${google_api_key_secret_name}
-2. Copy deploy/gcp/env.example to deploy/gcp/.env and fill in your project-specific values.
-3. Deploy with:
+1. Copy deploy/gcp/env.example to deploy/gcp/.env and fill in your project-specific values.
+2. Provision IAM:
+   ./deploy/gcp/provision-iam.sh
+3. Provision Cloud SQL and required secrets:
+   ./deploy/gcp/provision-sql.sh
+4. Optionally add provider secrets:
+   - ${openai_api_key_secret_name}
+   - ${anthropic_api_key_secret_name}
+   - ${google_api_key_secret_name}
+5. Deploy with:
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-api.sh
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-worker.sh
+6. Smoke-test with:
+   PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/smoke-test.sh
+7. Or run the whole sequence once values are ready:
+   PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-all.sh
 EOF

@@ -15,11 +15,20 @@ region="${REGION:-us-central1}"
 repository="${REPOSITORY:-flaude}"
 api_service="${API_SERVICE:-flaude-api}"
 worker_service="${WORKER_SERVICE:-flaude-worker}"
+api_service_account="${API_SERVICE_ACCOUNT:-flaude-api-sa}"
+worker_service_account="${WORKER_SERVICE_ACCOUNT:-flaude-worker-sa}"
 artifact_bucket="${ARTIFACT_BUCKET:-${project_id}-flaude-artifacts}"
 gcs_prefix="${GCS_PREFIX:-prod}"
-provider_mode="${PROVIDER_MODE:-live}"
+provider_mode="${PROVIDER_MODE:-mock}"
 jwt_secret_name="${JWT_SECRET_NAME:-flaude-jwt-secret}"
 db_url_secret_name="${DB_URL_SECRET_NAME:-flaude-db-url}"
+db_password_secret_name="${DB_PASSWORD_SECRET_NAME:-flaude-db-password}"
+cloudsql_instance="${CLOUDSQL_INSTANCE:-flaude-pg}"
+cloudsql_database_version="${CLOUDSQL_DATABASE_VERSION:-POSTGRES_16}"
+cloudsql_tier="${CLOUDSQL_TIER:-db-f1-micro}"
+cloudsql_edition="${CLOUDSQL_EDITION:-enterprise}"
+db_name="${DB_NAME:-flaude}"
+db_user="${DB_USER:-flaudeapp}"
 openai_api_key_secret_name="${OPENAI_API_KEY_SECRET_NAME:-flaude-openai-key}"
 anthropic_api_key_secret_name="${ANTHROPIC_API_KEY_SECRET_NAME:-flaude-anthropic-key}"
 google_api_key_secret_name="${GOOGLE_API_KEY_SECRET_NAME:-flaude-gemini-key}"
@@ -46,6 +55,53 @@ build_tag() {
   git rev-parse --short HEAD 2>/dev/null || echo latest
 }
 
+secret_exists() {
+  gcloud secrets describe "$1" --project "${project_id}" >/dev/null 2>&1
+}
+
+create_or_update_secret() {
+  local secret_name="$1"
+  local secret_value="$2"
+
+  if ! secret_exists "${secret_name}"; then
+    printf "%s" "${secret_value}" | gcloud secrets create "${secret_name}" \
+      --data-file=- \
+      --replication-policy="automatic" \
+      --project "${project_id}" >/dev/null
+    return
+  fi
+
+  printf "%s" "${secret_value}" | gcloud secrets versions add "${secret_name}" \
+    --data-file=- \
+    --project "${project_id}" >/dev/null
+}
+
+cloudsql_connection_name() {
+  gcloud sql instances describe "${cloudsql_instance}" \
+    --project "${project_id}" \
+    --format='value(connectionName)'
+}
+
+secret_bindings_csv() {
+  local bindings=(
+    "FLAUDE_JWT_SECRET=${jwt_secret_name}:latest"
+    "FLAUDE_DB_URL=${db_url_secret_name}:latest"
+  )
+
+  if secret_exists "${openai_api_key_secret_name}"; then
+    bindings+=("FLAUDE_OPENAI_API_KEY=${openai_api_key_secret_name}:latest")
+  fi
+  if secret_exists "${anthropic_api_key_secret_name}"; then
+    bindings+=("FLAUDE_ANTHROPIC_API_KEY=${anthropic_api_key_secret_name}:latest")
+  fi
+  if secret_exists "${google_api_key_secret_name}"; then
+    bindings+=("FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY=${google_api_key_secret_name}:latest")
+  fi
+
+  local IFS=","
+  echo "${bindings[*]}"
+}
+
 print_env() {
   cat <<EOF
 PROJECT_ID=${project_id}
@@ -53,11 +109,20 @@ REGION=${region}
 REPOSITORY=${repository}
 API_SERVICE=${api_service}
 WORKER_SERVICE=${worker_service}
+API_SERVICE_ACCOUNT=${api_service_account}
+WORKER_SERVICE_ACCOUNT=${worker_service_account}
 ARTIFACT_BUCKET=${artifact_bucket}
 GCS_PREFIX=${gcs_prefix}
 PROVIDER_MODE=${provider_mode}
 JWT_SECRET_NAME=${jwt_secret_name}
 DB_URL_SECRET_NAME=${db_url_secret_name}
+DB_PASSWORD_SECRET_NAME=${db_password_secret_name}
+CLOUDSQL_INSTANCE=${cloudsql_instance}
+CLOUDSQL_DATABASE_VERSION=${cloudsql_database_version}
+CLOUDSQL_TIER=${cloudsql_tier}
+CLOUDSQL_EDITION=${cloudsql_edition}
+DB_NAME=${db_name}
+DB_USER=${db_user}
 OPENAI_API_KEY_SECRET_NAME=${openai_api_key_secret_name}
 ANTHROPIC_API_KEY_SECRET_NAME=${anthropic_api_key_secret_name}
 GOOGLE_API_KEY_SECRET_NAME=${google_api_key_secret_name}
