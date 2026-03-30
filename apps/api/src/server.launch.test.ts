@@ -293,6 +293,47 @@ describe("Flaude launch safeguards", () => {
     expect(markReadResponse.statusCode).toBe(200);
     expect(markReadResponse.json()).toMatchObject({ ok: true });
 
+    await waitFor(async () => {
+      const deliveriesResponse = await app.inject({
+        headers: authHeader(registerBody.tokens.accessToken),
+        method: "GET",
+        url: `/v1/notification-deliveries?workspaceId=${registerBody.currentWorkspaceId}&limit=10`,
+      });
+      if (deliveriesResponse.statusCode !== 200) {
+        return false;
+      }
+
+      const deliveriesBody = deliveriesResponse.json() as {
+        currentDeviceDeliveries: Array<{ delivery: { attemptCount: number; status: string } }>;
+        workspaceDeliveries: Array<{ delivery: { attemptCount: number; status: string } }>;
+      };
+      return deliveriesBody.workspaceDeliveries.length > 0 && deliveriesBody.currentDeviceDeliveries.length > 0;
+    });
+
+    const deliveriesResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/notification-deliveries?workspaceId=${registerBody.currentWorkspaceId}&limit=10`,
+    });
+    expect(deliveriesResponse.statusCode).toBe(200);
+    expect(deliveriesResponse.json()).toMatchObject({
+      currentDeviceDeliveries: expect.arrayContaining([
+        expect.objectContaining({
+          delivery: expect.objectContaining({
+            attemptCount: expect.any(Number),
+            status: expect.any(String),
+          }),
+        }),
+      ]),
+      workspaceDeliveries: expect.arrayContaining([
+        expect.objectContaining({
+          delivery: expect.objectContaining({
+            attemptCount: expect.any(Number),
+          }),
+        }),
+      ]),
+    });
+
     const usageResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "GET",

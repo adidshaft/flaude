@@ -923,6 +923,27 @@ export async function buildServer(configInput?: AppConfig) {
     };
   });
 
+  app.get("/v1/notification-deliveries", async (request) => {
+    const auth = await authenticate(request);
+    const workspaceId = getQueryParam(request, "workspaceId", null);
+    if (!workspaceId) {
+      throwApiError(request, 400, "workspace_required", "Workspace is required.");
+    }
+    await requireWorkspace(request, workspaceId);
+    const requestedLimit = Number.parseInt(getQueryParam(request, "limit", "20"), 10);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 50) : 20;
+
+    const [workspaceDeliveries, currentDeviceDeliveries] = await Promise.all([
+      store.listNotificationDeliveriesByWorkspace(workspaceId, limit),
+      store.listNotificationDeliveriesByDevice(auth.user.id, auth.session.deviceId, limit, workspaceId),
+    ]);
+
+    return {
+      currentDeviceDeliveries,
+      workspaceDeliveries,
+    };
+  });
+
   app.post("/v1/notifications/:id/read", async (request) => {
     const auth = await authenticate(request);
     await store.markNotificationRead(getRouteParam(request, "id"), auth.user.id);

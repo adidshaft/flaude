@@ -32,6 +32,20 @@ function toneForSeverity(severity: string): "danger" | "neutral" | "primary" | "
   return "neutral";
 }
 
+function toneForDeliveryStatus(status: string): "danger" | "neutral" | "primary" | "success" | "warning" {
+  const normalized = status.toLowerCase();
+  if (normalized === "delivered") {
+    return "success";
+  }
+  if (normalized === "failed") {
+    return "danger";
+  }
+  if (normalized === "processing" || normalized === "pending") {
+    return "warning";
+  }
+  return "neutral";
+}
+
 export default function MoreScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -49,6 +63,12 @@ export default function MoreScreen() {
     enabled: Boolean(meQuery.data?.user.id),
     queryFn: () => api.fetchNotificationDevices(),
     queryKey: ["notificationDevices"],
+  });
+  const notificationDeliveriesQuery = useQuery({
+    enabled: Boolean(workspaceId),
+    queryFn: () => api.fetchNotificationDeliveries(workspaceId!),
+    queryKey: ["notificationDeliveries", workspaceId],
+    retry: false,
   });
   const providerKeysQuery = useQuery({
     enabled: Boolean(workspaceId),
@@ -95,6 +115,9 @@ export default function MoreScreen() {
   );
   const providerKeys = providerKeysQuery.data?.providerKeys ?? [];
   const notificationDevices = notificationDevicesQuery.data?.devices ?? [];
+  const notificationDeliveries = notificationDeliveriesQuery.data ?? null;
+  const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
+  const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
   const adminWorkspace = adminWorkspaceQuery.data ?? null;
   const adminAccessMessage =
@@ -346,6 +369,66 @@ export default function MoreScreen() {
         <ActionButton onPress={() => void disconnectCurrentDevice()} tone="secondary">
           Disconnect this device
         </ActionButton>
+      </Card>
+
+      <Card>
+        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Delivery history</Text>
+        <Muted>Recent push delivery attempts stay visible for the selected workspace and this phone, so failures are easier to explain and retry safely.</Muted>
+        <Divider />
+        {notificationDeliveries ? (
+          <>
+            <MetricGrid>
+              <MetricCard label="Workspace deliveries" tone="primary" value={workspaceDeliveries.length} />
+              <MetricCard label="This device" tone="success" value={currentDeviceDeliveries.length} />
+            </MetricGrid>
+            <SectionTitle eyebrow="Workspace" title="Recent deliveries" detail="Latest notification deliveries for the active workspace." />
+            {workspaceDeliveries.slice(0, 4).map((delivery) => (
+              <Card key={delivery.delivery.id}>
+                <InlineRow>
+                  <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>{delivery.delivery.status}</Pill>
+                  <Pill tone="neutral">{delivery.delivery.attemptCount} attempts</Pill>
+                </InlineRow>
+                <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{delivery.notification.title}</Text>
+                <Muted>{delivery.notification.body}</Muted>
+                <Muted>
+                  {delivery.device.platform} device {delivery.device.pushTokenHint}
+                </Muted>
+                <Muted>
+                  {delivery.delivery.lastAttemptAt ? `Last attempt ${formatRelativeTime(delivery.delivery.lastAttemptAt)}` : "No attempt recorded yet."}
+                </Muted>
+                {delivery.delivery.lastError ? <Muted>{delivery.delivery.lastError}</Muted> : null}
+                {delivery.attempts.slice(0, 2).map((attempt) => (
+                  <Card key={attempt.id}>
+                    <InlineRow>
+                      <Pill tone={toneForDeliveryStatus(attempt.outcome)}>{attempt.outcome}</Pill>
+                      <Pill tone="neutral">{attempt.provider}</Pill>
+                    </InlineRow>
+                    <Muted>{attempt.requestId ?? "No provider request id"}</Muted>
+                    <Muted>{formatRelativeTime(attempt.startedAt)}</Muted>
+                    {attempt.errorMessage ? <Muted>{attempt.errorMessage}</Muted> : null}
+                  </Card>
+                ))}
+              </Card>
+            ))}
+            {!workspaceDeliveries.length ? <Muted>No workspace delivery history yet.</Muted> : null}
+            <SectionTitle eyebrow="Device" title="This phone" detail="Deliveries targeted at the currently signed-in device session." />
+            {currentDeviceDeliveries.slice(0, 4).map((delivery) => (
+              <Card key={delivery.delivery.id}>
+                <InlineRow>
+                  <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>{delivery.delivery.status}</Pill>
+                  <Pill tone="neutral">{delivery.delivery.attemptCount} attempts</Pill>
+                </InlineRow>
+                <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{delivery.notification.title}</Text>
+                <Muted>{delivery.notification.body}</Muted>
+                <Muted>{delivery.delivery.lastError ?? delivery.device.pushTokenHint}</Muted>
+                <Muted>{formatRelativeTime(delivery.notification.createdAt)}</Muted>
+              </Card>
+            ))}
+            {!currentDeviceDeliveries.length ? <Muted>No device delivery history yet.</Muted> : null}
+          </>
+        ) : (
+          <Muted>{notificationDeliveriesQuery.error instanceof Error ? notificationDeliveriesQuery.error.message : "Delivery history loads when a workspace is selected."}</Muted>
+        )}
       </Card>
 
       <Card>

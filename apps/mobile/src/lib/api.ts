@@ -124,6 +124,74 @@ export type ApiAdminWorkspace = {
   };
 };
 
+export type ApiNotificationDeliveryAttempt = {
+  deliveryId: string;
+  deviceId: string;
+  errorMessage: string | null;
+  finishedAt: string | null;
+  id: string;
+  notificationId: string;
+  outcome: "started" | "delivered" | "skipped" | "failed";
+  provider: "expo" | "unsupported";
+  requestId: string | null;
+  response: Record<string, unknown>;
+  startedAt: string;
+  userId: string;
+  workspaceId: string;
+};
+
+export type ApiNotificationDelivery = {
+  attempts: ApiNotificationDeliveryAttempt[];
+  delivery: {
+    attemptCount: number;
+    createdAt: string;
+    deliveredAt: string | null;
+    deviceId: string;
+    id: string;
+    lastAttemptAt: string | null;
+    lastError: string | null;
+    lastResponse: Record<string, unknown>;
+    notificationId: string;
+    skippedAt: string | null;
+    status: "pending" | "processing" | "delivered" | "skipped" | "failed";
+    updatedAt: string;
+    userId: string;
+    workspaceId: string;
+  };
+  device: {
+    appVersion: string | null;
+    createdAt: string;
+    deviceId: string;
+    id: string;
+    lastSeenAt: string;
+    locale: string | null;
+    platform: "ios" | "android" | "web";
+    pushTokenHint: string;
+    revokedAt: string | null;
+    updatedAt: string;
+    userId: string;
+    workspaceId: string | null;
+  };
+  notification: {
+    body: string;
+    createdAt: string;
+    entityId: string;
+    entityType: "job" | "workspace" | "chat_session";
+    id: string;
+    kind: "job" | "usage" | "policy" | "security";
+    payload: Record<string, unknown>;
+    readAt: string | null;
+    title: string;
+    userId: string;
+    workspaceId: string;
+  };
+};
+
+export type ApiNotificationDeliveryHistory = {
+  currentDeviceDeliveries: ApiNotificationDelivery[];
+  workspaceDeliveries: ApiNotificationDelivery[];
+};
+
 let refreshInFlight: Promise<void> | null = null;
 
 function buildHeaders(options: RequestOptions) {
@@ -264,6 +332,10 @@ export const api = {
       user: { email: string; id: string; name: string; role: string };
       workspaces: Array<{ id: string; name: string; status: string }>;
     }>("/v1/me"),
+  fetchNotificationDeliveries: (workspaceId: string, limit = 20) =>
+    request<ApiNotificationDeliveryHistory>(
+      `/v1/notification-deliveries?workspaceId=${encodeURIComponent(workspaceId)}&limit=${encodeURIComponent(String(limit))}`,
+    ),
   fetchNotifications: (workspaceId: string | null) =>
     request<{
       notifications: Array<{

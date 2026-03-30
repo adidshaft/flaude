@@ -16,6 +16,7 @@
 - policy-block counts
 - sandbox timeout and kill counts
 - notification delivery failures
+- notification delivery history visibility
 - execution manifest path and artifact manifest path
 - workspace cleanup failures and retained run roots
 - worker health endpoint and minimum-instance status
@@ -57,10 +58,11 @@
 1. Run the API integration suite and confirm step-up, suspend, notification, idempotency, and artifact-access coverage passes.
 2. Verify workspace suspension blocks dashboard actions, deploys, provider-key operations, and admin edits from non-owners.
 3. Confirm notification-device registration, revocation, and deep-link routing still behave correctly after auth refresh or app reinstall.
-4. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
-5. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
-6. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm.
-7. Review the current release constraints before any store submission or billing change.
+4. Confirm `/v1/notification-deliveries` returns workspace-scoped and current-device-scoped history with redacted payloads.
+5. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
+6. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
+7. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm.
+8. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 
@@ -100,6 +102,7 @@ Example deploy:
 - The launch-readiness integration coverage lives in `apps/api/src/server.test.ts` and `apps/api/src/server.launch.test.ts`.
 - Shared API test setup lives in `apps/api/src/test-helpers.ts`.
 - Mobile notification routing and registration helpers live in `apps/mobile/src/lib/notifications.ts`, `apps/mobile/src/lib/notification-device.ts`, and their tests.
+- Mobile notification delivery history UI and API client coverage live in `apps/mobile/app/(tabs)/more.tsx` and `apps/mobile/src/lib/api.test.ts`.
 - Mobile dashboard helpers for jobs and usage live in `apps/mobile/src/lib/dashboard.ts`, `apps/mobile/src/lib/jobs.ts`, and `apps/mobile/src/lib/usage.ts` with corresponding tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.
 - Deployment scaffolding lives in `Dockerfile.api`, `Dockerfile.worker`, `deploy/gcp/cloudbuild.yaml`, `deploy/gcp/deploy-api.sh`, and `deploy/gcp/deploy-worker.sh`.
