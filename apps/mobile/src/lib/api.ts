@@ -440,6 +440,7 @@ export const api = {
       usageSummary: {
         dailyBudgetCents: number;
         estimatedCostCents: number;
+        estimatedTokens: number;
         settledTokens: number;
         settledCostCents: number;
         dailyTokenLimit: number;

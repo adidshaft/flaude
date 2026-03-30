@@ -2,23 +2,33 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
-import { Card, Field, InlineRow, Pill, Screen, SectionTitle, ActionButton, Muted } from "../../src/components/primitives";
+import {
+  ActionButton,
+  Card,
+  Field,
+  InlineRow,
+  MetricCard,
+  MetricGrid,
+  Muted,
+  Pill,
+  Screen,
+  SectionTitle,
+} from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
+import { formatCompactNumber, formatMoney } from "../../src/lib/dashboard";
+import {
+  getProviderActionLabel,
+  getProviderAvailabilityLabel,
+  getProviderAvailabilityTone,
+  getProviderCostLabel,
+  getProviderCredentialSourceLabel,
+  getProviderPickerLabel,
+  getProviderRequestPathLabel,
+  getProviderStatusTone,
+  getRuntimeModeLabel,
+} from "../../src/lib/provider-readiness";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useSessionStore } from "../../src/state/session";
-
-function toneForProviderStatus(status: string): "danger" | "neutral" | "primary" | "success" | "warning" {
-  if (status === "enabled") {
-    return "success";
-  }
-  if (status === "beta") {
-    return "primary";
-  }
-  if (status === "disabled") {
-    return "warning";
-  }
-  return "neutral";
-}
 
 export default function ChatScreen() {
   const queryClient = useQueryClient();
@@ -32,6 +42,12 @@ export default function ChatScreen() {
   const providersQuery = useQuery({
     queryFn: () => api.fetchProviderCatalog(workspaceId),
     queryKey: ["providerCatalog", workspaceId],
+  });
+  const usageQuery = useQuery({
+    enabled: Boolean(workspaceId),
+    queryFn: () => api.fetchUsage(workspaceId!),
+    queryKey: ["usage", workspaceId],
+    refetchInterval: 10_000,
   });
 
   const [draft, setDraft] = useState("Design a safe mobile-first coding flow for this workspace.");
@@ -82,7 +98,6 @@ export default function ChatScreen() {
   }, [chatSessionId, queryClient, realtime.latest]);
 
   const availableModels = providersQuery.data?.providers ?? [];
-  const runtimeMode = providersQuery.data?.runtimeMode ?? "mock";
   const selectedModel = useMemo(() => {
     const [providerId, modelId] = (selectedProviderModel ?? "mock::mock/ship-fast").split("::");
     return { modelId, providerId };
@@ -91,15 +106,29 @@ export default function ChatScreen() {
     availableModels.find(
       (provider) => provider.providerId === selectedModel.providerId && provider.modelId === selectedModel.modelId,
     ) ?? null;
+  const canSubmit =
+    Boolean(draft.trim()) &&
+    !sending &&
+    !providersQuery.isLoading &&
+    !providersQuery.isError &&
+    Boolean(selectedCatalogEntry?.readiness.available);
+  const budgetRemainingCents =
+    usageQuery.data?.thresholds.budgetRemainingCents ??
+    ((overviewQuery.data?.usageSummary?.dailyBudgetCents ?? 0) - (overviewQuery.data?.usageSummary?.estimatedCostCents ?? 0));
+  const tokensRemaining =
+    usageQuery.data?.thresholds.tokensRemaining ??
+    ((overviewQuery.data?.usageSummary?.dailyTokenLimit ?? 0) - (overviewQuery.data?.usageSummary?.estimatedTokens ?? 0));
+  const pendingSpendCents = usageQuery.data?.reconciliation.pendingEstimatedCostCents ?? 0;
+  const pendingTokens = usageQuery.data?.reconciliation.pendingEstimatedTokens ?? 0;
 
   async function ensureChatSession() {
-    if (chatSessionId || !workspaceId) {
+    if (chatSessionId || !workspaceId || !selectedCatalogEntry) {
       return chatSessionId;
     }
     const created = await api.createChatSession(workspaceId, {
-      modelId: selectedModel.modelId,
+      modelId: selectedCatalogEntry.modelId,
       projectId: overviewQuery.data?.projects[0]?.id ?? null,
-      providerId: selectedModel.providerId,
+      providerId: selectedCatalogEntry.providerId,
       title: "Mobile workspace chat",
     });
     setChatSessionId(created.chatSession.id);
@@ -107,7 +136,7 @@ export default function ChatScreen() {
   }
 
   async function submit() {
-    if (sending) {
+    if (!canSubmit) {
       return;
     }
 
@@ -137,30 +166,78 @@ export default function ChatScreen() {
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Provider / model</Text>
         <InlineRow>
-          <Pill tone={runtimeMode === "live" ? "success" : "warning"}>{runtimeMode} runtime</Pill>
-          {selectedCatalogEntry ? <Pill tone={toneForProviderStatus(selectedCatalogEntry.status)}>{selectedCatalogEntry.status}</Pill> : null}
-          {selectedCatalogEntry ? <Pill tone="neutral">{selectedCatalogEntry.readiness.requestPath}</Pill> : null}
+          <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
+            {providersQuery.isLoading
+              ? "Checking providers"
+              : providersQuery.isError
+                ? "Provider sync failed"
+                : getRuntimeModeLabel(providersQuery.data?.runtimeMode ?? "mock")}
+          </Pill>
+          {selectedCatalogEntry ? (
+            <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
+              {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
+            </Pill>
+          ) : null}
+          {selectedCatalogEntry ? (
+            <Pill tone={getProviderStatusTone(selectedCatalogEntry.status)}>
+              {getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)}
+            </Pill>
+          ) : null}
         </InlineRow>
         <InlineRow>
           {availableModels.map((provider) => (
             <ActionButton
               key={provider.modelId}
-              disabled={provider.status === "disabled"}
               onPress={() => setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`)}
-              tone={selectedProviderModel === `${provider.providerId}::${provider.modelId}` ? "primary" : "secondary"}
+              tone={
+                selectedProviderModel === `${provider.providerId}::${provider.modelId}`
+                  ? provider.readiness.available
+                    ? "primary"
+                    : "danger"
+                  : "secondary"
+              }
             >
-              {provider.providerId}: {provider.status === "disabled" ? "disabled" : provider.label}
+              {getProviderPickerLabel(provider)}
             </ActionButton>
           ))}
         </InlineRow>
         {selectedCatalogEntry ? (
           <>
-            <Muted>{selectedCatalogEntry.readiness.summary}</Muted>
+            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{selectedCatalogEntry.label}</Text>
+            <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted>
             <Muted>
-              Credential source: {selectedCatalogEntry.credentialSource} · Cost tier: {selectedCatalogEntry.costTier}
+              {getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · {getProviderCostLabel(selectedCatalogEntry.costTier)} ·{" "}
+              {formatCompactNumber(selectedCatalogEntry.capabilities.maxInputTokens)} input tokens max
             </Muted>
           </>
         ) : null}
+        {providersQuery.isError ? <Muted>Provider readiness could not be refreshed. Retry from the controls screen before sending.</Muted> : null}
+        <MetricGrid>
+          <MetricCard
+            detail={usageQuery.isLoading ? "Refreshing workspace spend" : `${formatMoney(Math.max(pendingSpendCents, 0))} still pending`}
+            label="Budget left"
+            tone={budgetRemainingCents <= 0 ? "danger" : budgetRemainingCents < 500 ? "warning" : "success"}
+            value={formatMoney(Math.max(budgetRemainingCents, 0))}
+          />
+          <MetricCard
+            detail={pendingTokens > 0 ? `${formatCompactNumber(pendingTokens)} pending tokens` : "Includes current estimates"}
+            label="Tokens left"
+            tone={tokensRemaining <= 0 ? "danger" : tokensRemaining < 20_000 ? "warning" : "success"}
+            value={formatCompactNumber(Math.max(tokensRemaining, 0))}
+          />
+          <MetricCard
+            detail={selectedCatalogEntry ? selectedCatalogEntry.providerId : "Select a provider"}
+            label="Cost posture"
+            tone={
+              selectedCatalogEntry?.costTier === "high"
+                ? "warning"
+                : selectedCatalogEntry?.costTier === "medium"
+                  ? "primary"
+                  : "success"
+            }
+            value={selectedCatalogEntry ? getProviderCostLabel(selectedCatalogEntry.costTier) : "Waiting"}
+          />
+        </MetricGrid>
       </Card>
 
       <Card>
@@ -183,7 +260,11 @@ export default function ChatScreen() {
 
       <Card>
         <Field multiline onChangeText={setDraft} value={draft} />
-        <ActionButton disabled={sending || selectedCatalogEntry?.status === "disabled"} onPress={() => void submit()}>
+        {!selectedCatalogEntry ? <Muted>Select a provider before sending.</Muted> : null}
+        {selectedCatalogEntry && !selectedCatalogEntry.readiness.available ? (
+          <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted>
+        ) : null}
+        <ActionButton disabled={!canSubmit} onPress={() => void submit()}>
           {sending ? "Sending..." : "Send chat turn"}
         </ActionButton>
       </Card>

@@ -6,16 +6,18 @@ describe("mobile dashboard helpers", () => {
     const summary = summarizeUsage({
       dailyBudgetCents: 1_000,
       dailyTokenLimit: 1_000,
-      estimatedCostCents: 700,
-      estimatedTokens: 500,
+      estimatedCostCents: 930,
+      estimatedTokens: 920,
       settledCostCents: 850,
       settledTokens: 850,
     });
 
     expect(summary.budgetState).toBe("warning");
     expect(summary.tokenState).toBe("warning");
-    expect(summary.budgetRemainingCents).toBe(150);
-    expect(summary.overspendCents).toBe(-150);
+    expect(summary.budgetRemainingCents).toBe(70);
+    expect(summary.overspendCents).toBe(80);
+    expect(summary.forecastCostCents).toBe(930);
+    expect(summary.forecastTokens).toBe(920);
     expect(formatMoney(summary.settledCostCents)).toBe("$8.50");
   });
 

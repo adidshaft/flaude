@@ -67,16 +67,16 @@ export default function HomeScreen() {
         </Muted>
         <MetricGrid>
           <MetricCard
-            detail={`${formatMoney(usage.estimatedCostCents)} estimated today`}
-            label="Settled spend"
+            detail={`${formatMoney(usage.settledCostCents)} settled so far`}
+            label="Forecast spend"
             tone={usage.budgetState}
-            value={formatMoney(usage.settledCostCents)}
+            value={formatMoney(usage.forecastCostCents)}
           />
           <MetricCard
             detail={`${formatCompactNumber(usage.tokenRemaining)} tokens left`}
-            label="Daily tokens"
+            label="Forecast tokens"
             tone={usage.tokenState}
-            value={formatCompactNumber(usage.settledTokens)}
+            value={formatCompactNumber(usage.forecastTokens)}
           />
           <MetricCard
             detail={`${formatCompactNumber(jobSummary.completedCount)} complete, ${formatCompactNumber(jobSummary.failedCount)} failed`}
@@ -86,13 +86,13 @@ export default function HomeScreen() {
           />
         </MetricGrid>
         <ProgressBar
-          detail={`${formatMoney(usage.settledCostCents)} of ${formatMoney(data?.usageSummary?.dailyBudgetCents ?? 0)} used`}
+          detail={`${formatMoney(usage.forecastCostCents)} of ${formatMoney(data?.usageSummary?.dailyBudgetCents ?? 0)} forecast`}
           label="Budget"
           tone={usage.budgetState}
           value={usage.budgetUsageRatio}
         />
         <ProgressBar
-          detail={`${formatCompactNumber(usage.settledTokens)} of ${formatCompactNumber(usage.tokenLimit)} settled`}
+          detail={`${formatCompactNumber(usage.forecastTokens)} of ${formatCompactNumber(usage.tokenLimit)} forecast`}
           label="Tokens"
           tone={usage.tokenState}
           value={usage.tokenUsageRatio}

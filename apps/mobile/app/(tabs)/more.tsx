@@ -19,6 +19,15 @@ import {
 } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime } from "../../src/lib/dashboard";
+import {
+  getProviderActionLabel,
+  getProviderAvailabilityLabel,
+  getProviderAvailabilityTone,
+  getProviderCredentialSourceLabel,
+  getProviderRequestPathLabel,
+  getProviderStatusTone,
+  getRuntimeModeLabel,
+} from "../../src/lib/provider-readiness";
 import { useSessionStore } from "../../src/state/session";
 
 function toneForSeverity(severity: string): "danger" | "neutral" | "primary" | "success" | "warning" {
@@ -41,19 +50,6 @@ function toneForDeliveryStatus(status: string): "danger" | "neutral" | "primary"
     return "danger";
   }
   if (normalized === "processing" || normalized === "pending") {
-    return "warning";
-  }
-  return "neutral";
-}
-
-function toneForProviderStatus(status: string): "danger" | "neutral" | "primary" | "success" | "warning" {
-  if (status === "enabled") {
-    return "success";
-  }
-  if (status === "beta") {
-    return "primary";
-  }
-  if (status === "disabled") {
     return "warning";
   }
   return "neutral";
@@ -345,20 +341,23 @@ export default function MoreScreen() {
         <Muted>Runtime mode, workspace BYOK, and platform-managed credentials all show up here before anyone spends real tokens.</Muted>
         <Divider />
         <InlineRow>
-          <Pill tone={runtimeMode === "live" ? "success" : "warning"}>{runtimeMode} runtime</Pill>
+          <Pill tone={runtimeMode === "live" ? "success" : "warning"}>{getRuntimeModeLabel(runtimeMode)}</Pill>
           <Pill tone="neutral">{providerCatalog.filter((provider) => provider.readiness.available).length} ready</Pill>
         </InlineRow>
         {providerCatalog.map((provider) => (
           <Card key={provider.modelId}>
             <InlineRow>
               <Pill tone="primary">{provider.providerId}</Pill>
-              <Pill tone={toneForProviderStatus(provider.status)}>{provider.status}</Pill>
-              <Pill tone="neutral">{provider.readiness.requestPath}</Pill>
+              <Pill tone={getProviderStatusTone(provider.status)}>{getProviderAvailabilityLabel(provider.readiness)}</Pill>
+              <Pill tone={getProviderAvailabilityTone(provider.readiness)}>
+                {getProviderRequestPathLabel(provider.readiness.requestPath)}
+              </Pill>
             </InlineRow>
             <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{provider.label}</Text>
-            <Muted>{provider.readiness.summary}</Muted>
+            <Muted>{getProviderActionLabel(provider.readiness)}</Muted>
             <Muted>
-              Credential source: {provider.credentialSource} · BYOK {provider.readiness.workspaceByokAvailable ? "present" : "missing"} · Platform key{" "}
+              {getProviderCredentialSourceLabel(provider.credentialSource)} · BYOK{" "}
+              {provider.readiness.workspaceByokAvailable ? "present" : "missing"} · Platform key{" "}
               {provider.readiness.environmentManagedAvailable ? "present" : "missing"}
             </Muted>
           </Card>

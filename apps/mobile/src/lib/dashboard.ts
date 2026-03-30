@@ -137,21 +137,25 @@ export function summarizeUsage(summary: UsageSummary) {
   const settledTokens = summary?.settledTokens ?? 0;
   const estimatedTokens = summary?.estimatedTokens ?? settledTokens;
   const tokenLimit = summary?.dailyTokenLimit ?? 0;
-  const budgetRemainingCents = budgetCents - settledCostCents;
-  const tokenRemaining = tokenLimit - settledTokens;
+  const forecastCostCents = Math.max(settledCostCents, estimatedCostCents);
+  const forecastTokens = Math.max(settledTokens, estimatedTokens);
+  const budgetRemainingCents = budgetCents - forecastCostCents;
+  const tokenRemaining = tokenLimit - forecastTokens;
 
   return {
     budgetRemainingCents,
-    budgetState: getUsageTone(settledCostCents, budgetCents),
-    budgetUsageRatio: budgetCents > 0 ? settledCostCents / budgetCents : 0,
+    budgetState: getUsageTone(forecastCostCents, budgetCents),
+    budgetUsageRatio: budgetCents > 0 ? forecastCostCents / budgetCents : 0,
     estimatedCostCents,
     estimatedTokens,
+    forecastCostCents,
+    forecastTokens,
     overspendCents: estimatedCostCents - settledCostCents,
     settledCostCents,
     settledTokens,
     tokenRemaining,
-    tokenState: getUsageTone(settledTokens, tokenLimit),
-    tokenUsageRatio: tokenLimit > 0 ? settledTokens / tokenLimit : 0,
+    tokenState: getUsageTone(forecastTokens, tokenLimit),
+    tokenUsageRatio: tokenLimit > 0 ? forecastTokens / tokenLimit : 0,
     tokenLimit,
   };
 }
