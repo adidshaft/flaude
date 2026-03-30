@@ -6,11 +6,13 @@ import {
   type ExecutionConfig,
 } from "@flaude/execution";
 import { streamChatResponse, type RuntimeProviderConfig } from "@flaude/runtime";
+import { decryptSecret } from "@flaude/security";
 
 type OrchestratorConfig = {
   store: FlaudeStore;
   runtimeConfig: RuntimeProviderConfig;
   executionConfig: ExecutionConfig;
+  encryptionSecret: string;
   pollIntervalMs?: number;
   previewBasePath?: string;
 };
@@ -207,10 +209,13 @@ async function handleChatJob(
 
   const messages = await config.store.listChatMessages(chatSession.id);
   const prompt = String(job.payload.prompt ?? "");
+  const providerId = job.providerId ?? chatSession.providerId;
+  const workspaceProviderKeyRecord =
+    providerId === "mock" ? null : await config.store.getProviderKey(job.workspaceId, providerId);
 
   const result = await streamChatResponse(
     {
-      providerId: job.providerId ?? chatSession.providerId,
+      providerId,
       modelId: job.modelId ?? chatSession.modelId,
       prompt,
       history: messages,
@@ -229,6 +234,11 @@ async function handleChatJob(
           delta: chunk,
         },
       });
+    },
+    {
+      workspaceProviderKey: workspaceProviderKeyRecord
+        ? decryptSecret(workspaceProviderKeyRecord.secretCiphertext, config.encryptionSecret)
+        : null,
     },
   );
 

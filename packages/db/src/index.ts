@@ -10,6 +10,7 @@ import type {
   JobStatus,
   JobType,
   Notification,
+  NotificationDevice,
   Project,
   ProjectFile,
   ProviderId,
@@ -51,6 +52,22 @@ type ProviderKeyRecord = {
   secretHint: string;
   createdAt: string;
   updatedAt: string;
+};
+
+type NotificationDeviceRecord = {
+  id: string;
+  userId: string;
+  deviceId: string;
+  workspaceId: string | null;
+  platform: NotificationDevice["platform"];
+  pushTokenCiphertext: string;
+  pushTokenHint: string;
+  appVersion: string | null;
+  locale: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastSeenAt: string;
+  revokedAt: string | null;
 };
 
 type ArtifactRecord = {
@@ -365,6 +382,23 @@ export class FlaudeStore {
         read_at text,
         created_at text not null,
         payload jsonb not null default '{}'::jsonb
+      );
+
+      create table if not exists notification_devices (
+        id text primary key,
+        user_id text not null,
+        device_id text not null,
+        workspace_id text,
+        platform text not null,
+        push_token_ciphertext text not null,
+        push_token_hint text not null,
+        app_version text,
+        locale text,
+        created_at text not null,
+        updated_at text not null,
+        last_seen_at text not null,
+        revoked_at text,
+        unique(user_id, device_id)
       );
 
       create table if not exists risk_events (
@@ -1446,6 +1480,135 @@ export class FlaudeStore {
     ]);
   }
 
+  async upsertNotificationDevice(
+    record: Omit<NotificationDeviceRecord, "id" | "createdAt" | "updatedAt" | "lastSeenAt" | "revokedAt">,
+  ) {
+    const existing = await this.db.query<{ id: string }>(
+      `select id from notification_devices where user_id = $1 and device_id = $2 limit 1`,
+      [record.userId, record.deviceId],
+    );
+    const timestamp = nowIso();
+    const id = existing.rows[0]?.id ?? `notif_device_${randomUUID()}`;
+
+    if (existing.rows[0]) {
+      await this.db.query(
+        `update notification_devices
+           set workspace_id = $3,
+               platform = $4,
+               push_token_ciphertext = $5,
+               push_token_hint = $6,
+               app_version = $7,
+               locale = $8,
+               updated_at = $9,
+               last_seen_at = $9,
+               revoked_at = null
+         where id = $1 and user_id = $2`,
+        [
+          id,
+          record.userId,
+          record.workspaceId,
+          record.platform,
+          record.pushTokenCiphertext,
+          record.pushTokenHint,
+          record.appVersion,
+          record.locale,
+          timestamp,
+        ],
+      );
+    } else {
+      await this.db.query(
+        `insert into notification_devices (
+          id, user_id, device_id, workspace_id, platform, push_token_ciphertext, push_token_hint,
+          app_version, locale, created_at, updated_at, last_seen_at, revoked_at
+        ) values (
+          $1, $2, $3, $4, $5, $6, $7,
+          $8, $9, $10, $11, $12, $13
+        )`,
+        [
+          id,
+          record.userId,
+          record.deviceId,
+          record.workspaceId,
+          record.platform,
+          record.pushTokenCiphertext,
+          record.pushTokenHint,
+          record.appVersion,
+          record.locale,
+          timestamp,
+          timestamp,
+          timestamp,
+          null,
+        ],
+      );
+    }
+
+    return this.getNotificationDevice(record.userId, record.deviceId);
+  }
+
+  async listNotificationDevices(userId: string) {
+    const result = await this.db.query<{
+      id: string;
+      user_id: string;
+      device_id: string;
+      workspace_id: string | null;
+      platform: NotificationDevice["platform"];
+      push_token_hint: string;
+      app_version: string | null;
+      locale: string | null;
+      created_at: string;
+      updated_at: string;
+      last_seen_at: string;
+      revoked_at: string | null;
+    }>(
+      `select
+         id, user_id, device_id, workspace_id, platform, push_token_hint,
+         app_version, locale, created_at, updated_at, last_seen_at, revoked_at
+       from notification_devices
+       where user_id = $1
+       order by updated_at desc`,
+      [userId],
+    );
+
+    return result.rows.map((row) => this.mapNotificationDevice(row));
+  }
+
+  async getNotificationDevice(userId: string, deviceId: string) {
+    const result = await this.db.query<{
+      id: string;
+      user_id: string;
+      device_id: string;
+      workspace_id: string | null;
+      platform: NotificationDevice["platform"];
+      push_token_ciphertext: string;
+      push_token_hint: string;
+      app_version: string | null;
+      locale: string | null;
+      created_at: string;
+      updated_at: string;
+      last_seen_at: string;
+      revoked_at: string | null;
+    }>(
+      `select * from notification_devices where user_id = $1 and device_id = $2 limit 1`,
+      [userId, deviceId],
+    );
+    const row = result.rows[0];
+    return row
+      ? ({
+          ...this.mapNotificationDevice(row),
+          pushTokenCiphertext: row.push_token_ciphertext,
+        } satisfies NotificationDeviceRecord)
+      : null;
+  }
+
+  async revokeNotificationDevice(userId: string, deviceId: string) {
+    await this.db.query(
+      `update notification_devices
+         set revoked_at = $3, updated_at = $3
+       where user_id = $1 and device_id = $2`,
+      [userId, deviceId, nowIso()],
+    );
+  }
+
   async createRiskEvent(input: CreateRiskEventInput) {
     const riskEvent: RiskEvent = {
       id: `risk_${randomUUID()}`,
@@ -1960,6 +2123,36 @@ export class FlaudeStore {
       lastIp: row.last_ip,
       lastUserAgent: row.last_user_agent,
       riskScore: row.risk_score,
+    };
+  }
+
+  private mapNotificationDevice(row: {
+    id: string;
+    user_id: string;
+    device_id: string;
+    workspace_id: string | null;
+    platform: NotificationDevice["platform"];
+    push_token_hint: string;
+    app_version: string | null;
+    locale: string | null;
+    created_at: string;
+    updated_at: string;
+    last_seen_at: string;
+    revoked_at: string | null;
+  }): NotificationDevice {
+    return {
+      id: row.id,
+      userId: row.user_id,
+      deviceId: row.device_id,
+      workspaceId: row.workspace_id,
+      platform: row.platform,
+      pushTokenHint: row.push_token_hint,
+      appVersion: row.app_version,
+      locale: row.locale,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      lastSeenAt: row.last_seen_at,
+      revokedAt: row.revoked_at,
     };
   }
 }

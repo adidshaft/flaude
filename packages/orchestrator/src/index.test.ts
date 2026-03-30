@@ -85,6 +85,7 @@ describe("@flaude/orchestrator", () => {
       } as unknown as FlaudeStore;
 
       const processed = await processNextJob({
+        encryptionSecret: "test-secret-123456789",
         executionConfig: { storageRoot: root },
         previewBasePath: "/v1",
         runtimeConfig: { forceMock: true },

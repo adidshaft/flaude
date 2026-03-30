@@ -182,15 +182,16 @@ export const api = {
       files: Array<{ content: string; id: string; path: string }>;
       project: { id: string; name: string; previewUrl: string | null; workspaceId: string };
     }>(`/v1/projects/${projectId}`),
-  fetchProviderCatalog: () =>
+  fetchProviderCatalog: (workspaceId?: string | null) =>
     request<{
       providers: Array<{
+        credentialSource?: string;
         label: string;
         modelId: string;
         providerId: string;
         status: string;
       }>;
-    }>("/v1/catalog/providers"),
+    }>(`/v1/catalog/providers${workspaceId ? `?workspaceId=${workspaceId}` : ""}`),
   fetchProviderKeys: (workspaceId: string) =>
     request<{
       providerKeys: Array<{ id: string; label: string; providerId: string; secretHint: string }>;

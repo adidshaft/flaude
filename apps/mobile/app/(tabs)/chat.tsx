@@ -17,8 +17,8 @@ export default function ChatScreen() {
     queryKey: ["overview", workspaceId],
   });
   const providersQuery = useQuery({
-    queryFn: () => api.fetchProviderCatalog(),
-    queryKey: ["providerCatalog"],
+    queryFn: () => api.fetchProviderCatalog(workspaceId),
+    queryKey: ["providerCatalog", workspaceId],
   });
 
   const [draft, setDraft] = useState("Design a safe mobile-first coding flow for this workspace.");

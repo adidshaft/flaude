@@ -6,9 +6,9 @@ import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { jwtVerify, SignJWT } from "jose";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { User } from "@flaude/contracts";
+import type { ProviderId, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
-import { getModelCatalog, estimateTokens } from "@flaude/runtime";
+import { getModelCatalog, getProviderCredentialSummary, estimateTokens } from "@flaude/runtime";
 import { startWorkerLoop } from "@flaude/orchestrator";
 import {
   calculateRiskScore,
@@ -59,6 +59,7 @@ export async function buildServer(configInput?: AppConfig) {
   const jwtSecret = encoder.encode(config.jwtSecret);
   const worker = config.enableEmbeddedWorker
     ? startWorkerLoop({
+        encryptionSecret: config.jwtSecret,
         executionConfig: {
           storageRoot: config.storageRoot,
         },
@@ -188,6 +189,11 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     return { role, workspace };
+  }
+
+  async function getWorkspaceProviderPresence(workspaceId: string) {
+    const keys = await store.listProviderKeys(workspaceId);
+    return new Set(keys.map((entry) => entry.providerId));
   }
 
   function ensureStepUp(request: FastifyRequest) {
@@ -408,9 +414,30 @@ export async function buildServer(configInput?: AppConfig) {
     };
   });
 
-  app.get("/v1/catalog/providers", async () => ({
-    providers: getModelCatalog(config.providerConfig),
-  }));
+  app.get("/v1/catalog/providers", async (request) => {
+    const workspaceId = getQueryParam(request, "workspaceId", null);
+    let workspaceProviderPresence: Set<ProviderId> | null = null;
+    if (workspaceId) {
+      await authenticate(request);
+      await requireWorkspace(request, workspaceId);
+      workspaceProviderPresence = await getWorkspaceProviderPresence(workspaceId);
+    }
+
+    return {
+      providers: getModelCatalog(config.providerConfig).map((model) => {
+        const credentialSummary = getProviderCredentialSummary(model.providerId, config.providerConfig, {
+          workspaceProviderKey:
+            workspaceProviderPresence?.has(model.providerId) ? "workspace-provider-key-configured" : null,
+        });
+
+        return {
+          ...model,
+          credentialSource: credentialSummary.source,
+          status: credentialSummary.configured ? model.status : "disabled",
+        };
+      }),
+    };
+  });
 
   app.get("/v1/workspaces", async (request) => {
     const auth = await authenticate(request);
@@ -839,6 +866,60 @@ export async function buildServer(configInput?: AppConfig) {
   app.post("/v1/notifications/:id/read", async (request) => {
     const auth = await authenticate(request);
     await store.markNotificationRead(getRouteParam(request, "id"), auth.user.id);
+    return { ok: true };
+  });
+
+  app.get("/v1/devices/notifications", async (request) => {
+    const auth = await authenticate(request);
+    return {
+      devices: await store.listNotificationDevices(auth.user.id),
+    };
+  });
+
+  app.post("/v1/devices/notifications", async (request) => {
+    const auth = await authenticate(request);
+    const body = parseBody(request.body, {
+      platform: "platform",
+      pushToken: "pushToken",
+    });
+    const workspaceId =
+      typeof (body as Record<string, unknown>).workspaceId === "string"
+        ? String((body as Record<string, unknown>).workspaceId)
+        : null;
+
+    if (workspaceId) {
+      await requireWorkspace(request, workspaceId);
+    }
+
+    const pushToken = String(body.pushToken);
+    const platform = String(body.platform);
+    if (!["ios", "android", "web"].includes(platform)) {
+      throwApiError(request, 400, "device_platform_invalid", "Platform must be ios, android, or web.");
+    }
+
+    const device = await store.upsertNotificationDevice({
+      appVersion:
+        typeof (body as Record<string, unknown>).appVersion === "string"
+          ? String((body as Record<string, unknown>).appVersion)
+          : null,
+      deviceId: auth.session.deviceId,
+      locale:
+        typeof (body as Record<string, unknown>).locale === "string"
+          ? String((body as Record<string, unknown>).locale)
+          : null,
+      platform: platform as "ios" | "android" | "web",
+      pushTokenCiphertext: encryptSecret(pushToken, config.jwtSecret),
+      pushTokenHint: `${pushToken.slice(0, 6)}...${pushToken.slice(-4)}`,
+      userId: auth.user.id,
+      workspaceId,
+    });
+
+    return { device };
+  });
+
+  app.delete("/v1/devices/notifications/current", async (request) => {
+    const auth = await authenticate(request);
+    await store.revokeNotificationDevice(auth.user.id, auth.session.deviceId);
     return { ok: true };
   });
 

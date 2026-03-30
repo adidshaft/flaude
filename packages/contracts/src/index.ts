@@ -51,6 +51,9 @@ export const deviceContextSchema = z.object({
 });
 export type DeviceContext = z.infer<typeof deviceContextSchema>;
 
+export const devicePlatformSchema = z.enum(["ios", "android", "web"]);
+export type DevicePlatform = z.infer<typeof devicePlatformSchema>;
+
 export const sessionTokensSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
@@ -211,6 +214,22 @@ export const notificationSchema = z.object({
   payload: z.record(z.string(), z.any()).default({}),
 });
 export type Notification = z.infer<typeof notificationSchema>;
+
+export const notificationDeviceSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  deviceId: z.string(),
+  workspaceId: z.string().nullable(),
+  platform: devicePlatformSchema,
+  pushTokenHint: z.string(),
+  appVersion: z.string().nullable(),
+  locale: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  lastSeenAt: z.string(),
+  revokedAt: z.string().nullable(),
+});
+export type NotificationDevice = z.infer<typeof notificationDeviceSchema>;
 
 export const riskEventSchema = z.object({
   id: z.string(),
