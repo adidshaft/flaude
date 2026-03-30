@@ -1,0 +1,17 @@
+.git
+.github
+.turbo
+.vscode
+apps/**/dist
+apps/**/.expo
+apps/**/.metro
+apps/**/coverage
+node_modules
+*.log
+*.local
+.DS_Store
+coverage
+dist
+data
+tmp
+deploy/gcp/*.state
