@@ -78,21 +78,24 @@
 5. Confirm recent notification sends can pass through `receipt_pending` before becoming `delivered`, and that dead Expo tokens are revoked instead of retried forever.
 6. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
 7. Confirm `/v1/catalog/providers?workspaceId=<id>` reports the expected `runtimeMode`, credential sources, and readiness reasons before enabling live traffic.
-8. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
-9. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
-10. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
-11. Confirm the sandbox service is deployed, reports healthy posture, and still rejects unsigned or replayed handoffs.
-12. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
-13. Review the current release constraints before any store submission or billing change.
+8. Confirm `GET /v1/admin/workspaces/:id/runtime-posture` reports activation blockers, review warnings, live-callable provider counts, and the recent-risk summary before any live rollout.
+9. Confirm the mobile/operator risk view stays on bounded `GET /v1/admin/risk-events?workspaceId=<id>&limit=<n>` queries instead of loading unbounded workspace history.
+10. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
+11. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
+12. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
+13. Confirm the sandbox service is deployed, reports healthy posture, and still rejects unsigned or replayed handoffs.
+14. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
+15. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 
 1. Use `GET /v1/admin/workspaces/:id` to inspect the current workspace posture before changing limits.
 2. Use `PATCH /v1/admin/workspaces/:id` for budget/token updates or suspend/reactivate actions.
-3. Use `GET /v1/admin/workspaces/:id/runtime-posture` for the authenticated rollout checklist: worker/API VPC egress, Cloud NAT posture, and image-reference pinning. This endpoint is intentionally admin-only and still requires fresh step-up auth.
-4. Require step-up auth before any admin mutation.
-4. Treat `operator` role as global override and workspace `owner` as workspace-local admin only.
-5. Record a risk event for every suspend/reactivate action.
+3. Use `GET /v1/admin/workspaces/:id/runtime-posture` for the authenticated rollout checklist. It now returns rollout activation data as well as worker/API VPC egress, Cloud NAT posture, image-reference pinning, live-callable provider counts, provider credential posture, and a bounded recent-risk summary. This endpoint is intentionally admin-only and still requires fresh step-up auth.
+4. Use `GET /v1/admin/risk-events?workspaceId=<id>&limit=<n>` when you need the raw event feed behind that summary. Keep the limit bounded for mobile/operator views instead of loading unbounded workspace history.
+5. Require step-up auth before any admin mutation.
+6. Treat `operator` role as global override and workspace `owner` as workspace-local admin only.
+7. Record a risk event for every suspend/reactivate action.
 
 ### Cloud Run Deployment Notes
 
@@ -115,6 +118,7 @@
 17. `PROVIDER_MODE=live` is fail-closed by default. Deploys now require at least one managed provider secret unless you explicitly set `ALLOW_BYOK_ONLY_LIVE_MODE=true` for a BYOK-only rollout.
 18. `deploy/gcp/provision-provider-secrets.sh` accepts both direct env vars and `*_FILE` inputs for provider keys. Prefer the file inputs in local automation so keys do not land in shell history.
 19. If live providers run through worker VPC `all-traffic` egress, keep `ENABLE_CLOUD_NAT=true`. Flaude now blocks that posture when Cloud NAT is disabled because provider calls would otherwise fail at runtime.
+20. Secret mounts can be deterministic too. Use `SECRET_BINDING_MODE=pinned SECRET_BINDING_VERSION=<n>` when you need Cloud Run to bind an exact Secret Manager version instead of following `:latest`.
 
 Example bootstrap:
 
@@ -164,6 +168,8 @@ Environment contract:
 - Optional overrides live in `deploy/gcp/.env`, based on `deploy/gcp/env.example`.
 - `DEPLOY_IMAGE_MODE=prebuilt|auto|build` controls whether deploy scripts require an existing image tag, prefer one but recover by building once, or force a fresh Cloud Build.
 - `DEPLOY_IMAGE_REFERENCE_MODE=digest|tag` controls whether deploy scripts resolve Artifact Registry tags to immutable digests before rollout or fall back to raw tag references.
+- `SECRET_BINDING_MODE=latest|pinned` controls whether Cloud Run secret bindings follow the latest enabled Secret Manager version or a specific pinned version.
+- `SECRET_BINDING_VERSION=<n>` is required when `SECRET_BINDING_MODE=pinned`.
 - `ALLOW_BYOK_ONLY_LIVE_MODE=true` is the explicit escape hatch for a live deployment that relies entirely on workspace BYOK instead of managed provider secrets.
 - Treat `PROVIDER_MODE=mock` as the safe default until `/v1/catalog/providers?workspaceId=<id>` shows the intended provider readiness for the target workspace.
 - Treat `EXECUTION_ADAPTER_KIND=managed_vendor` as the remote-service path. If the sandbox service URL or shared secret is missing, deploys should fail rather than silently dropping back to worker-local execution.

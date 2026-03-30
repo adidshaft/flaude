@@ -36,6 +36,7 @@ Flaude should not launch without:
 - notification-device registration and revocation
 - notification receipt polling and dead-device revocation
 - workspace admin inspection and patch flows
+- runtime-posture activation summaries with bounded recent-risk windows and provider readiness counts
 - build and deploy artifact manifest creation
 - job.updated lifecycle audit events
 - artifact store promotion and authenticated artifact reads
@@ -90,6 +91,7 @@ Flaude should not launch without:
 - Unit tests also cover mobile notification routing, token/platform normalization helpers, push receipt handling, worker notification delivery loops, and local artifact-store behavior.
 - Unit and integration tests now also cover signed managed-vendor dispatch, sandbox-service execution polling, and replay blocking.
 - Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, workspace suspension, workspace admin inspection/update, and job inspection/cancel through the Fastify API and embedded worker loop.
+- Operator rollout coverage now also checks bounded admin risk-event reads and the activation summary returned by `GET /v1/admin/workspaces/:id/runtime-posture`.
 - API and worker health endpoints now report database posture, which is required for verifying the private-IP rollout and surfacing it correctly in the mobile control surface.
 - GCP deployment scripts now provision VPC networking, private service networking, Cloud SQL posture, and smoke checks for the API/worker/sandbox private path.
 - Test helpers in `apps/api/src/test-helpers.ts` keep server lifecycle, auth headers, and retry-wait logic consistent across API suites.
