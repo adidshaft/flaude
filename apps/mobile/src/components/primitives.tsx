@@ -18,7 +18,11 @@ type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 export function Screen({ children }: PropsWithChildren) {
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         {children}
       </ScrollView>
     </SafeAreaView>
@@ -64,7 +68,7 @@ export function Card({
     <View
       style={[
         styles.card,
-        (variant === "subtle" || variant === "muted") ? styles.cardSubtle : null,
+        variant === "subtle" || variant === "muted" ? styles.cardSubtle : null,
         variant === "raised" ? styles.cardRaised : null,
         compact || dense ? styles.cardCompact : null,
       ]}
@@ -74,7 +78,11 @@ export function Card({
   );
 }
 
-export function SectionTitle({ eyebrow, title, detail }: { detail?: string; eyebrow?: string; title: string }) {
+export function SectionTitle({
+  eyebrow,
+  title,
+  detail,
+}: { detail?: string; eyebrow?: string; title: string }) {
   return (
     <View style={styles.section}>
       {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
@@ -84,17 +92,23 @@ export function SectionTitle({ eyebrow, title, detail }: { detail?: string; eyeb
   );
 }
 
-export function Heading({
-  children,
-  level = 2,
-}: PropsWithChildren<{ level?: 1 | 2 | 3 }>) {
-  return <Text style={level === 1 ? textStyles.headingLg : level === 2 ? textStyles.headingMd : textStyles.headingSm}>{children}</Text>;
+export function Heading({ children, level = 2 }: PropsWithChildren<{ level?: 1 | 2 | 3 }>) {
+  return (
+    <Text
+      style={
+        level === 1
+          ? textStyles.headingLg
+          : level === 2
+            ? textStyles.headingMd
+            : textStyles.headingSm
+      }
+    >
+      {children}
+    </Text>
+  );
 }
 
-export function HeadingText({
-  children,
-  muted = false,
-}: PropsWithChildren<{ muted?: boolean }>) {
+export function HeadingText({ children, muted = false }: PropsWithChildren<{ muted?: boolean }>) {
   return <Text style={muted ? textStyles.headingSmMuted : textStyles.headingMd}>{children}</Text>;
 }
 
@@ -132,7 +146,9 @@ export function ActionButton({
         disabled ? styles.buttonDisabled : null,
       ]}
     >
-      <Text style={[styles.buttonText, tone === "secondary" ? styles.buttonTextSecondary : null]}>{children}</Text>
+      <Text style={[styles.buttonText, tone === "secondary" ? styles.buttonTextSecondary : null]}>
+        {children}
+      </Text>
     </Pressable>
   );
 }
@@ -163,7 +179,9 @@ export function MetricCard({
 }) {
   const theme = metricThemes[tone];
   return (
-    <View style={[styles.metricCard, { borderColor: theme.border, backgroundColor: theme.background }]}>
+    <View
+      style={[styles.metricCard, { borderColor: theme.border, backgroundColor: theme.background }]}
+    >
       <Text style={[styles.metricLabel, { color: theme.label }]}>{label}</Text>
       <Text style={styles.metricValue}>{value}</Text>
       {detail ? <Text style={styles.metricDetail}>{detail}</Text> : null}
@@ -235,7 +253,9 @@ export function ListRow({
     <>
       <View style={styles.listRowCopy}>
         {leading ? <View style={styles.listRowLeading}>{leading}</View> : null}
-        <Text style={[textStyles.headingSm, titleMono ? textStyles.monoStrong : null]}>{title}</Text>
+        <Text style={[textStyles.headingSm, titleMono ? textStyles.monoStrong : null]}>
+          {title}
+        </Text>
         {detail ? <Text style={textStyles.body}>{detail}</Text> : null}
       </View>
       {endSlot ? <View style={styles.listRowAccessory}>{endSlot}</View> : null}
@@ -244,7 +264,14 @@ export function ListRow({
 
   if (onPress) {
     return (
-      <Pressable onPress={onPress} style={({ pressed }) => [styles.listRow, styles.listRowPressable, pressed ? styles.listRowPressed : null]}>
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.listRow,
+          styles.listRowPressable,
+          pressed ? styles.listRowPressed : null,
+        ]}
+      >
         {content}
       </Pressable>
     );
@@ -313,33 +340,33 @@ export const textStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f6f1eb",
+    backgroundColor: "#f7f3ee",
   },
   scroll: {
-    gap: 14,
+    gap: 12,
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 36,
+    paddingTop: 12,
+    paddingBottom: 30,
   },
   card: {
-    backgroundColor: "#fffdf9",
-    borderColor: "#ecdfd4",
-    borderRadius: 18,
+    backgroundColor: "#fffefb",
+    borderColor: "#eadfd4",
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    gap: 10,
-    padding: 14,
+    gap: 9,
+    padding: 13,
   },
   cardCompact: {
     gap: 8,
-    padding: 12,
+    padding: 11,
   },
   cardSubtle: {
-    backgroundColor: "#fbf6f0",
-    borderColor: "#efe4db",
+    backgroundColor: "#fbf7f2",
+    borderColor: "#eee3d9",
   },
   cardRaised: {
-    backgroundColor: "#fff8f1",
-    borderColor: "#e6d0c0",
+    backgroundColor: "#fffaf4",
+    borderColor: "#e8d5c6",
   },
   section: {
     gap: 4,
@@ -358,7 +385,7 @@ const styles = StyleSheet.create({
     lineHeight: 28,
   },
   detail: {
-    color: "#655b52",
+    color: "#645a52",
     fontFamily: fontFamilies.body,
     fontSize: 15,
     lineHeight: 21,
@@ -370,8 +397,8 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   input: {
-    backgroundColor: "#fff",
-    borderColor: "#dac3b3",
+    backgroundColor: "#fffefc",
+    borderColor: "#dcc7b8",
     borderRadius: 14,
     borderWidth: 1,
     color: "#201714",
@@ -383,14 +410,17 @@ const styles = StyleSheet.create({
   },
   button: {
     alignItems: "center",
-    backgroundColor: "#b0522f",
+    backgroundColor: "#a45535",
+    borderColor: "#9b4d30",
+    borderWidth: 1,
     borderRadius: 14,
     minHeight: 44,
     paddingHorizontal: 15,
     paddingVertical: 11,
   },
   buttonSecondary: {
-    backgroundColor: "#8d7e71",
+    backgroundColor: "#f3ece5",
+    borderColor: "#e2d5ca",
   },
   buttonDanger: {
     backgroundColor: "#8c2f2f",
@@ -410,7 +440,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   buttonTextSecondary: {
-    color: "#4f4036",
+    color: "#4d4037",
   },
   buttonDisabled: {
     opacity: 0.45,
@@ -483,7 +513,7 @@ const styles = StyleSheet.create({
     lineHeight: 15,
   },
   progressTrack: {
-    backgroundColor: "#f1e4d8",
+    backgroundColor: "#efe3d7",
     borderRadius: 999,
     height: 10,
     overflow: "hidden",
@@ -493,7 +523,7 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   divider: {
-    backgroundColor: "#ead8ca",
+    backgroundColor: "#ebddd1",
     height: StyleSheet.hairlineWidth,
     width: "100%",
   },
@@ -505,8 +535,8 @@ const styles = StyleSheet.create({
   },
   listRow: {
     alignItems: "center",
-    backgroundColor: "#fbf7f2",
-    borderColor: "#ede1d7",
+    backgroundColor: "#fcf8f4",
+    borderColor: "#eee2d8",
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",

@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Text } from "react-native";
 import {
   ActionButton,
   Card,
@@ -10,6 +9,7 @@ import {
   Heading,
   InlineRow,
   Label,
+  ListRow,
   MetricCard,
   MetricGrid,
   Muted,
@@ -42,7 +42,11 @@ import {
 } from "../../src/lib/provider-readiness";
 import { useSessionStore } from "../../src/state/session";
 
-function toneForSeverity(severity: string): "danger" | "neutral" | "primary" | "success" | "warning" {
+type MoreSectionKey = "notifications" | "providers" | "security" | "workspace";
+
+function toneForSeverity(
+  severity: string,
+): "danger" | "neutral" | "primary" | "success" | "warning" {
   const normalized = severity.toLowerCase();
   if (normalized.includes("high") || normalized.includes("critical")) {
     return "danger";
@@ -53,7 +57,9 @@ function toneForSeverity(severity: string): "danger" | "neutral" | "primary" | "
   return "neutral";
 }
 
-function toneForDeliveryStatus(status: string): "danger" | "neutral" | "primary" | "success" | "warning" {
+function toneForDeliveryStatus(
+  status: string,
+): "danger" | "neutral" | "primary" | "success" | "warning" {
   const normalized = status.toLowerCase();
   if (normalized === "delivered") {
     return "success";
@@ -115,48 +121,12 @@ export default function MoreScreen() {
   const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
   const setUser = useSessionStore((state) => state.setUser);
 
-  const meQuery = useQuery({
-    queryFn: () => api.fetchMe(),
-    queryKey: ["me"],
+  const [openSections, setOpenSections] = useState<Record<MoreSectionKey, boolean>>({
+    notifications: false,
+    providers: false,
+    security: false,
+    workspace: true,
   });
-  const notificationDevicesQuery = useQuery({
-    enabled: Boolean(meQuery.data?.user.id),
-    queryFn: () => api.fetchNotificationDevices(),
-    queryKey: ["notificationDevices"],
-  });
-  const notificationDeliveriesQuery = useQuery({
-    enabled: Boolean(workspaceId),
-    queryFn: () => api.fetchNotificationDeliveries(workspaceId!),
-    queryKey: ["notificationDeliveries", workspaceId],
-    retry: false,
-  });
-  const providerCatalogQuery = useQuery({
-    enabled: Boolean(workspaceId),
-    queryFn: () => api.fetchProviderCatalog(workspaceId),
-      queryKey: ["providerCatalog", workspaceId],
-  });
-  const healthQuery = useQuery({
-    queryFn: () => api.fetchHealth(),
-    queryKey: ["health"],
-    retry: false,
-  });
-  const providerKeysQuery = useQuery({
-    enabled: Boolean(workspaceId),
-    queryFn: () => api.fetchProviderKeys(workspaceId!),
-    queryKey: ["providerKeys", workspaceId],
-  });
-  const riskEventsQuery = useQuery({
-    enabled: Boolean(workspaceId),
-    queryFn: () => api.fetchRiskEvents(workspaceId!),
-    queryKey: ["riskEvents", workspaceId],
-  });
-  const adminWorkspaceQuery = useQuery({
-    enabled: Boolean(workspaceId),
-    queryFn: () => api.fetchAdminWorkspace(workspaceId!),
-    queryKey: ["adminWorkspace", workspaceId],
-    retry: false,
-  });
-
   const [stepUpPassword, setStepUpPassword] = useState("");
   const [providerLabel, setProviderLabel] = useState("Workspace OpenAI Key");
   const [providerId, setProviderId] = useState("openai");
@@ -168,6 +138,81 @@ export default function MoreScreen() {
   const [adminMessage, setAdminMessage] = useState<string | null>(null);
   const [savingControls, setSavingControls] = useState(false);
 
+  const workspaceSectionOpen = openSections.workspace;
+  const providerSectionOpen = openSections.providers;
+  const notificationSectionOpen = openSections.notifications;
+  const securitySectionOpen = openSections.security;
+
+  const meQuery = useQuery({
+    queryFn: () => api.fetchMe(),
+    queryKey: ["me"],
+    staleTime: 30_000,
+  });
+  const healthQuery = useQuery({
+    queryFn: () => api.fetchHealth(),
+    queryKey: ["health"],
+    retry: false,
+    staleTime: 30_000,
+  });
+  const adminWorkspaceQuery = useQuery({
+    enabled: workspaceSectionOpen && Boolean(workspaceId),
+    queryFn: () => {
+      if (!workspaceId) {
+        throw new Error("Workspace controls require an active workspace.");
+      }
+      return api.fetchAdminWorkspace(workspaceId);
+    },
+    queryKey: ["adminWorkspace", workspaceId],
+    retry: false,
+    staleTime: 30_000,
+  });
+  const providerCatalogQuery = useQuery({
+    enabled: providerSectionOpen && Boolean(workspaceId),
+    queryFn: () => api.fetchProviderCatalog(workspaceId),
+    queryKey: ["providerCatalog", workspaceId],
+    staleTime: 30_000,
+  });
+  const providerKeysQuery = useQuery({
+    enabled: providerSectionOpen && Boolean(workspaceId),
+    queryFn: () => {
+      if (!workspaceId) {
+        throw new Error("Provider keys require an active workspace.");
+      }
+      return api.fetchProviderKeys(workspaceId);
+    },
+    queryKey: ["providerKeys", workspaceId],
+    staleTime: 30_000,
+  });
+  const notificationDevicesQuery = useQuery({
+    enabled: notificationSectionOpen && Boolean(meQuery.data?.user.id),
+    queryFn: () => api.fetchNotificationDevices(),
+    queryKey: ["notificationDevices"],
+    staleTime: 30_000,
+  });
+  const notificationDeliveriesQuery = useQuery({
+    enabled: notificationSectionOpen && Boolean(workspaceId),
+    queryFn: () => {
+      if (!workspaceId) {
+        throw new Error("Notification delivery history requires an active workspace.");
+      }
+      return api.fetchNotificationDeliveries(workspaceId);
+    },
+    queryKey: ["notificationDeliveries", workspaceId],
+    retry: false,
+    staleTime: 30_000,
+  });
+  const riskEventsQuery = useQuery({
+    enabled: securitySectionOpen && Boolean(workspaceId),
+    queryFn: () => {
+      if (!workspaceId) {
+        throw new Error("Risk events require an active workspace.");
+      }
+      return api.fetchRiskEvents(workspaceId);
+    },
+    queryKey: ["riskEvents", workspaceId],
+    staleTime: 30_000,
+  });
+
   useEffect(() => {
     if (!adminWorkspaceQuery.data?.workspace) {
       return;
@@ -178,23 +223,36 @@ export default function MoreScreen() {
     setWorkspaceStatus(adminWorkspaceQuery.data.workspace.status);
   }, [adminWorkspaceQuery.data?.workspace]);
 
-  const currentWorkspace = meQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId) ?? null;
+  const currentWorkspace =
+    meQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId) ?? null;
   const otherWorkspaces = useMemo(
     () => (meQuery.data?.workspaces ?? []).filter((workspace) => workspace.id !== workspaceId),
     [meQuery.data?.workspaces, workspaceId],
   );
+  const health = healthQuery.data ?? null;
+  const adminWorkspace = adminWorkspaceQuery.data ?? null;
+  const adminAccessMessage =
+    adminWorkspaceQuery.error instanceof Error
+      ? adminWorkspaceQuery.error.message
+      : "Workspace controls load here when admin access is available.";
+  const providerCatalog = providerCatalogQuery.data?.providers ?? [];
   const providerKeys = providerKeysQuery.data?.providerKeys ?? [];
+  const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? health?.runtimeMode ?? "mock";
+  const readyProviderCount = providerCatalog.filter(
+    (provider) => provider.readiness.available,
+  ).length;
   const notificationDevices = notificationDevicesQuery.data?.devices ?? [];
   const notificationDeliveries = notificationDeliveriesQuery.data ?? null;
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
-  const providerCatalog = providerCatalogQuery.data?.providers ?? [];
-  const health = healthQuery.data ?? null;
-  const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? "mock";
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
-  const adminWorkspace = adminWorkspaceQuery.data ?? null;
-  const adminAccessMessage =
-    adminWorkspaceQuery.error instanceof Error ? adminWorkspaceQuery.error.message : "Workspace controls load here when admin access is available.";
+
+  function toggleSection(section: MoreSectionKey) {
+    setOpenSections((current) => ({
+      ...current,
+      [section]: !current[section],
+    }));
+  }
 
   async function performStepUp() {
     setStepUpMessage(null);
@@ -223,6 +281,7 @@ export default function MoreScreen() {
       setProviderSecret("");
       setStepUpMessage("Provider key saved into the current workspace.");
       await queryClient.invalidateQueries({ queryKey: ["providerKeys", workspaceId] });
+      await queryClient.invalidateQueries({ queryKey: ["providerCatalog", workspaceId] });
     } catch (error) {
       setStepUpMessage(error instanceof Error ? error.message : "Provider key update failed.");
     }
@@ -250,8 +309,7 @@ export default function MoreScreen() {
         queryClient.invalidateQueries({ queryKey: ["riskEvents", workspaceId] }),
       ]);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Workspace control update failed.";
+      const message = error instanceof Error ? error.message : "Workspace control update failed.";
       setAdminMessage(message);
     } finally {
       setSavingControls(false);
@@ -286,22 +344,44 @@ export default function MoreScreen() {
     <Screen>
       <SectionTitle
         eyebrow="More"
-        title="Controls, keys, and operator posture"
-        detail="Sensitive actions, workspace controls, and notification plumbing stay grouped here so the phone can act like a real control surface."
+        title="Controls, posture, and access"
+        detail="Open the operator surface you need instead of loading every advanced panel at once."
       />
 
-      <Card>
+      <Card variant="subtle">
         <InlineRow>
-          <Pill tone={currentWorkspace?.status === "active" ? "success" : "warning"}>{currentWorkspace?.status ?? "no workspace"}</Pill>
+          <Pill tone={currentWorkspace?.status === "active" ? "success" : "warning"}>
+            {currentWorkspace?.status ?? "no workspace"}
+          </Pill>
           <Pill tone="primary">{meQuery.data?.user.role ?? "user"}</Pill>
+          <Pill tone={runtimeMode === "live" ? "success" : "warning"}>
+            {getRuntimeModeLabel(runtimeMode)}
+          </Pill>
         </InlineRow>
-        <Text style={{ color: "#1f1a17", fontSize: 22, fontWeight: "700" }}>{meQuery.data?.user.email ?? "Signed in"}</Text>
-        <Muted>Switch workspaces intentionally. Keys, budgets, risk posture, and device registrations all follow the selected workspace.</Muted>
+        <Heading level={1}>{currentWorkspace?.name ?? "No workspace selected"}</Heading>
+        <Muted>{meQuery.data?.user.email ?? "Signed in"}</Muted>
+        <Muted>{getExecutionRuntimeDescription(health)}</Muted>
         <MetricGrid>
-          <MetricCard label="Provider keys" tone="primary" value={providerKeys.length} />
-          <MetricCard label="Ready providers" tone={providerCatalog.filter((provider) => provider.readiness.available).length > 1 ? "success" : "warning"} value={providerCatalog.filter((provider) => provider.readiness.available).length} />
-          <MetricCard label="Devices" tone={notificationDevices.length > 0 ? "success" : "neutral"} value={notificationDevices.length} />
-          <MetricCard label="Risk events" tone={riskEvents.length > 0 ? "warning" : "success"} value={riskEvents.length} />
+          <MetricCard
+            label="Execution"
+            tone={getExecutionPostureTone(health?.execution)}
+            value={getExecutionPostureLabel(health?.execution)}
+          />
+          <MetricCard
+            label="Worker"
+            tone={health?.worker === "external" ? "success" : "warning"}
+            value={getWorkerModeLabel(health?.worker)}
+          />
+          <MetricCard
+            label="Database"
+            tone={health?.database.remote ? "success" : "warning"}
+            value={getDatabaseConnectivityLabel(health?.database)}
+          />
+          <MetricCard
+            label="Artifacts"
+            tone={health?.artifactStore === "gcs" ? "success" : "warning"}
+            value={getArtifactStoreLabel(health?.artifactStore)}
+          />
         </MetricGrid>
       </Card>
 
@@ -324,289 +404,483 @@ export default function MoreScreen() {
       </Card>
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Workspace switcher</Text>
-        <Muted>Each workspace carries its own spend controls, provider keys, and abuse posture.</Muted>
+        <Heading>Sections</Heading>
+        <Muted>
+          Open the panel you need. Advanced queries stay dormant until their section is visible.
+        </Muted>
         <Divider />
-        {currentWorkspace ? (
+        <ListRow
+          accessory={
+            <Pill tone={workspaceSectionOpen ? "success" : "neutral"}>
+              {workspaceSectionOpen ? "open" : "closed"}
+            </Pill>
+          }
+          detail="Workspace switching, step-up, and spend controls."
+          onPress={() => toggleSection("workspace")}
+          title="Workspace and access"
+        />
+        <ListRow
+          accessory={
+            <Pill tone={providerSectionOpen ? "success" : "neutral"}>
+              {providerSectionOpen ? "open" : "closed"}
+            </Pill>
+          }
+          detail="Provider readiness and workspace-scoped keys."
+          onPress={() => toggleSection("providers")}
+          title="Providers and billing keys"
+        />
+        <ListRow
+          accessory={
+            <Pill tone={notificationSectionOpen ? "success" : "neutral"}>
+              {notificationSectionOpen ? "open" : "closed"}
+            </Pill>
+          }
+          detail="Device registration plus delivery history for this workspace and phone."
+          onPress={() => toggleSection("notifications")}
+          title="Notifications and delivery"
+        />
+        <ListRow
+          accessory={
+            <Pill tone={securitySectionOpen ? "success" : "neutral"}>
+              {securitySectionOpen ? "open" : "closed"}
+            </Pill>
+          }
+          detail="Runtime posture, egress controls, and recent risk signals."
+          onPress={() => toggleSection("security")}
+          title="Runtime and risk"
+        />
+      </Card>
+
+      {workspaceSectionOpen ? (
+        <>
           <Card>
-            <InlineRow>
-              <Pill tone="success">Current</Pill>
-              <Pill tone="primary">{currentWorkspace.name}</Pill>
-            </InlineRow>
-            <Muted>{currentWorkspace.id}</Muted>
-          </Card>
-        ) : null}
-        {otherWorkspaces.map((workspace) => (
-          <ActionButton key={workspace.id} onPress={() => setCurrentWorkspaceId(workspace.id)} tone="secondary">
-            Switch to {workspace.name}
-          </ActionButton>
-        ))}
-        {!otherWorkspaces.length ? <Muted>No alternate workspaces available.</Muted> : null}
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Sensitive access</Text>
-        <Muted>Step-up auth unlocks provider key changes, workspace control edits, and other high-impact actions for a short window.</Muted>
-        <Divider />
-        <Field autoCapitalize="none" onChangeText={setStepUpPassword} placeholder="Enter step-up password" secureTextEntry value={stepUpPassword} />
-        {stepUpMessage ? <Muted>{stepUpMessage}</Muted> : null}
-        <ActionButton onPress={() => void performStepUp()}>Refresh step-up window</ActionButton>
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Workspace controls</Text>
-        <Muted>{adminWorkspace ? "Budget, token caps, and workspace state come from the admin workspace endpoint." : adminAccessMessage}</Muted>
-        <Divider />
-        {adminWorkspace ? (
-          <>
-            <InlineRow>
-              <Pill tone={adminWorkspace.workspace.status === "active" ? "success" : "warning"}>{adminWorkspace.workspace.status}</Pill>
-              <Pill tone={adminWorkspace.activeJobCount > 0 ? "warning" : "neutral"}>
-                {formatCompactNumber(adminWorkspace.activeJobCount)} active jobs
-              </Pill>
-            </InlineRow>
-            <MetricGrid>
-              <MetricCard
-                detail={`${formatCompactNumber(adminWorkspace.usageSummary?.settledTokens ?? 0)} settled tokens today`}
-                label="Daily budget"
-                tone={adminWorkspace.workspace.status === "active" ? "primary" : "warning"}
-                value={formatMoney(adminWorkspace.workspace.dailyBudgetCents)}
-              />
-              <MetricCard
-                detail={`${formatMoney(adminWorkspace.usageSummary?.settledCostCents ?? 0)} settled cost today`}
-                label="Daily tokens"
-                tone="neutral"
-                value={formatCompactNumber(adminWorkspace.workspace.dailyTokenLimit)}
-              />
-            </MetricGrid>
-            <ProgressBar
-              detail={`${formatMoney(adminWorkspace.usageSummary?.settledCostCents ?? 0)} settled so far`}
-              label="Budget posture"
-              tone={adminWorkspace.workspace.status === "active" ? "primary" : "warning"}
-              value={
-                adminWorkspace.workspace.dailyBudgetCents > 0
-                  ? (adminWorkspace.usageSummary?.settledCostCents ?? 0) / adminWorkspace.workspace.dailyBudgetCents
-                  : 0
-              }
-            />
-            <Label>Daily budget (cents)</Label>
-            <Field keyboardType="numeric" onChangeText={setWorkspaceBudgetCents} value={workspaceBudgetCents} />
-            <Label>Daily token limit</Label>
-            <Field keyboardType="numeric" onChangeText={setWorkspaceTokenLimit} value={workspaceTokenLimit} />
-            <InlineRow>
-              <ActionButton onPress={() => setWorkspaceStatus("active")} tone={workspaceStatus === "active" ? "primary" : "secondary"}>
-                Set active
-              </ActionButton>
-              <ActionButton onPress={() => setWorkspaceStatus("suspended")} tone={workspaceStatus === "suspended" ? "danger" : "secondary"}>
-                Set suspended
-              </ActionButton>
-            </InlineRow>
-            {adminMessage ? <Muted>{adminMessage}</Muted> : null}
-            <ActionButton disabled={savingControls} onPress={() => void saveWorkspaceControls()}>
-              {savingControls ? "Saving..." : "Save workspace controls"}
-            </ActionButton>
-          </>
-        ) : (
-          <Muted>Workspace admin controls are unavailable for this account or workspace.</Muted>
-        )}
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Provider readiness</Text>
-        <Muted>Runtime mode, workspace BYOK, and platform-managed credentials all show up here before anyone spends real tokens.</Muted>
-        <Divider />
-        <InlineRow>
-          <Pill tone={runtimeMode === "live" ? "success" : "warning"}>{getRuntimeModeLabel(runtimeMode)}</Pill>
-          <Pill tone="neutral">{providerCatalog.filter((provider) => provider.readiness.available).length} ready</Pill>
-        </InlineRow>
-        {providerCatalog.map((provider) => (
-          <Card key={provider.modelId}>
-            <InlineRow>
-              <Pill tone="primary">{provider.providerId}</Pill>
-              <Pill tone={getProviderStatusTone(provider.status)}>{getProviderAvailabilityLabel(provider.readiness)}</Pill>
-              <Pill tone={getProviderAvailabilityTone(provider.readiness)}>
-                {getProviderRequestPathLabel(provider.readiness.requestPath)}
-              </Pill>
-            </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{provider.label}</Text>
-            <Muted>{getProviderActionLabel(provider.readiness)}</Muted>
+            <Heading>Workspace switcher</Heading>
             <Muted>
-              {getProviderCredentialSourceLabel(provider.credentialSource)} · BYOK{" "}
-              {provider.readiness.workspaceByokAvailable ? "present" : "missing"} · Platform key{" "}
-              {provider.readiness.environmentManagedAvailable ? "present" : "missing"}
+              Each workspace carries its own spend controls, provider keys, and abuse posture.
             </Muted>
-          </Card>
-        ))}
-        {!providerCatalog.length ? <Muted>No provider catalog data yet.</Muted> : null}
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Execution runtime</Text>
-        <Muted>{getExecutionRuntimeDescription(health)}</Muted>
-        <Divider />
-        <InlineRow>
-          <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
-          <Pill tone={health?.worker === "external" ? "success" : "warning"}>{getWorkerModeLabel(health?.worker)}</Pill>
-          <Pill tone={health?.artifactStore === "gcs" ? "success" : "warning"}>
-            {getArtifactStoreLabel(health?.artifactStore)}
-          </Pill>
-        </InlineRow>
-        <MetricGrid>
-          <MetricCard label="Adapter" tone="primary" value={getExecutionAdapterLabel(health?.execution.adapterKind)} />
-          <MetricCard label="Executor" tone="neutral" value={getExecutionExecutorLabel(health?.execution.executorKind)} />
-          <MetricCard
-            label="Database"
-            tone={health?.database.remote ? "success" : "warning"}
-            value={getDatabaseConnectivityLabel(health?.database)}
-          />
-          <MetricCard
-            label="Egress"
-            tone={health?.execution.allowlistEgressSupported ? "success" : "warning"}
-            value={health?.execution.allowlistEgressSupported ? "allowlist" : "deny-all only"}
-          />
-          <MetricCard
-            label="Remote service"
-            tone={health?.execution.remoteServiceConfigured ? "success" : "warning"}
-            value={health?.execution.remoteServiceConfigured ? "configured" : "not ready"}
-          />
-        </MetricGrid>
-        <Muted>{getDatabaseConnectivityDescription(health?.database)}</Muted>
-        {healthQuery.error instanceof Error ? <Muted>{healthQuery.error.message}</Muted> : null}
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Provider keys</Text>
-        <Muted>Use workspace-scoped keys when billing and policy must follow the project, not the platform default.</Muted>
-        <Divider />
-        <Label>Label</Label>
-        <Field onChangeText={setProviderLabel} value={providerLabel} />
-        <Label>Provider ID</Label>
-        <Field autoCapitalize="none" onChangeText={setProviderId} value={providerId} />
-        <Label>Secret</Label>
-        <Field autoCapitalize="none" onChangeText={setProviderSecret} secureTextEntry value={providerSecret} />
-        <ActionButton onPress={() => void saveProviderKey()}>Save provider key</ActionButton>
-        {providerKeys.map((key) => (
-          <Card key={key.id}>
-            <InlineRow>
-              <Pill tone="primary">{key.providerId}</Pill>
-              <Pill tone="neutral">{key.secretHint}</Pill>
-            </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{key.label}</Text>
-          </Card>
-        ))}
-        {!providerKeys.length ? <Muted>No provider keys saved for this workspace.</Muted> : null}
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Notification devices</Text>
-        <Muted>Keep this phone registered so completed jobs and failures can deep-link back into the exact workspace context.</Muted>
-        <Divider />
-        <InlineRow>
-          <Pill tone={notificationRegistration.status === "registered" ? "success" : "warning"}>{notificationRegistration.status}</Pill>
-          <Pill tone="neutral">{notificationRegistration.tokenHint ?? "no token hint"}</Pill>
-        </InlineRow>
-        {notificationRegistration.message ? <Muted>{notificationRegistration.message}</Muted> : null}
-        {notificationRegistration.updatedAt ? <Muted>Updated {formatRelativeTime(notificationRegistration.updatedAt)}</Muted> : null}
-        {notificationDevices.map((device) => (
-          <Card key={device.id}>
-            <InlineRow>
-              <Pill tone="primary">{device.platform}</Pill>
-              <Pill tone={device.revokedAt ? "danger" : "success"}>{device.revokedAt ? "revoked" : "active"}</Pill>
-            </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{device.pushTokenHint}</Text>
-            <Muted>{device.workspaceId ?? "device not tied to a workspace"}</Muted>
-          </Card>
-        ))}
-        {!notificationDevices.length ? <Muted>No registered notification devices yet.</Muted> : null}
-        <ActionButton onPress={() => void queryClient.invalidateQueries({ queryKey: ["notificationDevices"] })} tone="secondary">
-          Refresh devices
-        </ActionButton>
-        <ActionButton onPress={() => void disconnectCurrentDevice()} tone="secondary">
-          Disconnect this device
-        </ActionButton>
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Delivery history</Text>
-        <Muted>Recent push delivery attempts stay visible for the selected workspace and this phone, so failures are easier to explain and retry safely.</Muted>
-        <Divider />
-        {notificationDeliveries ? (
-          <>
-            <MetricGrid>
-              <MetricCard label="Workspace deliveries" tone="primary" value={workspaceDeliveries.length} />
-              <MetricCard label="This device" tone="success" value={currentDeviceDeliveries.length} />
-            </MetricGrid>
-            <SectionTitle eyebrow="Workspace" title="Recent deliveries" detail="Latest notification deliveries for the active workspace." />
-            {workspaceDeliveries.slice(0, 4).map((delivery) => (
-              <Card key={delivery.delivery.id}>
+            <Divider />
+            {currentWorkspace ? (
+              <Card compact>
                 <InlineRow>
-                  <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>{labelForDeliveryStatus(delivery.delivery.status)}</Pill>
-                  <Pill tone="neutral">{delivery.delivery.attemptCount} attempts</Pill>
+                  <Pill tone="success">Current</Pill>
+                  <Pill tone="primary">{currentWorkspace.name}</Pill>
                 </InlineRow>
-                <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{delivery.notification.title}</Text>
-                <Muted>{delivery.notification.body}</Muted>
-                <Muted>{describeDeliveryStatus(delivery.delivery.status)}</Muted>
+                <Muted>{currentWorkspace.id}</Muted>
+              </Card>
+            ) : null}
+            {otherWorkspaces.map((workspace) => (
+              <ActionButton
+                key={workspace.id}
+                onPress={() => setCurrentWorkspaceId(workspace.id)}
+                tone="secondary"
+              >
+                Switch to {workspace.name}
+              </ActionButton>
+            ))}
+            {!otherWorkspaces.length ? <Muted>No alternate workspaces available.</Muted> : null}
+          </Card>
+
+          <Card>
+            <Heading>Sensitive access</Heading>
+            <Muted>
+              Step-up auth unlocks provider key changes, workspace control edits, and other
+              high-impact actions for a short window.
+            </Muted>
+            <Divider />
+            <Field
+              autoCapitalize="none"
+              onChangeText={setStepUpPassword}
+              placeholder="Enter step-up password"
+              secureTextEntry
+              value={stepUpPassword}
+            />
+            {stepUpMessage ? <Muted>{stepUpMessage}</Muted> : null}
+            <ActionButton onPress={() => void performStepUp()}>Refresh step-up window</ActionButton>
+          </Card>
+
+          <Card>
+            <Heading>Workspace controls</Heading>
+            <Muted>
+              {adminWorkspace
+                ? "Budget, token caps, and workspace state come from the admin workspace endpoint."
+                : adminAccessMessage}
+            </Muted>
+            <Divider />
+            {adminWorkspace ? (
+              <>
+                <InlineRow>
+                  <Pill tone={adminWorkspace.workspace.status === "active" ? "success" : "warning"}>
+                    {adminWorkspace.workspace.status}
+                  </Pill>
+                  <Pill tone={adminWorkspace.activeJobCount > 0 ? "warning" : "neutral"}>
+                    {formatCompactNumber(adminWorkspace.activeJobCount)} active jobs
+                  </Pill>
+                </InlineRow>
+                <MetricGrid>
+                  <MetricCard
+                    detail={`${formatCompactNumber(adminWorkspace.usageSummary?.settledTokens ?? 0)} settled tokens today`}
+                    label="Daily budget"
+                    tone={adminWorkspace.workspace.status === "active" ? "primary" : "warning"}
+                    value={formatMoney(adminWorkspace.workspace.dailyBudgetCents)}
+                  />
+                  <MetricCard
+                    detail={`${formatMoney(adminWorkspace.usageSummary?.settledCostCents ?? 0)} settled cost today`}
+                    label="Daily tokens"
+                    tone="neutral"
+                    value={formatCompactNumber(adminWorkspace.workspace.dailyTokenLimit)}
+                  />
+                </MetricGrid>
+                <ProgressBar
+                  detail={`${formatMoney(adminWorkspace.usageSummary?.settledCostCents ?? 0)} settled so far`}
+                  label="Budget posture"
+                  tone={adminWorkspace.workspace.status === "active" ? "primary" : "warning"}
+                  value={
+                    adminWorkspace.workspace.dailyBudgetCents > 0
+                      ? (adminWorkspace.usageSummary?.settledCostCents ?? 0) /
+                        adminWorkspace.workspace.dailyBudgetCents
+                      : 0
+                  }
+                />
+                <Label>Daily budget (cents)</Label>
+                <Field
+                  keyboardType="numeric"
+                  onChangeText={setWorkspaceBudgetCents}
+                  value={workspaceBudgetCents}
+                />
+                <Label>Daily token limit</Label>
+                <Field
+                  keyboardType="numeric"
+                  onChangeText={setWorkspaceTokenLimit}
+                  value={workspaceTokenLimit}
+                />
+                <InlineRow>
+                  <ActionButton
+                    onPress={() => setWorkspaceStatus("active")}
+                    tone={workspaceStatus === "active" ? "primary" : "secondary"}
+                  >
+                    Set active
+                  </ActionButton>
+                  <ActionButton
+                    onPress={() => setWorkspaceStatus("suspended")}
+                    tone={workspaceStatus === "suspended" ? "danger" : "secondary"}
+                  >
+                    Set suspended
+                  </ActionButton>
+                </InlineRow>
+                {adminMessage ? <Muted>{adminMessage}</Muted> : null}
+                <ActionButton
+                  disabled={savingControls}
+                  onPress={() => void saveWorkspaceControls()}
+                >
+                  {savingControls ? "Saving..." : "Save workspace controls"}
+                </ActionButton>
+              </>
+            ) : (
+              <Muted>Workspace admin controls are unavailable for this account or workspace.</Muted>
+            )}
+          </Card>
+        </>
+      ) : null}
+
+      {providerSectionOpen ? (
+        <>
+          <Card>
+            <Heading>Provider readiness</Heading>
+            <Muted>
+              Runtime mode, workspace BYOK, and platform-managed credentials all show up here before
+              anyone spends real tokens.
+            </Muted>
+            <Divider />
+            <InlineRow>
+              <Pill tone={runtimeMode === "live" ? "success" : "warning"}>
+                {getRuntimeModeLabel(runtimeMode)}
+              </Pill>
+              <Pill tone="neutral">{readyProviderCount} ready</Pill>
+            </InlineRow>
+            {providerCatalog.map((provider) => (
+              <Card compact key={provider.modelId}>
+                <InlineRow>
+                  <Pill tone="primary">{provider.providerId}</Pill>
+                  <Pill tone={getProviderStatusTone(provider.status)}>
+                    {getProviderAvailabilityLabel(provider.readiness)}
+                  </Pill>
+                  <Pill tone={getProviderAvailabilityTone(provider.readiness)}>
+                    {getProviderRequestPathLabel(provider.readiness.requestPath)}
+                  </Pill>
+                </InlineRow>
+                <Heading level={3}>{provider.label}</Heading>
+                <Muted>{getProviderActionLabel(provider.readiness)}</Muted>
                 <Muted>
-                  {delivery.device.platform} device {delivery.device.pushTokenHint}
+                  {getProviderCredentialSourceLabel(provider.credentialSource)} · BYOK{" "}
+                  {provider.readiness.workspaceByokAvailable ? "present" : "missing"} · Platform key{" "}
+                  {provider.readiness.environmentManagedAvailable ? "present" : "missing"}
                 </Muted>
-                <Muted>
-                  {delivery.delivery.lastAttemptAt ? `Last attempt ${formatRelativeTime(delivery.delivery.lastAttemptAt)}` : "No attempt recorded yet."}
-                </Muted>
-                {delivery.delivery.lastError ? <Muted>{delivery.delivery.lastError}</Muted> : null}
-                {delivery.attempts.slice(0, 2).map((attempt) => (
-                  <Card key={attempt.id}>
+              </Card>
+            ))}
+            {!providerCatalog.length ? <Muted>No provider catalog data yet.</Muted> : null}
+          </Card>
+
+          <Card>
+            <Heading>Provider keys</Heading>
+            <Muted>
+              Use workspace-scoped keys when billing and policy must follow the project, not the
+              platform default.
+            </Muted>
+            <Divider />
+            <Label>Label</Label>
+            <Field onChangeText={setProviderLabel} value={providerLabel} />
+            <Label>Provider ID</Label>
+            <Field autoCapitalize="none" onChangeText={setProviderId} value={providerId} />
+            <Label>Secret</Label>
+            <Field
+              autoCapitalize="none"
+              onChangeText={setProviderSecret}
+              secureTextEntry
+              value={providerSecret}
+            />
+            <ActionButton onPress={() => void saveProviderKey()}>Save provider key</ActionButton>
+            {providerKeys.map((key) => (
+              <Card compact key={key.id}>
+                <InlineRow>
+                  <Pill tone="primary">{key.providerId}</Pill>
+                  <Pill tone="neutral">{key.secretHint}</Pill>
+                </InlineRow>
+                <Heading level={3}>{key.label}</Heading>
+              </Card>
+            ))}
+            {!providerKeys.length ? (
+              <Muted>No provider keys saved for this workspace.</Muted>
+            ) : null}
+          </Card>
+        </>
+      ) : null}
+
+      {notificationSectionOpen ? (
+        <>
+          <Card>
+            <Heading>Notification devices</Heading>
+            <Muted>
+              Keep this phone registered so completed jobs and failures can deep-link back into the
+              exact workspace context.
+            </Muted>
+            <Divider />
+            <InlineRow>
+              <Pill tone={notificationRegistration.status === "registered" ? "success" : "warning"}>
+                {notificationRegistration.status}
+              </Pill>
+              <Pill tone="neutral">{notificationRegistration.tokenHint ?? "no token hint"}</Pill>
+            </InlineRow>
+            {notificationRegistration.message ? (
+              <Muted>{notificationRegistration.message}</Muted>
+            ) : null}
+            {notificationRegistration.updatedAt ? (
+              <Muted>Updated {formatRelativeTime(notificationRegistration.updatedAt)}</Muted>
+            ) : null}
+            {notificationDevices.map((device) => (
+              <Card compact key={device.id}>
+                <InlineRow>
+                  <Pill tone="primary">{device.platform}</Pill>
+                  <Pill tone={device.revokedAt ? "danger" : "success"}>
+                    {device.revokedAt ? "revoked" : "active"}
+                  </Pill>
+                </InlineRow>
+                <Heading level={3}>{device.pushTokenHint}</Heading>
+                <Muted>{device.workspaceId ?? "device not tied to a workspace"}</Muted>
+              </Card>
+            ))}
+            {!notificationDevices.length ? (
+              <Muted>No registered notification devices yet.</Muted>
+            ) : null}
+            <ActionButton
+              onPress={() =>
+                void queryClient.invalidateQueries({ queryKey: ["notificationDevices"] })
+              }
+              tone="secondary"
+            >
+              Refresh devices
+            </ActionButton>
+            <ActionButton onPress={() => void disconnectCurrentDevice()} tone="secondary">
+              Disconnect this device
+            </ActionButton>
+          </Card>
+
+          <Card>
+            <Heading>Delivery history</Heading>
+            <Muted>
+              Recent push delivery attempts stay visible for the selected workspace and this phone,
+              so failures are easier to explain and retry safely.
+            </Muted>
+            <Divider />
+            {notificationDeliveries ? (
+              <>
+                <MetricGrid>
+                  <MetricCard
+                    label="Workspace deliveries"
+                    tone="primary"
+                    value={workspaceDeliveries.length}
+                  />
+                  <MetricCard
+                    label="This device"
+                    tone="success"
+                    value={currentDeviceDeliveries.length}
+                  />
+                </MetricGrid>
+                <SectionTitle
+                  eyebrow="Workspace"
+                  title="Recent deliveries"
+                  detail="Latest notification deliveries for the active workspace."
+                />
+                {workspaceDeliveries.slice(0, 4).map((delivery) => (
+                  <Card compact key={delivery.delivery.id}>
                     <InlineRow>
-                      <Pill tone={toneForDeliveryStatus(attempt.outcome)}>{labelForAttemptOutcome(attempt.outcome)}</Pill>
-                      <Pill tone="neutral">{attempt.provider}</Pill>
+                      <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>
+                        {labelForDeliveryStatus(delivery.delivery.status)}
+                      </Pill>
+                      <Pill tone="neutral">{delivery.delivery.attemptCount} attempts</Pill>
                     </InlineRow>
-                    <Muted>{attempt.requestId ? `Provider ticket ${attempt.requestId}` : "No provider ticket id"}</Muted>
-                    <Muted>{formatRelativeTime(attempt.startedAt)}</Muted>
-                    {attempt.errorMessage ? <Muted>{attempt.errorMessage}</Muted> : null}
+                    <Heading level={3}>{delivery.notification.title}</Heading>
+                    <Muted>{delivery.notification.body}</Muted>
+                    <Muted>{describeDeliveryStatus(delivery.delivery.status)}</Muted>
+                    <Muted>
+                      {delivery.device.platform} device {delivery.device.pushTokenHint}
+                    </Muted>
+                    <Muted>
+                      {delivery.delivery.lastAttemptAt
+                        ? `Last attempt ${formatRelativeTime(delivery.delivery.lastAttemptAt)}`
+                        : "No attempt recorded yet."}
+                    </Muted>
+                    {delivery.delivery.lastError ? (
+                      <Muted>{delivery.delivery.lastError}</Muted>
+                    ) : null}
+                    {delivery.attempts.slice(0, 2).map((attempt) => (
+                      <Card compact key={attempt.id}>
+                        <InlineRow>
+                          <Pill tone={toneForDeliveryStatus(attempt.outcome)}>
+                            {labelForAttemptOutcome(attempt.outcome)}
+                          </Pill>
+                          <Pill tone="neutral">{attempt.provider}</Pill>
+                        </InlineRow>
+                        <Muted>
+                          {attempt.requestId
+                            ? `Provider ticket ${attempt.requestId}`
+                            : "No provider ticket id"}
+                        </Muted>
+                        <Muted>{formatRelativeTime(attempt.startedAt)}</Muted>
+                        {attempt.errorMessage ? <Muted>{attempt.errorMessage}</Muted> : null}
+                      </Card>
+                    ))}
                   </Card>
                 ))}
-              </Card>
-            ))}
-            {!workspaceDeliveries.length ? <Muted>No workspace delivery history yet.</Muted> : null}
-            <SectionTitle eyebrow="Device" title="This phone" detail="Deliveries targeted at the currently signed-in device session." />
-            {currentDeviceDeliveries.slice(0, 4).map((delivery) => (
-              <Card key={delivery.delivery.id}>
-                <InlineRow>
-                  <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>{labelForDeliveryStatus(delivery.delivery.status)}</Pill>
-                  <Pill tone="neutral">{delivery.delivery.attemptCount} attempts</Pill>
-                </InlineRow>
-                <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{delivery.notification.title}</Text>
-                <Muted>{delivery.notification.body}</Muted>
-                <Muted>{describeDeliveryStatus(delivery.delivery.status)}</Muted>
-                <Muted>{delivery.delivery.lastError ?? delivery.device.pushTokenHint}</Muted>
-                <Muted>{formatRelativeTime(delivery.notification.createdAt)}</Muted>
-              </Card>
-            ))}
-            {!currentDeviceDeliveries.length ? <Muted>No device delivery history yet.</Muted> : null}
-          </>
-        ) : (
-          <Muted>{notificationDeliveriesQuery.error instanceof Error ? notificationDeliveriesQuery.error.message : "Delivery history loads when a workspace is selected."}</Muted>
-        )}
-      </Card>
-
-      <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Risk events</Text>
-        <Muted>Recent policy and abuse signals stay visible here so workspace health is not hidden behind generic failures.</Muted>
-        <Divider />
-        {riskEvents.map((event) => (
-          <Card key={event.id}>
-            <InlineRow>
-              <Pill tone={toneForSeverity(event.severity)}>{event.severity}</Pill>
-              <Pill tone="neutral">{event.action}</Pill>
-            </InlineRow>
-            <Text style={{ color: "#1f1a17", fontSize: 16, fontWeight: "700" }}>{event.reason}</Text>
-            <Muted>{formatRelativeTime(event.createdAt)}</Muted>
+                {!workspaceDeliveries.length ? (
+                  <Muted>No workspace delivery history yet.</Muted>
+                ) : null}
+                <SectionTitle
+                  eyebrow="Device"
+                  title="This phone"
+                  detail="Deliveries targeted at the currently signed-in device session."
+                />
+                {currentDeviceDeliveries.slice(0, 4).map((delivery) => (
+                  <Card compact key={delivery.delivery.id}>
+                    <InlineRow>
+                      <Pill tone={toneForDeliveryStatus(delivery.delivery.status)}>
+                        {labelForDeliveryStatus(delivery.delivery.status)}
+                      </Pill>
+                      <Pill tone="neutral">{delivery.delivery.attemptCount} attempts</Pill>
+                    </InlineRow>
+                    <Heading level={3}>{delivery.notification.title}</Heading>
+                    <Muted>{delivery.notification.body}</Muted>
+                    <Muted>{describeDeliveryStatus(delivery.delivery.status)}</Muted>
+                    <Muted>{delivery.delivery.lastError ?? delivery.device.pushTokenHint}</Muted>
+                    <Muted>{formatRelativeTime(delivery.notification.createdAt)}</Muted>
+                  </Card>
+                ))}
+                {!currentDeviceDeliveries.length ? (
+                  <Muted>No device delivery history yet.</Muted>
+                ) : null}
+              </>
+            ) : (
+              <Muted>
+                {notificationDeliveriesQuery.error instanceof Error
+                  ? notificationDeliveriesQuery.error.message
+                  : "Delivery history loads when a workspace is selected."}
+              </Muted>
+            )}
           </Card>
-        ))}
-        {!riskEvents.length ? <Muted>No risk events recorded yet.</Muted> : null}
-      </Card>
+        </>
+      ) : null}
+
+      {securitySectionOpen ? (
+        <>
+          <Card>
+            <Heading>Execution runtime</Heading>
+            <Muted>{getExecutionRuntimeDescription(health)}</Muted>
+            <Divider />
+            <InlineRow>
+              <Pill tone={getExecutionPostureTone(health?.execution)}>
+                {getExecutionPostureLabel(health?.execution)}
+              </Pill>
+              <Pill tone={health?.worker === "external" ? "success" : "warning"}>
+                {getWorkerModeLabel(health?.worker)}
+              </Pill>
+              <Pill tone={health?.artifactStore === "gcs" ? "success" : "warning"}>
+                {getArtifactStoreLabel(health?.artifactStore)}
+              </Pill>
+            </InlineRow>
+            <MetricGrid>
+              <MetricCard
+                label="Adapter"
+                tone="primary"
+                value={getExecutionAdapterLabel(health?.execution.adapterKind)}
+              />
+              <MetricCard
+                label="Executor"
+                tone="neutral"
+                value={getExecutionExecutorLabel(health?.execution.executorKind)}
+              />
+              <MetricCard
+                label="Database"
+                tone={health?.database.remote ? "success" : "warning"}
+                value={getDatabaseConnectivityLabel(health?.database)}
+              />
+              <MetricCard
+                label="Egress"
+                tone={health?.execution.allowlistEgressSupported ? "success" : "warning"}
+                value={health?.execution.allowlistEgressSupported ? "allowlist" : "deny-all only"}
+              />
+              <MetricCard
+                label="Remote service"
+                tone={health?.execution.remoteServiceConfigured ? "success" : "warning"}
+                value={health?.execution.remoteServiceConfigured ? "configured" : "not ready"}
+              />
+            </MetricGrid>
+            <Muted>{getDatabaseConnectivityDescription(health?.database)}</Muted>
+            {healthQuery.error instanceof Error ? <Muted>{healthQuery.error.message}</Muted> : null}
+          </Card>
+
+          <Card>
+            <Heading>Risk events</Heading>
+            <Muted>
+              Recent policy and abuse signals stay visible here so workspace health is not hidden
+              behind generic failures.
+            </Muted>
+            <Divider />
+            {riskEvents.map((event) => (
+              <Card compact key={event.id}>
+                <InlineRow>
+                  <Pill tone={toneForSeverity(event.severity)}>{event.severity}</Pill>
+                  <Pill tone="neutral">{event.action}</Pill>
+                </InlineRow>
+                <Heading level={3}>{event.reason}</Heading>
+                <Muted>{formatRelativeTime(event.createdAt)}</Muted>
+              </Card>
+            ))}
+            {!riskEvents.length ? <Muted>No risk events recorded yet.</Muted> : null}
+          </Card>
+        </>
+      ) : null}
 
       <Card>
-        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Account</Text>
+        <Heading>Account</Heading>
         <Muted>Sign out clears the local session and revokes this device registration.</Muted>
         <Divider />
         <Muted>{meQuery.data?.user.email}</Muted>

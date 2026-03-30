@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useMemo } from "react";
 import {
-  ActionButton,
   Card,
   Divider,
   Heading,
@@ -17,15 +16,36 @@ import {
   SectionTitle,
 } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
-import { formatCompactNumber, formatMoney, formatRelativeTime, summarizeJobs, summarizeUsage } from "../../src/lib/dashboard";
+import {
+  formatCompactNumber,
+  formatMoney,
+  formatRelativeTime,
+  summarizeJobs,
+  summarizeUsage,
+} from "../../src/lib/dashboard";
 import { useSessionStore } from "../../src/state/session";
 
 const quickTabs = [
-  { href: "/(tabs)/chat", label: "Open chat" },
-  { href: "/(tabs)/runs", label: "Watch runs" },
-  { href: "/(tabs)/usage", label: "Check usage" },
-  { href: "/(tabs)/inbox", label: "Open inbox" },
-  { href: "/(tabs)/more", label: "Controls" },
+  {
+    detail: "Choose the provider and continue the current task.",
+    href: "/(tabs)/chat",
+    label: "Chat workspace",
+  },
+  {
+    detail: "Watch logs, reconnect to running work, or cancel safely.",
+    href: "/(tabs)/runs",
+    label: "Runs and logs",
+  },
+  {
+    detail: "Check budget, token burn, and the daily stop conditions.",
+    href: "/(tabs)/usage",
+    label: "Usage and budget",
+  },
+  {
+    detail: "Keys, notifications, workspace controls, and runtime posture.",
+    href: "/(tabs)/more",
+    label: "Controls and settings",
+  },
 ] as const;
 
 export default function HomeScreen() {
@@ -40,6 +60,7 @@ export default function HomeScreen() {
     enabled: Boolean(workspaceId),
     queryFn: fetchOverview,
     queryKey: ["overview", workspaceId],
+    staleTime: 30_000,
   });
 
   const jobSummary = useMemo(() => summarizeJobs(data?.jobs ?? []), [data?.jobs]);
@@ -57,15 +78,23 @@ export default function HomeScreen() {
 
       <Card variant="subtle">
         <InlineRow>
-          <Pill tone={data?.workspace.status === "active" ? "success" : "warning"}>{data?.workspace.status ?? "loading"}</Pill>
-          <Pill tone={usage.budgetState}>{usage.budgetState === "danger" ? "Budget blocked" : `Budget ${usage.budgetState}`}</Pill>
-          <Pill tone={usage.tokenState}>{usage.tokenState === "danger" ? "Token blocked" : `Tokens ${usage.tokenState}`}</Pill>
+          <Pill tone={data?.workspace.status === "active" ? "success" : "warning"}>
+            {data?.workspace.status ?? "loading"}
+          </Pill>
+          <Pill tone={usage.budgetState}>
+            {usage.budgetState === "danger" ? "Budget blocked" : `Budget ${usage.budgetState}`}
+          </Pill>
+          <Pill tone={usage.tokenState}>
+            {usage.tokenState === "danger" ? "Token blocked" : `Tokens ${usage.tokenState}`}
+          </Pill>
         </InlineRow>
         <Heading level={1}>
-          {formatCompactNumber(jobSummary.activeCount)} active jobs, {formatCompactNumber(projectCount)} projects
+          {formatCompactNumber(jobSummary.activeCount)} active jobs,{" "}
+          {formatCompactNumber(projectCount)} projects
         </Heading>
         <Muted>
-          {notificationCount} notifications · {formatRelativeTime(data?.jobs[0]?.createdAt ?? new Date().toISOString())}
+          {notificationCount} notifications ·{" "}
+          {formatRelativeTime(data?.jobs[0]?.createdAt ?? new Date().toISOString())}
         </Muted>
         <MetricGrid>
           <MetricCard
@@ -103,43 +132,62 @@ export default function HomeScreen() {
 
       <Card>
         <Heading>Quick actions</Heading>
-        <Muted>Jump to the main surfaces without hunting through tabs.</Muted>
-        <InlineRow>
-          {quickTabs.map((tab) => (
-            <ActionButton key={tab.href} onPress={() => router.push(tab.href)} size="compact" tone="secondary">
-              {tab.label}
-            </ActionButton>
-          ))}
-        </InlineRow>
+        <Muted>Keep the main surfaces reachable without a crowded button row.</Muted>
+        <Divider />
+        {quickTabs.map((tab) => (
+          <ListRow
+            key={tab.href}
+            accessory={<Pill tone="primary">open</Pill>}
+            detail={tab.detail}
+            onPress={() => router.push(tab.href)}
+            title={tab.label}
+          />
+        ))}
       </Card>
 
       <Card>
         <Heading>Projects</Heading>
-        <Muted>Preview-ready projects stay visible here, with direct links into each workspace file tree.</Muted>
+        <Muted>
+          Preview-ready projects stay visible here, with direct links into each workspace file tree.
+        </Muted>
         <Divider />
         {data?.projects.map((project) => (
           <ListRow
             key={project.id}
-            accessory={<Pill tone={project.previewUrl ? "success" : "neutral"}>{project.previewUrl ? "preview" : project.type}</Pill>}
+            accessory={
+              <Pill tone={project.previewUrl ? "success" : "neutral"}>
+                {project.previewUrl ? "preview" : project.type}
+              </Pill>
+            }
             detail={project.previewUrl ? `${project.type} · preview live` : project.type}
             onPress={() => router.push(`/project/${project.id}`)}
             title={project.name}
           />
         ))}
-        {!data?.projects.length ? <Muted>No projects yet. Create one from chat or the control surface.</Muted> : null}
+        {!data?.projects.length ? (
+          <Muted>No projects yet. Create one from chat or the control surface.</Muted>
+        ) : null}
       </Card>
 
       <Card>
         <Heading>Recent jobs</Heading>
         <Muted>Latest work, sorted for quick scanning on a phone.</Muted>
         <Divider />
-        {jobSummary.sorted.slice(0, 5).map((job) => (
+        {jobSummary.sorted.slice(0, 4).map((job) => (
           <ListRow
             key={job.id}
             accessory={
               <InlineRow>
-                <Pill tone={jobSummary.latestJob?.id === job.id ? "primary" : "neutral"}>{job.status}</Pill>
-                <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>{job.type}</Pill>
+                <Pill tone={jobSummary.latestJob?.id === job.id ? "primary" : "neutral"}>
+                  {job.status}
+                </Pill>
+                <Pill
+                  tone={
+                    job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"
+                  }
+                >
+                  {job.type}
+                </Pill>
               </InlineRow>
             }
             detail={formatRelativeTime(job.createdAt)}
@@ -151,7 +199,10 @@ export default function HomeScreen() {
 
       <Card>
         <Heading>Notifications</Heading>
-        <Muted>Important workspace events arrive here and should reopen directly into the matching screen.</Muted>
+        <Muted>
+          Important workspace events arrive here and should reopen directly into the matching
+          screen.
+        </Muted>
         <Divider />
         {data?.notifications.slice(0, 3).map((notification) => (
           <ListRow key={notification.id} detail={notification.body} title={notification.title} />
