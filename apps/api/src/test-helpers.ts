@@ -22,6 +22,10 @@ export async function createTestServer() {
     },
     dbUrl: dbPath,
     enableEmbeddedWorker: true,
+    executionConfig: {
+      adapterKind: "local_process",
+      storageRoot,
+    },
     host: "127.0.0.1",
     jwtSecret: "test-secret-123456789",
     nodeEnv: "test",

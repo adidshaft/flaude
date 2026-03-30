@@ -19,7 +19,35 @@ fi
 
 echo "API URL: ${api_url}"
 health_response="$(curl --fail --silent --show-error "${api_url}/health")"
-echo "Health: ${health_response}"
+printf '%s' "${health_response}" | node -e '
+  const fs = require("node:fs");
+  const body = JSON.parse(fs.readFileSync(0, "utf8"));
+  if (!body.ok || !body.runtimeMode || !body.execution?.adapterKind || !body.notifications?.receiptTracking) {
+    throw new Error("API health response is missing runtime posture metadata.");
+  }
+  console.log(
+    `Health: worker=${body.worker} runtime=${body.runtimeMode} execution=${body.execution.adapterKind} artifacts=${body.artifactStore}`,
+  );
+'
+
+worker_url="$(gcloud run services describe "${worker_service}" \
+  --project "${project_id}" \
+  --region "${region}" \
+  --format='value(status.url)' 2>/dev/null || true)"
+
+if [[ -n "${worker_url}" ]]; then
+  worker_health_response="$(curl --fail --silent --show-error "${worker_url}/healthz")"
+  printf '%s' "${worker_health_response}" | node -e '
+    const fs = require("node:fs");
+    const body = JSON.parse(fs.readFileSync(0, "utf8"));
+    if (!body.ok || body.service !== "worker" || !body.execution?.adapterKind || !body.notifications?.receiptTracking) {
+      throw new Error("Worker health response is missing runtime posture metadata.");
+    }
+    console.log(
+      `Worker health: runtime=${body.runtimeMode} execution=${body.execution.adapterKind} artifacts=${body.artifactStore}`,
+    );
+  '
+fi
 
 timestamp="$(date +%s)"
 register_payload="$(cat <<EOF

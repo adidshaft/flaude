@@ -5,6 +5,24 @@ describe("Flaude launch safeguards", () => {
   it("enforces step-up, redaction, suspend controls, and artifact scoping", async () => {
     const app = await createTestServer();
 
+    const healthResponse = await app.inject({
+      method: "GET",
+      url: "/health",
+    });
+    expect(healthResponse.statusCode).toBe(200);
+    expect(healthResponse.json()).toMatchObject({
+      artifactStore: "local",
+      execution: {
+        adapterKind: "local_process",
+        allowlistEgressSupported: false,
+      },
+      notifications: {
+        receiptTracking: true,
+      },
+      runtimeMode: "mock",
+      worker: "embedded",
+    });
+
     const registerResponse = await app.inject({
       method: "POST",
       payload: {

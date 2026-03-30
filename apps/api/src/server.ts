@@ -64,9 +64,7 @@ export async function buildServer(configInput?: AppConfig) {
     ? startWorkerLoop({
         artifactStore,
         encryptionSecret: config.jwtSecret,
-        executionConfig: {
-          storageRoot: config.storageRoot,
-        },
+        executionConfig: config.executionConfig,
         previewBasePath: "/v1",
         runtimeConfig: config.providerConfig,
         store,
@@ -340,7 +338,16 @@ export async function buildServer(configInput?: AppConfig) {
   });
 
   app.get("/health", async () => ({
+    artifactStore: config.artifactStoreConfig.mode,
+    execution: {
+      adapterKind: config.executionConfig.adapterKind,
+      allowlistEgressSupported: config.executionConfig.adapterKind === "managed_vendor",
+    },
+    notifications: {
+      receiptTracking: true,
+    },
     ok: true,
+    runtimeMode: getRuntimeMode(config.providerConfig),
     worker: config.enableEmbeddedWorker ? "embedded" : "external",
   }));
 

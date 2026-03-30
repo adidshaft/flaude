@@ -18,6 +18,7 @@ const envSchema = z.object({
   FLAUDE_ANTHROPIC_API_KEY: z.string().optional(),
   FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
   FLAUDE_ENABLE_EMBEDDED_WORKER: z.enum(["true", "false"]).default("true"),
+  FLAUDE_EXECUTION_ADAPTER_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
 });
 
 export type AppConfig = ReturnType<typeof loadConfig>;
@@ -46,6 +47,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     artifactStoreConfig,
     dbUrl: parsed.FLAUDE_DB_URL,
     enableEmbeddedWorker: parsed.FLAUDE_ENABLE_EMBEDDED_WORKER === "true",
+    executionConfig: {
+      adapterKind: parsed.FLAUDE_EXECUTION_ADAPTER_KIND,
+      storageRoot,
+    },
     host: parsed.HOST,
     jwtSecret: parsed.FLAUDE_JWT_SECRET,
     nodeEnv: parsed.NODE_ENV,

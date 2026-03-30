@@ -21,6 +21,7 @@
 - dead-device revocation counts after provider `DeviceNotRegistered` responses
 - execution manifest path and artifact manifest path
 - sandbox adapter kind and execution policy on each run manifest
+- API `/health` and worker `/healthz` runtime posture metadata
 - workspace cleanup failures and retained run roots
 - worker health endpoint and minimum-instance status
 - artifact store mode and storage bucket/prefix
@@ -75,7 +76,8 @@
 7. Confirm `/v1/catalog/providers?workspaceId=<id>` reports the expected `runtimeMode`, credential sources, and readiness reasons before enabling live traffic.
 8. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
 9. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
-10. Review the current release constraints before any store submission or billing change.
+10. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
+11. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 

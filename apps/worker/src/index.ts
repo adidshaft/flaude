@@ -21,6 +21,7 @@ const envSchema = z.object({
   FLAUDE_OPENAI_API_KEY: z.string().optional(),
   FLAUDE_ANTHROPIC_API_KEY: z.string().optional(),
   FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
+  FLAUDE_EXECUTION_ADAPTER_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
 });
 
 const env = envSchema.parse(process.env);
@@ -50,6 +51,7 @@ const worker = startWorkerLoop({
   artifactStore,
   encryptionSecret: env.FLAUDE_JWT_SECRET,
   executionConfig: {
+    adapterKind: env.FLAUDE_EXECUTION_ADAPTER_KIND,
     storageRoot,
   },
   previewBasePath: "/v1",
@@ -69,7 +71,21 @@ const notificationWorker = startNotificationDeliveryLoop({
 const server = createServer((request, response) => {
   if (request.url === "/healthz" || request.url === "/") {
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ ok: true, service: "worker" }));
+    response.end(
+      JSON.stringify({
+        artifactStore: artifactStoreConfig.mode,
+        execution: {
+          adapterKind: env.FLAUDE_EXECUTION_ADAPTER_KIND,
+          allowlistEgressSupported: env.FLAUDE_EXECUTION_ADAPTER_KIND === "managed_vendor",
+        },
+        notifications: {
+          receiptTracking: true,
+        },
+        ok: true,
+        runtimeMode: env.FLAUDE_PROVIDER_MODE,
+        service: "worker",
+      }),
+    );
     return;
   }
 
