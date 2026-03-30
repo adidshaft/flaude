@@ -194,6 +194,30 @@ export async function buildServer(configInput?: AppConfig) {
     return { role, workspace };
   }
 
+  async function requireWorkspaceAdmin(request: FastifyRequest, workspaceId: string) {
+    const auth = request.authContext ?? (await authenticate(request));
+    const workspace = await store.getWorkspaceById(workspaceId);
+    if (!workspace) {
+      throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
+
+    const membership = await store.getMembership(auth.user.id, workspaceId);
+    const isGlobalOperator = auth.user.role === "operator";
+    const isWorkspaceOwner = membership === "owner";
+
+    if (!isGlobalOperator && !isWorkspaceOwner) {
+      throwApiError(request, 403, "admin_forbidden", "Workspace admin access is required.");
+    }
+
+    return {
+      auth,
+      isGlobalOperator,
+      isWorkspaceOwner,
+      membership,
+      workspace,
+    };
+  }
+
   async function getWorkspaceProviderPresence(workspaceId: string) {
     const keys = await store.listProviderKeys(workspaceId);
     return new Set(keys.map((entry) => entry.providerId));
@@ -487,6 +511,20 @@ export async function buildServer(configInput?: AppConfig) {
     };
   });
 
+  app.get("/v1/jobs", async (request) => {
+    await authenticate(request);
+    const workspaceId = getQueryParam(request, "workspaceId");
+    await requireWorkspace(request, workspaceId);
+    const statusFilter = getQueryParam(request, "status", null);
+    const limit = Number.parseInt(getQueryParam(request, "limit", "50"), 10);
+    const jobs = await store.listJobs(workspaceId);
+    return {
+      jobs: jobs
+        .filter((job) => (statusFilter ? job.status === statusFilter : true))
+        .slice(0, Number.isFinite(limit) ? Math.max(1, Math.min(limit, 100)) : 50),
+    };
+  });
+
   app.get("/v1/projects", async (request) => {
     await authenticate(request);
     const workspaceId = getQueryParam(request, "workspaceId");
@@ -687,6 +725,12 @@ export async function buildServer(configInput?: AppConfig) {
           estimateCostCents: Math.ceil(estimate.estimatedTotalTokens / 1000),
           estimateTokens: estimate.estimatedTotalTokens,
           jobId: null,
+          metadata: {
+            estimateConfidence: estimate.confidence,
+            estimatedInputTokens: estimate.estimatedInputTokens,
+            estimatedOutputTokens: estimate.estimatedOutputTokens,
+            settlementSource: "pending_provider",
+          },
           modelId: chatSession.modelId,
           providerId: chatSession.providerId,
           userId: auth.user.id,
@@ -849,9 +893,10 @@ export async function buildServer(configInput?: AppConfig) {
     await authenticate(request);
     const workspaceId = getQueryParam(request, "workspaceId");
     await requireWorkspace(request, workspaceId);
+    const entries = await store.listUsageEntries(workspaceId, 50);
+    const summary = await store.getUsageSummary(workspaceId);
     return {
-      entries: await store.listUsageEntries(workspaceId, 50),
-      summary: await store.getUsageSummary(workspaceId),
+      ...buildUsageView(entries, summary),
     };
   });
 
@@ -968,20 +1013,135 @@ export async function buildServer(configInput?: AppConfig) {
 
   app.get("/v1/admin/risk-events", async (request) => {
     const auth = await authenticate(request);
-    if (auth.user.role !== "operator" && auth.user.role !== "owner") {
+    const workspaceId = getQueryParam(request, "workspaceId", null);
+    if (workspaceId) {
+      await requireWorkspaceAdmin(request, workspaceId);
+    } else if (auth.user.role !== "operator") {
       throwApiError(request, 403, "admin_forbidden", "Operator access is required.");
     }
-    const workspaceId = getQueryParam(request, "workspaceId", null);
     return {
       riskEvents: await store.listRiskEvents(workspaceId),
     };
   });
 
-  app.post("/v1/admin/workspaces/:id/suspend", async (request) => {
-    const auth = await authenticate(request);
-    if (auth.user.role !== "operator" && auth.user.role !== "owner") {
-      throwApiError(request, 403, "admin_forbidden", "Operator access is required.");
+  app.get("/v1/admin/workspaces/:id", async (request) => {
+    const workspaceId = getRouteParam(request, "id");
+    await requireWorkspaceAdmin(request, workspaceId);
+    const [workspace, usageSummary, jobs, riskEvents] = await Promise.all([
+      store.getWorkspaceById(workspaceId),
+      store.getUsageSummary(workspaceId),
+      store.listJobs(workspaceId),
+      store.listRiskEvents(workspaceId),
+    ]);
+
+    if (!workspace) {
+      throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
     }
+
+    return {
+      activeJobCount: jobs.filter((job) => ["queued", "running", "awaiting_input"].includes(job.status)).length,
+      recentJobs: jobs.slice(0, 10),
+      recentRiskEvents: riskEvents.slice(0, 10),
+      usageSummary,
+      workspace,
+    };
+  });
+
+  app.patch("/v1/admin/workspaces/:id", async (request) => {
+    const workspaceId = getRouteParam(request, "id");
+    const { auth } = await requireWorkspaceAdmin(request, workspaceId);
+    ensureStepUp(request);
+    const body =
+      request.body && typeof request.body === "object" && !Array.isArray(request.body)
+        ? (request.body as Record<string, unknown>)
+        : {};
+
+    const budgetCandidate =
+      typeof body.dailyBudgetCents === "number" || typeof body.dailyBudgetCents === "string"
+        ? Number(body.dailyBudgetCents)
+        : null;
+    const tokenCandidate =
+      typeof body.dailyTokenLimit === "number" || typeof body.dailyTokenLimit === "string"
+        ? Number(body.dailyTokenLimit)
+        : null;
+    const statusCandidate =
+      typeof body.status === "string" && (body.status === "active" || body.status === "suspended")
+        ? body.status
+        : null;
+
+    if (
+      budgetCandidate !== null &&
+      (!Number.isFinite(budgetCandidate) || budgetCandidate < 100 || !Number.isInteger(budgetCandidate))
+    ) {
+      throwApiError(request, 400, "workspace_budget_invalid", "Daily budget must be an integer >= 100 cents.");
+    }
+
+    if (
+      tokenCandidate !== null &&
+      (!Number.isFinite(tokenCandidate) || tokenCandidate < 1_000 || !Number.isInteger(tokenCandidate))
+    ) {
+      throwApiError(request, 400, "workspace_token_limit_invalid", "Daily token limit must be an integer >= 1000.");
+    }
+
+    let workspace = await store.updateWorkspaceLimits(workspaceId, {
+      dailyBudgetCents: budgetCandidate ?? undefined,
+      dailyTokenLimit: tokenCandidate ?? undefined,
+    });
+
+    if (!workspace) {
+      throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
+
+    if (statusCandidate && statusCandidate !== workspace.status) {
+      if (statusCandidate === "suspended") {
+        await store.suspendWorkspace(workspaceId);
+        await store.createRiskEvent({
+          action: "suspend",
+          reason: "Workspace suspended by admin patch.",
+          score: 100,
+          severity: "critical",
+          userId: auth.user.id,
+          workspaceId,
+        });
+      } else {
+        await store.activateWorkspace(workspaceId);
+        await store.createRiskEvent({
+          action: "observe",
+          reason: "Workspace reactivated by admin patch.",
+          score: 10,
+          severity: "low",
+          userId: auth.user.id,
+          workspaceId,
+        });
+      }
+
+      workspace = await store.getWorkspaceById(workspaceId);
+    }
+
+    if (!workspace) {
+      throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
+
+    await store.createNotification({
+      workspaceId,
+      userId: auth.user.id,
+      title: "Workspace controls updated",
+      body: `Budget, token caps, or status changed for '${workspace.name}'.`,
+      kind: "security",
+      entityType: "workspace",
+      entityId: workspaceId,
+      payload: {
+        dailyBudgetCents: workspace.dailyBudgetCents,
+        dailyTokenLimit: workspace.dailyTokenLimit,
+        status: workspace.status,
+      },
+    });
+
+    return { workspace };
+  });
+
+  app.post("/v1/admin/workspaces/:id/suspend", async (request) => {
+    const { auth } = await requireWorkspaceAdmin(request, getRouteParam(request, "id"));
     ensureStepUp(request);
     const workspaceId = getRouteParam(request, "id");
     await store.suspendWorkspace(workspaceId);
@@ -1107,6 +1267,9 @@ export async function buildServer(configInput?: AppConfig) {
           ),
           repeatedPromptCount: 0,
         });
+        if (risk.action === "suspend") {
+          await store.suspendWorkspace(input.workspaceId);
+        }
         if (risk.action === "block" || risk.action === "suspend") {
           await store.createRiskEvent({
             action: risk.action,
@@ -1124,6 +1287,10 @@ export async function buildServer(configInput?: AppConfig) {
           estimateCostCents,
           estimateTokens: estimateTokenCount,
           jobId: null,
+          metadata: {
+            estimateConfidence: "medium",
+            settlementSource: input.type === "sandbox_command" ? "execution_measured" : "internal_fixed",
+          },
           userId: input.auth.user.id,
           workspaceId: input.workspaceId,
         });
@@ -1154,6 +1321,78 @@ export async function buildServer(configInput?: AppConfig) {
         return { job, usageSummary };
       },
     );
+  }
+
+  function buildUsageView(
+    entries: Awaited<ReturnType<FlaudeStore["listUsageEntries"]>>,
+    summary: Awaited<ReturnType<FlaudeStore["getUsageSummary"]>>,
+  ) {
+    const breakdown = Array.from(
+      entries.reduce(
+        (acc, entry) => {
+          const current = acc.get(entry.category) ?? {
+            actualCostCents: 0,
+            actualTokens: 0,
+            category: entry.category,
+            estimateCostCents: 0,
+            estimateTokens: 0,
+            pendingCount: 0,
+            settledCount: 0,
+          };
+          current.estimateCostCents += entry.estimateCostCents;
+          current.actualCostCents += entry.actualCostCents;
+          current.estimateTokens += entry.estimateTokens;
+          current.actualTokens += entry.actualTokens;
+          if (entry.status === "estimated") {
+            current.pendingCount += 1;
+          }
+          if (entry.status === "settled") {
+            current.settledCount += 1;
+          }
+          acc.set(entry.category, current);
+          return acc;
+        },
+        new Map<
+          string,
+          {
+            actualCostCents: number;
+            actualTokens: number;
+            category: string;
+            estimateCostCents: number;
+            estimateTokens: number;
+            pendingCount: number;
+            settledCount: number;
+          }
+        >(),
+      ).values(),
+    );
+
+    const pendingEntries = entries.filter((entry) => entry.status === "estimated");
+    const settledEntries = entries.filter((entry) => entry.status === "settled");
+    const budgetRemainingCents = summary ? Math.max(summary.dailyBudgetCents - summary.settledCostCents, 0) : 0;
+    const tokensRemaining = summary ? Math.max(summary.dailyTokenLimit - summary.settledTokens, 0) : 0;
+    const budgetRatio = summary && summary.dailyBudgetCents > 0 ? summary.settledCostCents / summary.dailyBudgetCents : 0;
+    const tokenRatio = summary && summary.dailyTokenLimit > 0 ? summary.settledTokens / summary.dailyTokenLimit : 0;
+
+    return {
+      breakdown,
+      entries,
+      reconciliation: {
+        costDriftCents: (summary?.estimatedCostCents ?? 0) - (summary?.settledCostCents ?? 0),
+        pendingEntries: pendingEntries.length,
+        pendingEstimatedCostCents: pendingEntries.reduce((sum, entry) => sum + entry.estimateCostCents, 0),
+        pendingEstimatedTokens: pendingEntries.reduce((sum, entry) => sum + entry.estimateTokens, 0),
+        settledEntries: settledEntries.length,
+        tokenDrift: (summary?.estimatedTokens ?? 0) - (summary?.settledTokens ?? 0),
+      },
+      summary,
+      thresholds: {
+        budgetRemainingCents,
+        budgetState: budgetRatio >= 1 ? "blocked" : budgetRatio >= 0.8 ? "warning" : "healthy",
+        tokenState: tokenRatio >= 1 ? "blocked" : tokenRatio >= 0.8 ? "warning" : "healthy",
+        tokensRemaining,
+      },
+    };
   }
 
   return app;

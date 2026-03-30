@@ -69,6 +69,16 @@
 5. Treat `FLAUDE_STORAGE_ROOT` as scratch space only when running on Cloud Run.
 6. Set a minimum worker instance count so queued jobs do not stall during scale-to-zero gaps.
 
+Example bootstrap:
+
+`GCP_PROJECT=your-project GCP_REGION=us-central1 GCP_ARTIFACT_BUCKET=your-flaude-artifacts ./deploy/gcp/bootstrap.sh`
+
+Example deploy:
+
+`PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-api.sh`
+
+`PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-worker.sh`
+
 ## Retention Notes
 
 - Keep audit events longer than logs.
@@ -81,4 +91,5 @@
 - Shared API test setup lives in `apps/api/src/test-helpers.ts`.
 - Mobile notification routing and registration helpers live in `apps/mobile/src/lib/notifications.ts`, `apps/mobile/src/lib/notification-device.ts`, and their tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.
+- Deployment scaffolding lives in `Dockerfile.api`, `Dockerfile.worker`, `deploy/gcp/cloudbuild.yaml`, `deploy/gcp/deploy-api.sh`, and `deploy/gcp/deploy-worker.sh`.
 - Treat these tests as the minimum evidence set before shipping a new control-plane change.

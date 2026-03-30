@@ -162,6 +162,7 @@ type CreateUsageEntryInput = {
   estimateCostCents?: number;
   actualCostCents?: number;
   status?: UsageStatus;
+  metadata?: JsonRecord;
 };
 
 type CreateNotificationInput = {
@@ -421,6 +422,7 @@ export class FlaudeStore {
         estimate_cost_cents integer not null default 0,
         actual_cost_cents integer not null default 0,
         status text not null,
+        metadata jsonb not null default '{}'::jsonb,
         created_at text not null
       );
 
@@ -506,6 +508,11 @@ export class FlaudeStore {
         created_at text not null,
         unique(scope, key_hash)
       );
+    `);
+
+    await this.db.exec(`
+      alter table usage_entries
+      add column if not exists metadata jsonb not null default '{}'::jsonb;
     `);
   }
 
@@ -800,6 +807,37 @@ export class FlaudeStore {
 
   async suspendWorkspace(workspaceId: string) {
     await this.db.query(`update workspaces set status = 'suspended' where id = $1`, [workspaceId]);
+  }
+
+  async activateWorkspace(workspaceId: string) {
+    await this.db.query(`update workspaces set status = 'active' where id = $1`, [workspaceId]);
+  }
+
+  async updateWorkspaceLimits(
+    workspaceId: string,
+    input: {
+      dailyBudgetCents?: number;
+      dailyTokenLimit?: number;
+    },
+  ) {
+    const existing = await this.getWorkspaceById(workspaceId);
+    if (!existing) {
+      return null;
+    }
+
+    await this.db.query(
+      `update workspaces
+         set daily_budget_cents = $2,
+             daily_token_limit = $3
+       where id = $1`,
+      [
+        workspaceId,
+        input.dailyBudgetCents ?? existing.dailyBudgetCents,
+        input.dailyTokenLimit ?? existing.dailyTokenLimit,
+      ],
+    );
+
+    return this.getWorkspaceById(workspaceId);
   }
 
   async listProjects(workspaceId: string) {
@@ -1310,16 +1348,17 @@ export class FlaudeStore {
       estimateCostCents: input.estimateCostCents ?? 0,
       actualCostCents: input.actualCostCents ?? 0,
       status: input.status ?? "estimated",
+      metadata: input.metadata ?? {},
       createdAt: nowIso(),
     };
 
     await this.db.query(
       `insert into usage_entries (
         id, workspace_id, user_id, job_id, provider_id, model_id, category,
-        estimate_tokens, actual_tokens, estimate_cost_cents, actual_cost_cents, status, created_at
+        estimate_tokens, actual_tokens, estimate_cost_cents, actual_cost_cents, status, metadata, created_at
       ) values (
         $1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $12, $13
+        $8, $9, $10, $11, $12, $13::jsonb, $14
       )`,
       [
         entry.id,
@@ -1334,6 +1373,7 @@ export class FlaudeStore {
         entry.estimateCostCents,
         entry.actualCostCents,
         entry.status,
+        stringifyJson(entry.metadata),
         entry.createdAt,
       ],
     );
@@ -1346,12 +1386,19 @@ export class FlaudeStore {
     actualTokens: number,
     actualCostCents: number,
     status: UsageStatus = "settled",
+    metadata: JsonRecord = {},
   ) {
+    const existing = await this.db.query<{ metadata: unknown }>(
+      `select metadata from usage_entries where id = $1 limit 1`,
+      [usageId],
+    );
+    const currentMetadata = parseJson(existing.rows[0]?.metadata, {});
+
     await this.db.query(
       `update usage_entries
-         set actual_tokens = $2, actual_cost_cents = $3, status = $4
+         set actual_tokens = $2, actual_cost_cents = $3, status = $4, metadata = $5::jsonb
        where id = $1`,
-      [usageId, actualTokens, actualCostCents, status],
+      [usageId, actualTokens, actualCostCents, status, stringifyJson({ ...currentMetadata, ...metadata })],
     );
   }
 
@@ -1369,6 +1416,7 @@ export class FlaudeStore {
       estimate_cost_cents: number;
       actual_cost_cents: number;
       status: UsageStatus;
+      metadata: unknown;
       created_at: string;
     }>(
       `select *
@@ -1392,6 +1440,7 @@ export class FlaudeStore {
       estimateCostCents: row.estimate_cost_cents,
       actualCostCents: row.actual_cost_cents,
       status: row.status,
+      metadata: parseJson(row.metadata, {}),
       createdAt: row.created_at,
     }));
   }

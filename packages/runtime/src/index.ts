@@ -66,6 +66,9 @@ export type RuntimeChatResult = {
     actualTotalTokens: number;
     estimatedCostCents: number;
     actualCostCents: number;
+    estimateConfidence: TokenEstimate["confidence"];
+    providerRequestId: string | null;
+    settlementSource: "provider_reported" | "estimated_fallback";
   };
 };
 
@@ -323,10 +326,14 @@ export async function streamChatResponse(
   const liveEnabled = credential.configured && credential.source !== "mock";
   const result =
     request.providerId === "mock" || credential.source === "mock"
-      ? { content: await streamTextResponse(createMockResponse(request), onDelta), usage: null }
+      ? { content: await streamTextResponse(createMockResponse(request), onDelta), requestId: null, usage: null }
       : liveEnabled
         ? await streamLiveProviderResponse(request, credential.apiKey!, model, prompt, estimate, onDelta)
-        : { content: await streamTextResponse(createProviderFallbackResponse(request, credential), onDelta), usage: null };
+        : {
+            content: await streamTextResponse(createProviderFallbackResponse(request, credential), onDelta),
+            requestId: null,
+            usage: null,
+          };
 
   const actualInputTokens = result.usage?.actualInputTokens ?? estimate.estimatedInputTokens;
   const actualOutputTokens = result.usage?.actualOutputTokens ?? Math.ceil(result.content.length / 4);
@@ -344,6 +351,9 @@ export async function streamChatResponse(
       actualTotalTokens,
       estimatedCostCents,
       actualCostCents,
+      estimateConfidence: estimate.confidence,
+      providerRequestId: result.requestId,
+      settlementSource: result.usage ? "provider_reported" : "estimated_fallback",
     },
   };
 }
@@ -374,7 +384,7 @@ async function streamLiveProviderResponse(
     case "gemini":
       return streamGeminiResponse(apiKey, remoteModelId, prompt, maxOutputTokens, estimate, onDelta);
     case "mock":
-      return { content: await streamTextResponse(createMockResponse(request), onDelta), usage: null };
+      return { content: await streamTextResponse(createMockResponse(request), onDelta), requestId: null, usage: null };
   }
 
   throw createRuntimeError("provider_schema_mismatch", "Selected provider does not have a live adapter.");
@@ -398,9 +408,11 @@ async function streamOpenAIResponse(
 
   let content = "";
   let usage: ProviderUsage | null = null;
+  let requestId: string | null = null;
 
   for await (const event of stream as AsyncIterable<Record<string, unknown>>) {
     const eventType = getString(event.type);
+    requestId ??= extractOpenAIRequestId(event);
     if (eventType === "response.output_text.delta") {
       const delta = getString(event.delta);
       if (delta) {
@@ -414,7 +426,7 @@ async function streamOpenAIResponse(
     }
   }
 
-  return finalizeProviderResponse(content, estimate, usage);
+  return finalizeProviderResponse(content, estimate, usage, requestId);
 }
 
 async function streamAnthropicResponse(
@@ -444,8 +456,9 @@ async function streamAnthropicResponse(
   const message = await stream.finalMessage();
   await flush;
   usage = extractAnthropicUsage(message);
+  const requestId = extractAnthropicRequestId(message);
 
-  return finalizeProviderResponse(content, estimate, usage);
+  return finalizeProviderResponse(content, estimate, usage, requestId);
 }
 
 async function streamGeminiResponse(
@@ -467,6 +480,7 @@ async function streamGeminiResponse(
 
   let content = "";
   let usage: ProviderUsage | null = null;
+  let requestId: string | null = null;
   for await (const chunk of stream as AsyncIterable<Record<string, unknown>>) {
     const delta = getString((chunk as Record<string, unknown>).text);
     if (delta) {
@@ -477,9 +491,11 @@ async function streamGeminiResponse(
     if (!usage) {
       usage = extractGeminiUsage(chunk);
     }
+
+    requestId ??= extractGeminiRequestId(chunk);
   }
 
-  return finalizeProviderResponse(content, estimate, usage);
+  return finalizeProviderResponse(content, estimate, usage, requestId);
 }
 
 async function streamTextResponse(responseText: string, onDelta: (chunk: string) => Promise<void> | void) {
@@ -493,9 +509,15 @@ async function streamTextResponse(responseText: string, onDelta: (chunk: string)
   return streamed;
 }
 
-function finalizeProviderResponse(content: string, estimate: TokenEstimate, usage: ProviderUsage | null) {
+function finalizeProviderResponse(
+  content: string,
+  estimate: TokenEstimate,
+  usage: ProviderUsage | null,
+  requestId: string | null,
+) {
   return {
     content,
+    requestId,
     usage: {
       actualInputTokens: usage?.inputTokens ?? estimate.estimatedInputTokens,
       actualOutputTokens: usage?.outputTokens ?? Math.ceil(content.length / 4),
@@ -509,6 +531,7 @@ function finalizeProviderResponse(content: string, estimate: TokenEstimate, usag
 
 type ProviderStreamResult = {
   content: string;
+  requestId: string | null;
   usage: {
     actualInputTokens: number;
     actualOutputTokens: number;
@@ -596,6 +619,11 @@ function extractOpenAIUsage(event: Record<string, unknown>): ProviderUsage | nul
   };
 }
 
+function extractOpenAIRequestId(event: Record<string, unknown>) {
+  const response = getRecord(event.response);
+  return getString(response?.id ?? event.response_id ?? event.id);
+}
+
 function extractAnthropicUsage(message: unknown): ProviderUsage | null {
   const record = getRecord(message);
   const usage = getRecord(record?.usage);
@@ -616,6 +644,11 @@ function extractAnthropicUsage(message: unknown): ProviderUsage | null {
     outputTokens: output,
     totalTokens: input + output,
   };
+}
+
+function extractAnthropicRequestId(message: unknown) {
+  const record = getRecord(message);
+  return getString(record?.id ?? record?.message_id);
 }
 
 function extractGeminiUsage(chunk: unknown): ProviderUsage | null {
@@ -647,6 +680,15 @@ function extractGeminiUsage(chunk: unknown): ProviderUsage | null {
     outputTokens: output,
     totalTokens: totalTokens ?? input + output,
   };
+}
+
+function extractGeminiRequestId(chunk: unknown) {
+  const record = getRecord(chunk);
+  return (
+    getString(record?.responseId) ??
+    getString(record?.response_id) ??
+    getString(getRecord(record?.response)?.id)
+  );
 }
 
 function getRecord(value: unknown): Record<string, unknown> | null {

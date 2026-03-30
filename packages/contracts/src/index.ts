@@ -196,6 +196,7 @@ export const usageLedgerEntrySchema = z.object({
   estimateCostCents: z.number().int().nonnegative(),
   actualCostCents: z.number().int().nonnegative(),
   status: usageStatusSchema,
+  metadata: z.record(z.string(), z.any()).default({}),
   createdAt: z.string(),
 });
 export type UsageLedgerEntry = z.infer<typeof usageLedgerEntrySchema>;

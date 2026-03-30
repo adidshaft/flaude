@@ -268,7 +268,28 @@ async function handleChatJob(
       usageEntryId,
       result.usage.actualTotalTokens,
       result.usage.actualCostCents,
+      "settled",
+      {
+        actualInputTokens: result.usage.actualInputTokens,
+        actualOutputTokens: result.usage.actualOutputTokens,
+        estimateConfidence: result.usage.estimateConfidence,
+        providerRequestId: result.usage.providerRequestId,
+        settlementSource: result.usage.settlementSource,
+      },
     );
+
+    await config.store.appendEvent({
+      workspaceId: job.workspaceId,
+      entityType: "job",
+      entityId: job.id,
+      eventType: "usage.updated",
+      payload: {
+        actualCostCents: result.usage.actualCostCents,
+        actualTokens: result.usage.actualTotalTokens,
+        providerRequestId: result.usage.providerRequestId,
+        usageEntryId,
+      },
+    });
   }
 
   return {
@@ -324,6 +345,10 @@ async function handleCommandJob(
       usageEntryId,
       Math.max((job.command ?? "").length * 2, 32),
       actualCostCents,
+      "settled",
+      {
+        settlementSource: "execution_measured",
+      },
     );
   }
 
@@ -466,6 +491,10 @@ async function handleBuildJob(
       usageEntryId,
       Math.max(Math.ceil(files.reduce((sum, file) => sum + file.content.length, 0) / 4), 64),
       deploy ? 25 : 12,
+      "settled",
+      {
+        settlementSource: deploy ? "deploy_fixed" : "build_fixed",
+      },
     );
   }
 
