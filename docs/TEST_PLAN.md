@@ -18,6 +18,7 @@ Flaude should not launch without:
 - idempotency hashing
 - quota calculations
 - command classification
+- sandbox path confinement and cleanup manifesting
 
 ### Integration
 
@@ -27,6 +28,8 @@ Flaude should not launch without:
 - run creation, cancel, resume
 - usage ledger estimate and settlement
 - notification and deep-link payload generation
+- build and deploy artifact manifest creation
+- job.updated lifecycle audit events
 
 ### Contract
 
@@ -44,6 +47,8 @@ Flaude should not launch without:
 - sandbox timeout
 - provider outage
 - partial stream recovery
+- run workspace cleanup failure
+- path traversal attempts in project files
 
 ### Mobile E2E
 
@@ -63,5 +68,7 @@ Flaude should not launch without:
 ## Current Repo Evidence
 
 - Unit tests cover security helpers and runtime budgeting.
-- Integration testing covers auth, chat, build, and usage reconciliation through the Fastify API and embedded worker loop.
-- Workspace-wide `typecheck`, `test`, and `build` all pass on the current codebase.
+- Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, and workspace suspension through the Fastify API and embedded worker loop.
+- Test helpers in `apps/api/src/test-helpers.ts` keep server lifecycle, auth headers, and retry-wait logic consistent across API suites.
+- The verification pass for this track is currently blocked by concurrent runtime/execution package edits and an unrelated mobile typecheck regression outside the API/docs lane.
+- Before those concurrent changes, workspace-wide `typecheck`, `test`, and `build` had been passing on the current codebase.

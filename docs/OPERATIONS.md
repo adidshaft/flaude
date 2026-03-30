@@ -15,6 +15,8 @@
 - policy-block counts
 - sandbox timeout and kill counts
 - notification delivery failures
+- execution manifest path and artifact manifest path
+- workspace cleanup failures and retained run roots
 
 ## Core Runbooks
 
@@ -30,7 +32,8 @@
 1. Stop new execution jobs.
 2. Cancel or quarantine active runs.
 3. Rotate any execution-scoped credentials.
-4. Review risk events and artifacts for leakage.
+4. Review risk events, run manifests, and artifacts for leakage.
+5. Verify that ephemeral workspaces were removed and that only signed-off artifacts remain.
 
 ### Billing Anomaly
 
@@ -46,8 +49,21 @@
 3. Trigger kill switch for specific job classes if needed.
 4. Preserve audit trail and operator notes.
 
+### Launch Readiness Drill
+
+1. Run the API integration suite and confirm step-up, suspend, notification, idempotency, and artifact-access coverage passes.
+2. Verify workspace suspension blocks the dashboard, deploys, and provider-key operations.
+3. Confirm no test or operator logs contain raw provider secrets.
+4. Review the current release constraints before any store submission or billing change.
+
 ## Retention Notes
 
 - Keep audit events longer than logs.
 - Truncate or summarize oversized run output.
 - Apply TTLs to previews and artifacts by default.
+
+## Verification Evidence
+
+- The launch-readiness integration coverage lives in `apps/api/src/server.test.ts` and `apps/api/src/server.launch.test.ts`.
+- Shared API test setup lives in `apps/api/src/test-helpers.ts`.
+- Treat these tests as the minimum evidence set before shipping a new control-plane change.
