@@ -31,11 +31,13 @@ import {
   getRunScreenTitle,
   getWorkerModeLabel,
 } from "../../src/lib/execution-posture";
+import { draftStore } from "../../src/lib/drafts";
 import { buildJobSummary, getJobStatusLabel, isTerminalJobStatus, summarizeJobEvent } from "../../src/lib/jobs";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useSessionStore } from "../../src/state/session";
 
 const runPresets = ["pwd", "ls", "git status", "pnpm test"] as const;
+const defaultRunCommand = "ls";
 
 function getRunProgress(status: string | null) {
   switch (status) {
@@ -60,9 +62,10 @@ export default function RunsScreen() {
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ jobId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
-  const [command, setCommand] = useState("ls");
+  const [command, setCommand] = useState(defaultRunCommand);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [composerRestored, setComposerRestored] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(false);
@@ -122,10 +125,48 @@ export default function RunsScreen() {
   }, [activeJobId, jobsQuery.data?.jobs]);
 
   useEffect(() => {
+    let cancelled = false;
+
+    if (!workspaceId) {
+      setCommand(defaultRunCommand);
+      setSelectedProjectId(null);
+      setComposerRestored(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setComposerRestored(false);
+    void draftStore.readRunDraft(workspaceId).then((storedDraft) => {
+      if (cancelled) {
+        return;
+      }
+      setCommand(storedDraft?.command?.trim() ? storedDraft.command : defaultRunCommand);
+      setSelectedProjectId(storedDraft?.selectedProjectId ?? null);
+      setComposerRestored(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
+
+  useEffect(() => {
     if (!selectedProjectId) {
       setSelectedProjectId(overviewQuery.data?.projects[0]?.id ?? null);
     }
   }, [overviewQuery.data?.projects, selectedProjectId]);
+
+  useEffect(() => {
+    if (!workspaceId || !composerRestored) {
+      return;
+    }
+
+    void draftStore.saveRunDraft(workspaceId, {
+      command,
+      selectedProjectId,
+    });
+  }, [command, composerRestored, selectedProjectId, workspaceId]);
 
   const selectedProject =
     overviewQuery.data?.projects.find((project) => project.id === selectedProjectId) ?? overviewQuery.data?.projects[0] ?? null;
@@ -321,6 +362,7 @@ export default function RunsScreen() {
             ))
           : null}
         {!overviewQuery.data?.projects.length ? <Muted>No projects available yet.</Muted> : null}
+        {!composerRestored ? <Muted>Restoring your last run command for this workspace.</Muted> : null}
         <Field autoCapitalize="none" onChangeText={setCommand} value={command} />
         <InlineRow>
           {runPresets.map((preset) => (
@@ -329,7 +371,7 @@ export default function RunsScreen() {
             </ActionButton>
           ))}
         </InlineRow>
-        <ActionButton disabled={submitting || !selectedProject?.id || !command.trim()} onPress={() => void submitRun()}>
+        <ActionButton disabled={!composerRestored || submitting || !selectedProject?.id || !command.trim()} onPress={() => void submitRun()}>
           {submitting ? "Submitting..." : selectedProject?.id ? `Run on ${selectedProject.name}` : "Select a project"}
         </ActionButton>
       </Card>

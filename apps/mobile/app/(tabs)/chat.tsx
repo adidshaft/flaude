@@ -18,6 +18,7 @@ import {
 } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney } from "../../src/lib/dashboard";
+import { draftStore } from "../../src/lib/drafts";
 import {
   getProviderActionLabel,
   getProviderAvailabilityLabel,
@@ -32,6 +33,8 @@ import {
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { fontFamilies } from "../../src/theme/typography";
 import { useSessionStore } from "../../src/state/session";
+
+const defaultChatDraft = "Design a safe mobile-first coding flow for this workspace.";
 
 export default function ChatScreen() {
   const queryClient = useQueryClient();
@@ -67,9 +70,10 @@ export default function ChatScreen() {
     },
   });
 
-  const [draft, setDraft] = useState("Design a safe mobile-first coding flow for this workspace.");
+  const [draft, setDraft] = useState(defaultChatDraft);
   const [selectedProviderModel, setSelectedProviderModel] = useState<string | null>(null);
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
   const [sending, setSending] = useState(false);
   const [showProviderChoices, setShowProviderChoices] = useState(false);
 
@@ -86,6 +90,34 @@ export default function ChatScreen() {
   }, [chatSessionId, overviewQuery.data?.chatSessions, params.chatSessionId]);
 
   useEffect(() => {
+    let cancelled = false;
+
+    if (!workspaceId) {
+      setDraft(defaultChatDraft);
+      setDraftRestored(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setDraftRestored(false);
+    void draftStore.readChatDraft(workspaceId).then((storedDraft) => {
+      if (cancelled) {
+        return;
+      }
+      setDraft(storedDraft?.text?.trim() ? storedDraft.text : defaultChatDraft);
+      if (storedDraft?.selectedProviderModel) {
+        setSelectedProviderModel(storedDraft.selectedProviderModel);
+      }
+      setDraftRestored(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
+
+  useEffect(() => {
     if (!selectedProviderModel) {
       const firstEnabled = providersQuery.data?.providers.find((provider) => provider.status !== "disabled");
       if (firstEnabled) {
@@ -93,6 +125,17 @@ export default function ChatScreen() {
       }
     }
   }, [providersQuery.data?.providers, selectedProviderModel]);
+
+  useEffect(() => {
+    if (!workspaceId || !draftRestored) {
+      return;
+    }
+
+    void draftStore.saveChatDraft(workspaceId, {
+      selectedProviderModel,
+      text: draft,
+    });
+  }, [draft, draftRestored, selectedProviderModel, workspaceId]);
 
   const availableModels = providersQuery.data?.providers ?? [];
   const selectedModel = useMemo(() => {
@@ -120,6 +163,7 @@ export default function ChatScreen() {
   }, [availableModels, selectedProviderModel]);
   const canSubmit =
     Boolean(draft.trim()) &&
+    draftRestored &&
     !sending &&
     !providersQuery.isLoading &&
     !providersQuery.isError &&
@@ -160,6 +204,12 @@ export default function ChatScreen() {
     try {
       await api.sendChatMessage(ensuredChatSessionId, draft, createNonce("chat"));
       setDraft("");
+      if (workspaceId) {
+        await draftStore.saveChatDraft(workspaceId, {
+          selectedProviderModel,
+          text: "",
+        });
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["chatSession", ensuredChatSessionId] }),
         queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
@@ -246,6 +296,7 @@ export default function ChatScreen() {
           : null}
         {selectedCatalogEntry ? <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted> : null}
         {providersQuery.isError ? <Muted>Provider readiness could not be refreshed. Retry from controls before sending.</Muted> : null}
+        {!draftRestored ? <Muted>Restoring your last draft for this workspace.</Muted> : null}
         <MetricGrid>
           <MetricCard
             detail={usageQuery.isLoading ? "Refreshing workspace spend" : `${formatMoney(Math.max(pendingSpendCents, 0))} still pending`}
