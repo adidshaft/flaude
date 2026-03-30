@@ -2,12 +2,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Text } from "react-native";
 import { Card, ActionButton, Screen, SectionTitle, Muted } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
+import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 
 export default function InboxScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const screenActive = useScreenActive();
   const queryClient = useQueryClient();
   const notificationsQuery = useQuery({
+    enabled: screenActive,
     queryFn: () => api.fetchNotifications(workspaceId),
     queryKey: ["notifications", workspaceId],
   });

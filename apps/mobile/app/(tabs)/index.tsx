@@ -23,6 +23,7 @@ import {
   summarizeJobs,
   summarizeUsage,
 } from "../../src/lib/dashboard";
+import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 
 const quickTabs = [
@@ -50,6 +51,7 @@ const quickTabs = [
 
 export default function HomeScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const screenActive = useScreenActive();
   const fetchOverview = () => {
     if (!workspaceId) {
       throw new Error("Workspace is unavailable.");
@@ -57,7 +59,7 @@ export default function HomeScreen() {
     return api.fetchOverview(workspaceId);
   };
   const { data } = useQuery({
-    enabled: Boolean(workspaceId),
+    enabled: screenActive && Boolean(workspaceId),
     queryFn: fetchOverview,
     queryKey: ["overview", workspaceId],
     staleTime: 30_000,

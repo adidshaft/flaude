@@ -16,6 +16,7 @@ import {
 } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime } from "../../src/lib/dashboard";
+import { useScreenActive } from "../../src/lib/use-screen-active";
 import {
   buildUsageHeadline,
   calculateUsageProgress,
@@ -30,12 +31,29 @@ type UsageListItem = (ReturnType<typeof sortBreakdownRows>[number]) | (Awaited<R
 
 export default function UsageScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const screenActive = useScreenActive();
   const [usageView, setUsageView] = useState<UsageView>("breakdown");
   const { data } = useQuery({
-    enabled: Boolean(workspaceId),
+    enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchUsage(workspaceId!),
     queryKey: ["usage", workspaceId],
-    refetchInterval: 8_000,
+    refetchInterval: (query) => {
+      if (!screenActive) {
+        return false;
+      }
+
+      const snapshot = query.state.data as Awaited<ReturnType<typeof api.fetchUsage>> | undefined;
+      const reconciliation = snapshot?.reconciliation;
+      const pendingEntries = reconciliation?.pendingEntries ?? 0;
+      const pendingCost = reconciliation?.pendingEstimatedCostCents ?? 0;
+      const pendingTokens = reconciliation?.pendingEstimatedTokens ?? 0;
+      const costDrift = reconciliation?.costDriftCents ?? 0;
+      const tokenDrift = reconciliation?.tokenDrift ?? 0;
+
+      return pendingEntries > 0 || pendingCost > 0 || pendingTokens > 0 || costDrift > 0 || tokenDrift > 0
+        ? 8_000
+        : false;
+    },
   });
 
   const progress = useMemo(() => calculateUsageProgress(data?.summary ?? null), [data?.summary]);

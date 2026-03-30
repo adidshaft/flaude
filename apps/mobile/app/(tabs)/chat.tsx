@@ -31,6 +31,7 @@ import {
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
+import { useScreenActive } from "../../src/lib/use-screen-active";
 import { fontFamilies } from "../../src/theme/typography";
 import { useSessionStore } from "../../src/state/session";
 
@@ -41,22 +42,27 @@ export default function ChatScreen() {
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ chatSessionId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const screenActive = useScreenActive();
   const overviewQuery = useQuery({
-    enabled: Boolean(workspaceId),
+    enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchOverview(workspaceId!),
     queryKey: ["overview", workspaceId],
     staleTime: 45_000,
   });
   const providersQuery = useQuery({
+    enabled: screenActive,
     queryFn: () => api.fetchProviderCatalog(workspaceId),
     queryKey: ["providerCatalog", workspaceId],
     staleTime: 45_000,
   });
   const usageQuery = useQuery({
-    enabled: Boolean(workspaceId),
+    enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchUsage(workspaceId!),
     queryKey: ["usage", workspaceId],
     refetchInterval: (query) => {
+      if (!screenActive) {
+        return false;
+      }
       const data = query.state.data as
         | {
             reconciliation?: {
@@ -332,21 +338,26 @@ export default function ChatScreen() {
         </ActionButton>
       </Card>
 
-      <ChatTranscript chatSessionId={chatSessionId} />
+      <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
     </Screen>
   );
 }
 
-function ChatTranscript({ chatSessionId }: { chatSessionId: string | null }) {
+function ChatTranscript({
+  chatSessionId,
+  screenActive,
+}: { chatSessionId: string | null; screenActive: boolean }) {
   const queryClient = useQueryClient();
   const [streamingText, setStreamingText] = useState("");
   const [showFullTranscript, setShowFullTranscript] = useState(false);
   const chatSessionQuery = useQuery({
-    enabled: Boolean(chatSessionId),
+    enabled: screenActive && Boolean(chatSessionId),
     queryFn: () => api.fetchChatSession(chatSessionId!),
     queryKey: ["chatSession", chatSessionId],
   });
-  const realtime = useRealtimeSubscription("chat_session", chatSessionId);
+  const realtime = useRealtimeSubscription("chat_session", chatSessionId, {
+    enabled: screenActive && Boolean(chatSessionId),
+  });
 
   useEffect(() => {
     const latest = realtime.latest;

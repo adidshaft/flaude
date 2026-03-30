@@ -34,6 +34,7 @@ import {
 import { draftStore } from "../../src/lib/drafts";
 import { buildJobSummary, getJobStatusLabel, isTerminalJobStatus, summarizeJobEvent } from "../../src/lib/jobs";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
+import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 
 const runPresets = ["pwd", "ls", "git status", "pnpm test"] as const;
@@ -63,6 +64,7 @@ export default function RunsScreen() {
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ jobId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const screenActive = useScreenActive();
   const [command, setCommand] = useState(defaultRunCommand);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -72,42 +74,61 @@ export default function RunsScreen() {
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [showAllJobs, setShowAllJobs] = useState(false);
   const [showProjectChoices, setShowProjectChoices] = useState(false);
+  const realtime = useRealtimeSubscription("job", activeJobId, {
+    enabled: screenActive && Boolean(activeJobId),
+  });
 
   const overviewQuery = useQuery({
-    enabled: Boolean(workspaceId),
+    enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchOverview(workspaceId!),
     queryKey: ["overview", workspaceId],
     staleTime: 30_000,
   });
   const jobsQuery = useQuery({
-    enabled: Boolean(workspaceId),
+    enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchJobs(workspaceId!, { limit: 25 }),
     queryKey: ["jobs", workspaceId],
     refetchInterval: (query) => {
+      if (!screenActive) {
+        return false;
+      }
       const data = query.state.data as { jobs?: { status: string }[] } | undefined;
       return data?.jobs?.some((job) => !isTerminalJobStatus(job.status)) ? 8_000 : false;
     },
   });
   const healthQuery = useQuery({
+    enabled: screenActive,
     queryFn: () => api.fetchHealth(),
     queryKey: ["health"],
     retry: false,
     staleTime: 30_000,
   });
   const activeJobQuery = useQuery({
-    enabled: Boolean(activeJobId),
+    enabled: screenActive && Boolean(activeJobId),
     queryFn: () => api.fetchJob(activeJobId!),
     queryKey: ["job", activeJobId],
     refetchInterval: (query) => {
+      if (!screenActive) {
+        return false;
+      }
+      if (realtime.status === "connected") {
+        return false;
+      }
       const status = (query.state.data as { job?: { status?: string } } | undefined)?.job?.status ?? null;
       return status && !isTerminalJobStatus(status) ? 4_000 : false;
     },
   });
   const jobEventsQuery = useQuery({
-    enabled: Boolean(activeJobId),
+    enabled: screenActive && Boolean(activeJobId),
     queryFn: () => api.fetchJobEvents(activeJobId!),
     queryKey: ["job-events", activeJobId],
     refetchInterval: (query) => {
+      if (!screenActive) {
+        return false;
+      }
+      if (realtime.status === "connected") {
+        return false;
+      }
       const status = (query.state.data as { job?: { status?: string } } | undefined)?.job?.status ?? null;
       return status && !isTerminalJobStatus(status) ? 4_000 : false;
     },
@@ -182,9 +203,6 @@ export default function RunsScreen() {
     jobsQuery.data?.jobs.find((job) => job.id === activeJobId) ??
     jobsQuery.data?.jobs[0] ??
     null;
-  const realtime = useRealtimeSubscription("job", activeJob?.id ?? null, {
-    enabled: Boolean(activeJob?.id),
-  });
   const health = healthQuery.data ?? null;
   const selectedJobErrorLabel = getRunErrorLabel(activeJob?.errorCode ?? null, activeJob?.status ?? "");
 
