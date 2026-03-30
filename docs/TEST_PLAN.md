@@ -42,6 +42,7 @@ Flaude should not launch without:
 - API and worker health payloads reporting `database.connectivityMode`, `database.driver`, and `database.remote`
 - deploy-mode validation for `DB_CONNECTIVITY_MODE=connector` and `DB_CONNECTIVITY_MODE=private_ip`
 - rollout smoke checks that confirm API VPC connector, worker VPC connector, Cloud SQL posture, and sandbox ingress posture stay aligned
+- deploy-script regression checks that verify `PROVIDER_MODE=live` fails closed without managed provider secrets unless `ALLOW_BYOK_ONLY_LIVE_MODE=true`, and that smoke checks enforce the expected provider catalog posture
 
 ### Contract
 

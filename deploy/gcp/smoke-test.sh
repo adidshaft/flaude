@@ -232,7 +232,7 @@ catalog_response="$(
     "${api_url}/v1/catalog/providers?workspaceId=${workspace_id}"
 )"
 
-printf '%s' "${catalog_response}" | EXPECTED_PROVIDER_MODE="${provider_mode}" node -e '
+printf '%s' "${catalog_response}" | EXPECTED_PROVIDER_MODE="${provider_mode}" ALLOW_BYOK_ONLY_LIVE_MODE="${allow_byok_only_live_mode}" MANAGED_PROVIDER_COUNT="$(configured_live_provider_count)" node -e '
   const fs = require("node:fs");
   const body = JSON.parse(fs.readFileSync(0, "utf8"));
   if (!body.runtimeMode || !Array.isArray(body.providers)) {
@@ -253,8 +253,11 @@ printf '%s' "${catalog_response}" | EXPECTED_PROVIDER_MODE="${provider_mode}" no
         && provider.readiness?.available
         && provider.readiness?.requestPath === "live",
     );
-    if (readyLiveProviders.length < 1) {
+    if (Number(process.env.MANAGED_PROVIDER_COUNT) > 0 && readyLiveProviders.length < 1) {
       throw new Error("Live provider mode requires at least one ready non-mock provider.");
+    }
+    if (Number(process.env.MANAGED_PROVIDER_COUNT) === 0 && process.env.ALLOW_BYOK_ONLY_LIVE_MODE !== "true") {
+      throw new Error("Live provider mode has no managed provider secrets and BYOK-only live mode is not enabled.");
     }
   }
   const readyCount = body.providers.filter((provider) => provider.readiness?.available).length;

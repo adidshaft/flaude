@@ -13,6 +13,11 @@ resolve_secret_value() {
   local direct_value="${!direct_var_name:-}"
   local file_path="${!file_var_name:-}"
 
+  if [[ -n "${direct_value}" && -n "${file_path}" ]]; then
+    echo "Set only one of ${direct_var_name} or ${file_var_name}." >&2
+    exit 1
+  fi
+
   if [[ -n "${direct_value}" ]]; then
     printf "%s" "${direct_value}"
     return
@@ -47,4 +52,4 @@ upsert_if_present "${openai_api_key_secret_name}" "$(resolve_secret_value "FLAUD
 upsert_if_present "${anthropic_api_key_secret_name}" "$(resolve_secret_value "FLAUDE_ANTHROPIC_API_KEY" "FLAUDE_ANTHROPIC_API_KEY_FILE")"
 upsert_if_present "${google_api_key_secret_name}" "$(resolve_secret_value "FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY" "FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY_FILE")"
 
-echo "Provider secret provisioning complete."
+echo "Provider secret provisioning complete. Ready managed providers: $(configured_live_provider_count)/3 ($(configured_live_provider_ids))"

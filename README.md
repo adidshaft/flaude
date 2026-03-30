@@ -47,6 +47,8 @@ GCP helper scripts live in [deploy/gcp/bootstrap.sh](/Users/amanpandey/projects/
 
 Image rollout defaults are now prebuilt-first. Individual deploy scripts require the requested Artifact Registry tag by default, which keeps Cloud Build usage predictable and cheaper during repeated rollouts. For repeatable production deploys, build once with [deploy/gcp/build-images.sh](/Users/amanpandey/projects/flaude/deploy/gcp/build-images.sh) and then deploy the services with the same `IMAGE_TAG`. If you intentionally want a deploy command to build first, set `DEPLOY_IMAGE_MODE=build`. [deploy/gcp/deploy-all.sh](/Users/amanpandey/projects/flaude/deploy/gcp/deploy-all.sh) remains the convenience path and will build once only if the requested tag is missing.
 
+Live-provider deploys now fail closed by default. `PROVIDER_MODE=live` requires at least one managed provider secret unless you explicitly opt into `ALLOW_BYOK_ONLY_LIVE_MODE=true`, and the smoke test verifies that the deployed provider catalog matches that posture.
+
 Live-provider deploys now fail fast unless at least one managed provider secret is configured. If the worker uses VPC all-traffic egress for live providers, Cloud NAT must stay enabled so model calls do not silently fail after a healthy-looking deploy.
 
 The Cloud Run smoke test in [deploy/gcp/smoke-test.sh](/Users/amanpandey/projects/flaude/deploy/gcp/smoke-test.sh) now checks more than `/health`: it verifies runtime posture metadata, confirms API/worker network posture when VPC routing is enabled, checks sandbox IAM/internals, registers a temporary user, verifies `/v1/me`, submits a safe run, and confirms the provider catalog returns runtime mode plus a healthy mock provider path.

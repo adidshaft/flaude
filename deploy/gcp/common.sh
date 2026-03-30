@@ -52,6 +52,7 @@ vpc_connector_name="${VPC_CONNECTOR_NAME:-flaude-serverless}"
 vpc_connector_range="${VPC_CONNECTOR_RANGE:-10.8.0.0/28}"
 gcs_prefix="${GCS_PREFIX:-prod}"
 provider_mode="${PROVIDER_MODE:-mock}"
+allow_byok_only_live_mode="${ALLOW_BYOK_ONLY_LIVE_MODE:-false}"
 execution_adapter_kind="${EXECUTION_ADAPTER_KIND:-managed_vendor}"
 sandbox_ingress="${SANDBOX_INGRESS:-all}"
 sandbox_executor_kind="${SANDBOX_EXECUTOR_KIND:-local_process}"
@@ -221,6 +222,11 @@ configured_live_provider_ids() {
     configured+=("gemini")
   fi
 
+  if [[ "${#configured[@]}" -eq 0 ]]; then
+    echo ""
+    return
+  fi
+
   local IFS=","
   echo "${configured[*]}"
 }
@@ -243,11 +249,15 @@ require_live_provider_posture() {
     return 0
   fi
 
+  if [[ "${allow_byok_only_live_mode}" == "true" ]]; then
+    return 0
+  fi
+
   local configured_count
   configured_count="$(configured_live_provider_count)"
 
   if [[ "${configured_count}" -lt 1 ]]; then
-    echo "PROVIDER_MODE=live requires at least one configured provider secret. Run ./deploy/gcp/provision-provider-secrets.sh first." >&2
+    echo "PROVIDER_MODE=live requires at least one configured provider secret. Run ./deploy/gcp/provision-provider-secrets.sh first or set ALLOW_BYOK_ONLY_LIVE_MODE=true for an intentional BYOK-only rollout." >&2
     exit 1
   fi
 
@@ -494,6 +504,7 @@ CLOUD_NAT_ROUTER_NAME=${cloud_nat_router_name}
 CLOUD_NAT_NAME=${cloud_nat_name}
 GCS_PREFIX=${gcs_prefix}
 PROVIDER_MODE=${provider_mode}
+ALLOW_BYOK_ONLY_LIVE_MODE=${allow_byok_only_live_mode}
 EXECUTION_ADAPTER_KIND=${execution_adapter_kind}
 SANDBOX_INGRESS=${sandbox_ingress}
 SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}

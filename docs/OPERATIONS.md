@@ -110,6 +110,8 @@
 13. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
 14. Deploy scripts are now prebuilt-first. Individual service deploys default to `DEPLOY_IMAGE_MODE=prebuilt`, so they require the requested Artifact Registry tag instead of quietly paying for another build. Use `deploy/gcp/build-images.sh` once up front, then reuse that `IMAGE_TAG` across `deploy-sandbox.sh`, `deploy-api.sh`, and `deploy-worker.sh`.
 15. Use `DEPLOY_IMAGE_MODE=build` only when you intentionally want a service deploy to trigger Cloud Build. Use `DEPLOY_IMAGE_MODE=auto` when you want a script to prefer an existing image and build once only if the tag is missing.
+16. `PROVIDER_MODE=live` is fail-closed by default. Deploys now require at least one managed provider secret unless you explicitly set `ALLOW_BYOK_ONLY_LIVE_MODE=true` for a BYOK-only rollout.
+17. `deploy/gcp/provision-provider-secrets.sh` accepts both direct env vars and `*_FILE` inputs for provider keys. Prefer the file inputs in local automation so keys do not land in shell history.
 16. `PROVIDER_MODE=live` is now fail-closed. At least one managed provider secret must already exist in Secret Manager, or the deploy scripts stop before rollout.
 17. If live providers run through worker VPC `all-traffic` egress, keep `ENABLE_CLOUD_NAT=true`. Flaude now blocks that posture when Cloud NAT is disabled because provider calls would otherwise fail at runtime.
 
@@ -141,6 +143,12 @@ Convenience full rollout:
 
 `deploy-all.sh` now checks for the requested images first. If the tag is already in Artifact Registry, the rollout reuses it. If the tag is missing, the script builds once, then pins the child deploys back to `DEPLOY_IMAGE_MODE=prebuilt` so the rollout does not pay for repeated Cloud Build runs.
 
+BYOK-only live rollout:
+
+`PROJECT_ID=your-project REGION=us-central1 PROVIDER_MODE=live ALLOW_BYOK_ONLY_LIVE_MODE=true ./deploy/gcp/deploy-api.sh`
+
+Use this only when you intentionally want the platform to run in live mode without any managed provider credits. The smoke test will still verify runtime mode, but it will skip the managed-provider availability assertion.
+
 Provider secret inputs:
 
 - `FLAUDE_OPENAI_API_KEY` or `FLAUDE_OPENAI_API_KEY_FILE`
@@ -154,6 +162,7 @@ Environment contract:
 - Use `PROJECT_ID`, `REGION`, and `ARTIFACT_BUCKET` as the deploy-time variables.
 - Optional overrides live in `deploy/gcp/.env`, based on `deploy/gcp/env.example`.
 - `DEPLOY_IMAGE_MODE=prebuilt|auto|build` controls whether deploy scripts require an existing image tag, prefer one but recover by building once, or force a fresh Cloud Build.
+- `ALLOW_BYOK_ONLY_LIVE_MODE=true` is the explicit escape hatch for a live deployment that relies entirely on workspace BYOK instead of managed provider secrets.
 - Treat `PROVIDER_MODE=mock` as the safe default until `/v1/catalog/providers?workspaceId=<id>` shows the intended provider readiness for the target workspace.
 - Treat `EXECUTION_ADAPTER_KIND=managed_vendor` as the remote-service path. If the sandbox service URL or shared secret is missing, deploys should fail rather than silently dropping back to worker-local execution.
 - Treat `SANDBOX_INGRESS=internal` as the private-launch target. It should only be used when the worker is already VPC-connected and Cloud SQL is already on private IP.
