@@ -15,14 +15,20 @@ region="${REGION:-us-central1}"
 repository="${REPOSITORY:-flaude}"
 api_service="${API_SERVICE:-flaude-api}"
 worker_service="${WORKER_SERVICE:-flaude-worker}"
+sandbox_service="${SANDBOX_SERVICE:-flaude-sandbox}"
 api_service_account="${API_SERVICE_ACCOUNT:-flaude-api-sa}"
 worker_service_account="${WORKER_SERVICE_ACCOUNT:-flaude-worker-sa}"
+sandbox_service_account="${SANDBOX_SERVICE_ACCOUNT:-flaude-sandbox-sa}"
 artifact_bucket="${ARTIFACT_BUCKET:-${project_id}-flaude-artifacts}"
 gcs_prefix="${GCS_PREFIX:-prod}"
 provider_mode="${PROVIDER_MODE:-mock}"
+execution_adapter_kind="${EXECUTION_ADAPTER_KIND:-managed_vendor}"
+sandbox_executor_kind="${SANDBOX_EXECUTOR_KIND:-local_process}"
+sandbox_allowlist_egress="${SANDBOX_ALLOWLIST_EGRESS:-false}"
 jwt_secret_name="${JWT_SECRET_NAME:-flaude-jwt-secret}"
 db_url_secret_name="${DB_URL_SECRET_NAME:-flaude-db-url}"
 db_password_secret_name="${DB_PASSWORD_SECRET_NAME:-flaude-db-password}"
+sandbox_shared_secret_name="${SANDBOX_SHARED_SECRET_NAME:-flaude-sandbox-shared-secret}"
 cloudsql_instance="${CLOUDSQL_INSTANCE:-flaude-pg}"
 cloudsql_database_version="${CLOUDSQL_DATABASE_VERSION:-POSTGRES_16}"
 cloudsql_tier="${CLOUDSQL_TIER:-db-f1-micro}"
@@ -34,6 +40,7 @@ anthropic_api_key_secret_name="${ANTHROPIC_API_KEY_SECRET_NAME:-flaude-anthropic
 google_api_key_secret_name="${GOOGLE_API_KEY_SECRET_NAME:-flaude-gemini-key}"
 api_image="${API_IMAGE:-${region}-docker.pkg.dev/${project_id}/${repository}/api}"
 worker_image="${WORKER_IMAGE:-${region}-docker.pkg.dev/${project_id}/${repository}/worker}"
+sandbox_image="${SANDBOX_IMAGE:-${region}-docker.pkg.dev/${project_id}/${repository}/sandbox}"
 
 if [[ -z "${project_id}" ]]; then
   echo "Set PROJECT_ID or run 'gcloud config set project <id>' first." >&2
@@ -111,6 +118,53 @@ secret_bindings_csv() {
   echo "${bindings[*]}"
 }
 
+runtime_secret_bindings_csv() {
+  local bindings=(
+    "FLAUDE_JWT_SECRET=${jwt_secret_name}:latest"
+    "FLAUDE_DB_URL=${db_url_secret_name}:latest"
+  )
+
+  if secret_exists "${sandbox_shared_secret_name}"; then
+    bindings+=("FLAUDE_SANDBOX_SHARED_SECRET=${sandbox_shared_secret_name}:latest")
+  fi
+  if secret_exists "${openai_api_key_secret_name}"; then
+    bindings+=("FLAUDE_OPENAI_API_KEY=${openai_api_key_secret_name}:latest")
+  fi
+  if secret_exists "${anthropic_api_key_secret_name}"; then
+    bindings+=("FLAUDE_ANTHROPIC_API_KEY=${anthropic_api_key_secret_name}:latest")
+  fi
+  if secret_exists "${google_api_key_secret_name}"; then
+    bindings+=("FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY=${google_api_key_secret_name}:latest")
+  fi
+
+  local IFS=","
+  echo "${bindings[*]}"
+}
+
+sandbox_secret_bindings_csv() {
+  local bindings=()
+  if secret_exists "${sandbox_shared_secret_name}"; then
+    bindings+=("FLAUDE_SANDBOX_SHARED_SECRET=${sandbox_shared_secret_name}:latest")
+  fi
+
+  local IFS=","
+  echo "${bindings[*]}"
+}
+
+require_secret() {
+  if ! secret_exists "$1"; then
+    echo "Required secret '$1' does not exist in project ${project_id}." >&2
+    exit 1
+  fi
+}
+
+sandbox_service_url() {
+  gcloud run services describe "${sandbox_service}" \
+    --project "${project_id}" \
+    --region "${region}" \
+    --format='value(status.url)'
+}
+
 print_env() {
   cat <<EOF
 PROJECT_ID=${project_id}
@@ -118,14 +172,20 @@ REGION=${region}
 REPOSITORY=${repository}
 API_SERVICE=${api_service}
 WORKER_SERVICE=${worker_service}
+SANDBOX_SERVICE=${sandbox_service}
 API_SERVICE_ACCOUNT=${api_service_account}
 WORKER_SERVICE_ACCOUNT=${worker_service_account}
+SANDBOX_SERVICE_ACCOUNT=${sandbox_service_account}
 ARTIFACT_BUCKET=${artifact_bucket}
 GCS_PREFIX=${gcs_prefix}
 PROVIDER_MODE=${provider_mode}
+EXECUTION_ADAPTER_KIND=${execution_adapter_kind}
+SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}
+SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress}
 JWT_SECRET_NAME=${jwt_secret_name}
 DB_URL_SECRET_NAME=${db_url_secret_name}
 DB_PASSWORD_SECRET_NAME=${db_password_secret_name}
+SANDBOX_SHARED_SECRET_NAME=${sandbox_shared_secret_name}
 CLOUDSQL_INSTANCE=${cloudsql_instance}
 CLOUDSQL_DATABASE_VERSION=${cloudsql_database_version}
 CLOUDSQL_TIER=${cloudsql_tier}
@@ -137,6 +197,7 @@ ANTHROPIC_API_KEY_SECRET_NAME=${anthropic_api_key_secret_name}
 GOOGLE_API_KEY_SECRET_NAME=${google_api_key_secret_name}
 API_IMAGE=${api_image}
 WORKER_IMAGE=${worker_image}
+SANDBOX_IMAGE=${sandbox_image}
 IMAGE_TAG=${image_tag}
 EOF
 }

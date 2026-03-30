@@ -2,6 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
+import type { AppConfig } from "./config.js";
 import { buildServer } from "./server.js";
 
 export type TestServer = Awaited<ReturnType<typeof buildServer>>;
@@ -12,10 +13,10 @@ afterEach(async () => {
   await Promise.all(createdServers.splice(0).map((server) => server.close()));
 });
 
-export async function createTestServer() {
+export async function createTestServer(overrides?: Partial<AppConfig>) {
   const dbPath = await mkdtemp(join(tmpdir(), "flaude-db-"));
   const storageRoot = await mkdtemp(join(tmpdir(), "flaude-storage-"));
-  const app = await buildServer({
+  const baseConfig: AppConfig = {
     artifactStoreConfig: {
       localRoot: join(storageRoot, "artifacts-store"),
       mode: "local",
@@ -24,6 +25,7 @@ export async function createTestServer() {
     enableEmbeddedWorker: true,
     executionConfig: {
       adapterKind: "local_process",
+      managedVendor: undefined,
       storageRoot,
     },
     host: "127.0.0.1",
@@ -37,6 +39,19 @@ export async function createTestServer() {
       openaiApiKey: undefined,
     },
     storageRoot,
+  };
+  const app = await buildServer({
+    ...baseConfig,
+    ...overrides,
+    artifactStoreConfig: overrides?.artifactStoreConfig ?? baseConfig.artifactStoreConfig,
+    executionConfig: {
+      ...baseConfig.executionConfig,
+      ...overrides?.executionConfig,
+    },
+    providerConfig: {
+      ...baseConfig.providerConfig,
+      ...overrides?.providerConfig,
+    },
   });
   createdServers.push(app);
 

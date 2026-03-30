@@ -124,6 +124,18 @@ importers:
         specifier: ^19.1.16
         version: 19.2.14
 
+  apps/sandbox:
+    dependencies:
+      '@flaude/execution':
+        specifier: workspace:*
+        version: link:../../packages/execution
+      '@flaude/security':
+        specifier: workspace:*
+        version: link:../../packages/security
+      zod:
+        specifier: ^4.1.11
+        version: 4.3.6
+
   apps/worker:
     dependencies:
       '@flaude/contracts':

@@ -3,7 +3,12 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Project, ProjectFile } from "@flaude/contracts";
-import { classifyCommand, defaultWorkspaceLimits, redactSensitiveText } from "@flaude/security";
+import {
+  classifyCommand,
+  createSignedRequestHeaders,
+  defaultWorkspaceLimits,
+  redactSensitiveText,
+} from "@flaude/security";
 
 export type ExecutionConfig = {
   storageRoot: string;
@@ -11,10 +16,20 @@ export type ExecutionConfig = {
   maxLogBytes?: number;
   adapterKind?: SandboxAdapterKind;
   adapter?: SandboxAdapter;
+  managedVendor?: ManagedVendorExecutionConfig;
 };
 
 export type SandboxAdapterKind = "local_process" | "managed_vendor";
 export type SandboxEgressMode = "deny_all" | "allowlist";
+
+export type ManagedVendorExecutionConfig = {
+  allowlistEgressSupported?: boolean;
+  executorKind?: SandboxAdapterKind;
+  pollIntervalMs?: number;
+  requestTimeoutMs?: number;
+  serviceUrl: string;
+  sharedSecret: string;
+};
 
 export type SandboxExecutionPolicy = {
   egress: {
@@ -37,6 +52,7 @@ type SandboxAdapterExecutionContext = {
 type ResolvedExecutionConfig = {
   adapter: SandboxAdapter;
   adapterKind: SandboxAdapterKind;
+  managedVendor: ManagedVendorExecutionConfig | null;
   maxLogBytes: number;
   maxWallTimeMs: number;
   storageRoot: string;
@@ -62,6 +78,7 @@ export type SandboxRunInput = {
 
 export type SandboxRunResult = {
   adapterKind: SandboxAdapterKind;
+  executorKind: SandboxAdapterKind;
   executionPolicy: SandboxExecutionPolicy;
   canceled: boolean;
   exitCode: number;
@@ -92,6 +109,7 @@ export type DeployResult = {
 
 export type ExecutionRunManifest = {
   adapterKind: SandboxAdapterKind;
+  executorKind: SandboxAdapterKind;
   jobId: string;
   workspaceId: string;
   projectId: string | null;
@@ -137,9 +155,11 @@ function tokenizeCommand(command: string) {
 
 function getConfig(config: ExecutionConfig) {
   const adapterKind = config.adapterKind ?? config.adapter?.kind ?? "local_process";
+  const managedVendor = resolveManagedVendorConfig(config.managedVendor);
   return {
-    adapter: resolveSandboxAdapter(config, adapterKind),
+    adapter: resolveSandboxAdapter(config, adapterKind, managedVendor),
     adapterKind,
+    managedVendor,
     maxLogBytes: config.maxLogBytes ?? defaultWorkspaceLimits.maxLogBytes,
     maxWallTimeMs: config.maxWallTimeMs ?? defaultWorkspaceLimits.maxWallTimeMs,
     storageRoot: resolve(config.storageRoot),
@@ -160,7 +180,28 @@ const managedVendorUnavailableAdapter: SandboxAdapter = {
   kind: "managed_vendor",
 };
 
-function resolveSandboxAdapter(config: ExecutionConfig, adapterKind: SandboxAdapterKind) {
+function resolveManagedVendorConfig(
+  config?: ManagedVendorExecutionConfig,
+): ManagedVendorExecutionConfig | null {
+  if (!config?.serviceUrl || !config.sharedSecret) {
+    return null;
+  }
+
+  return {
+    allowlistEgressSupported: Boolean(config.allowlistEgressSupported),
+    executorKind: config.executorKind ?? "local_process",
+    pollIntervalMs: config.pollIntervalMs ?? 250,
+    requestTimeoutMs: config.requestTimeoutMs ?? 30_000,
+    serviceUrl: config.serviceUrl.replace(/\/$/, ""),
+    sharedSecret: config.sharedSecret,
+  };
+}
+
+function resolveSandboxAdapter(
+  config: ExecutionConfig,
+  adapterKind: SandboxAdapterKind,
+  managedVendor: ManagedVendorExecutionConfig | null,
+) {
   if (config.adapter) {
     if (config.adapter.kind !== adapterKind) {
       throw createExecutionError(
@@ -172,7 +213,7 @@ function resolveSandboxAdapter(config: ExecutionConfig, adapterKind: SandboxAdap
   }
 
   if (adapterKind === "managed_vendor") {
-    return managedVendorUnavailableAdapter;
+    return managedVendor ? createManagedVendorSandboxAdapter(managedVendor) : managedVendorUnavailableAdapter;
   }
 
   return localProcessSandboxAdapter;
@@ -281,8 +322,168 @@ async function persistRunManifest(path: string, manifest: ExecutionRunManifest) 
   await writeJsonFile(path, manifest);
 }
 
+function buildManagedVendorPath(executionId: string, cursor?: number) {
+  if (typeof cursor === "number") {
+    return `/v1/executions/${encodeURIComponent(executionId)}?cursor=${cursor}`;
+  }
+
+  return `/v1/executions/${encodeURIComponent(executionId)}`;
+}
+
+async function managedVendorRequest<T>(
+  config: ManagedVendorExecutionConfig,
+  method: "GET" | "POST",
+  path: string,
+  payload?: Record<string, unknown>,
+): Promise<T> {
+  const body = payload ? JSON.stringify(payload) : "";
+  const headers = createSignedRequestHeaders({
+    body,
+    method,
+    path,
+    secret: config.sharedSecret,
+  });
+
+  let response: Response;
+  try {
+    response = await fetch(`${config.serviceUrl}${path}`, {
+      body: body || undefined,
+      headers: {
+        ...(body ? { "content-type": "application/json" } : {}),
+        ...headers,
+      },
+      method,
+      signal: AbortSignal.timeout(config.requestTimeoutMs ?? 30_000),
+    });
+  } catch (error) {
+    throw createExecutionError(
+      "adapter_unavailable",
+      error instanceof Error ? error.message : "Managed sandbox service request failed.",
+    );
+  }
+
+  const raw = await response.text();
+  const parsed = raw ? tryParseJson(raw) : null;
+
+  if (!response.ok) {
+    const errorPayload = parsed && typeof parsed === "object" && "error" in parsed ? parsed.error : null;
+    const errorCode =
+      errorPayload && typeof errorPayload === "object" && "code" in errorPayload && typeof errorPayload.code === "string"
+        ? errorPayload.code
+        : "adapter_unavailable";
+    const message =
+      errorPayload && typeof errorPayload === "object" && "message" in errorPayload && typeof errorPayload.message === "string"
+        ? errorPayload.message
+        : `Managed sandbox request failed with status ${response.status}.`;
+    throw createExecutionError(errorCode, message);
+  }
+
+  return parsed as T;
+}
+
+function tryParseJson(value: string) {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function delay(ms: number) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
+type ManagedVendorExecutionStatus =
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "timed_out"
+  | "canceled";
+
+type ManagedVendorExecutionResponse = {
+  execution: {
+    allowlistEgressSupported: boolean;
+    executorKind: SandboxAdapterKind;
+    id: string;
+    status: ManagedVendorExecutionStatus;
+  };
+  error?: {
+    code: string;
+    message: string;
+  } | null;
+  logs?: string[];
+  nextCursor?: number;
+  result?: SandboxRunResult | null;
+};
+
+function createManagedVendorSandboxAdapter(config: ManagedVendorExecutionConfig): SandboxAdapter {
+  return {
+    async execute(_resolvedConfig, input, context) {
+      if (input.executionPolicy.egress.mode === "allowlist" && !config.allowlistEgressSupported) {
+        throw createExecutionError(
+          "network_unavailable",
+          "The managed sandbox service is not configured to honor allowlist egress.",
+        );
+      }
+
+      const createResponse = await managedVendorRequest<ManagedVendorExecutionResponse>(config, "POST", "/v1/executions", {
+        input,
+      });
+      const executionId = createResponse.execution.id;
+      let cursor = 0;
+      let cancelSent = false;
+
+      while (true) {
+        if (!cancelSent && context.shouldCancel && (await Promise.resolve(context.shouldCancel()))) {
+          cancelSent = true;
+          await managedVendorRequest<ManagedVendorExecutionResponse>(
+            config,
+            "POST",
+            `${buildManagedVendorPath(executionId)}/cancel`,
+            {},
+          ).catch(() => undefined);
+        }
+
+        const response = await managedVendorRequest<ManagedVendorExecutionResponse>(
+          config,
+          "GET",
+          buildManagedVendorPath(executionId, cursor),
+        );
+        for (const line of response.logs ?? []) {
+          await context.onLog(line);
+        }
+        cursor = response.nextCursor ?? cursor;
+
+        if (response.error) {
+          throw createExecutionError(response.error.code, response.error.message);
+        }
+
+        if (response.execution.status === "queued" || response.execution.status === "running") {
+          await delay(config.pollIntervalMs ?? 250);
+          continue;
+        }
+
+        if (!response.result) {
+          throw createExecutionError(
+            "stale_state",
+            "Managed sandbox execution finished without a terminal result payload.",
+          );
+        }
+
+        return {
+          ...response.result,
+          adapterKind: "managed_vendor",
+          executorKind: response.execution.executorKind,
+        };
+      }
+    },
+    kind: "managed_vendor",
+  };
+}
+
 export async function materializeProjectWorkspace(
-  config: ExecutionConfig,
+  config: Pick<ExecutionConfig, "storageRoot">,
   jobId: string,
   files: ProjectFile[],
 ) {
@@ -300,7 +501,7 @@ export async function materializeProjectWorkspace(
   return workspaceDir;
 }
 
-export async function cleanupExecutionWorkspace(config: ExecutionConfig, jobId: string) {
+export async function cleanupExecutionWorkspace(config: Pick<ExecutionConfig, "storageRoot">, jobId: string) {
   const resolved = getConfig(config);
   const workspaceDir = join(resolved.storageRoot, "runs", jobId, "workspace");
   await rm(workspaceDir, { recursive: true, force: true });
@@ -365,6 +566,7 @@ async function executeWithLocalProcessAdapter(
     createdAt: new Date().toISOString(),
     durationMs: 0,
     executable: command,
+    executorKind: "local_process",
     exitCode: null,
     fileCount: input.files.length,
     finishedAt: null,
@@ -511,6 +713,7 @@ async function executeWithLocalProcessAdapter(
     adapterKind: config.adapterKind,
     cleanupError: null,
     cleanupStatus: "completed",
+    executorKind: "local_process",
     executionPolicy: input.executionPolicy,
     durationMs,
     exitCode,

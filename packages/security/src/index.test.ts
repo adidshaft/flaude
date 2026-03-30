@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { calculateRiskScore, checkBudget, classifyCommand } from "./index";
+import {
+  calculateRiskScore,
+  checkBudget,
+  classifyCommand,
+  createSignedRequestHeaders,
+  verifySignedRequest,
+} from "./index";
 
 describe("security policy helpers", () => {
   it("blocks clearly unsafe commands", () => {
@@ -35,5 +41,74 @@ describe("security policy helpers", () => {
       settledTokens: 50,
     });
     expect(budget.allowed).toBe(false);
+  });
+
+  it("signs and verifies internal execution requests", () => {
+    const body = JSON.stringify({ executionId: "exec_1" });
+    const headers = createSignedRequestHeaders({
+      body,
+      method: "POST",
+      nonce: "nonce_1",
+      path: "/v1/executions",
+      secret: "shared-secret-123456",
+      timestamp: "2026-03-30T12:00:00.000Z",
+    });
+
+    expect(
+      verifySignedRequest({
+        body,
+        method: "POST",
+        nonce: headers["x-flaude-nonce"],
+        nowMs: Date.parse("2026-03-30T12:00:30.000Z"),
+        path: "/v1/executions",
+        secret: "shared-secret-123456",
+        signature: headers["x-flaude-signature"],
+        timestamp: headers["x-flaude-timestamp"],
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  it("rejects stale or tampered internal execution requests", () => {
+    const body = JSON.stringify({ executionId: "exec_1" });
+    const headers = createSignedRequestHeaders({
+      body,
+      method: "GET",
+      nonce: "nonce_2",
+      path: "/v1/executions/exec_1?cursor=0",
+      secret: "shared-secret-123456",
+      timestamp: "2026-03-30T12:00:00.000Z",
+    });
+
+    expect(
+      verifySignedRequest({
+        body,
+        method: "GET",
+        nonce: headers["x-flaude-nonce"],
+        nowMs: Date.parse("2026-03-30T12:10:01.000Z"),
+        path: "/v1/executions/exec_1?cursor=0",
+        secret: "shared-secret-123456",
+        signature: headers["x-flaude-signature"],
+        timestamp: headers["x-flaude-timestamp"],
+      }),
+    ).toMatchObject({
+      ok: false,
+      reason: "timestamp_expired",
+    });
+
+    expect(
+      verifySignedRequest({
+        body,
+        method: "GET",
+        nonce: headers["x-flaude-nonce"],
+        nowMs: Date.parse("2026-03-30T12:00:30.000Z"),
+        path: "/v1/executions/exec_1?cursor=1",
+        secret: "shared-secret-123456",
+        signature: headers["x-flaude-signature"],
+        timestamp: headers["x-flaude-timestamp"],
+      }),
+    ).toMatchObject({
+      ok: false,
+      reason: "signature_invalid",
+    });
   });
 });

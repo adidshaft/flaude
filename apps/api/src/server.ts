@@ -341,7 +341,9 @@ export async function buildServer(configInput?: AppConfig) {
     artifactStore: config.artifactStoreConfig.mode,
     execution: {
       adapterKind: config.executionConfig.adapterKind,
-      allowlistEgressSupported: config.executionConfig.adapterKind === "managed_vendor",
+      allowlistEgressSupported: Boolean(config.executionConfig.managedVendor?.allowlistEgressSupported),
+      executorKind: config.executionConfig.managedVendor?.executorKind ?? "local_process",
+      remoteServiceConfigured: Boolean(config.executionConfig.managedVendor),
     },
     notifications: {
       receiptTracking: true,

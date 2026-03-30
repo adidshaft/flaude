@@ -25,10 +25,22 @@ printf '%s' "${health_response}" | node -e '
   if (!body.ok || !body.runtimeMode || !body.execution?.adapterKind || !body.notifications?.receiptTracking) {
     throw new Error("API health response is missing runtime posture metadata.");
   }
+  if (typeof body.execution.remoteServiceConfigured !== "boolean" || !body.execution.executorKind) {
+    throw new Error("API health response is missing remote sandbox posture fields.");
+  }
   console.log(
-    `Health: worker=${body.worker} runtime=${body.runtimeMode} execution=${body.execution.adapterKind} artifacts=${body.artifactStore}`,
+    `Health: worker=${body.worker} runtime=${body.runtimeMode} execution=${body.execution.adapterKind}/${body.execution.executorKind} artifacts=${body.artifactStore} remote=${body.execution.remoteServiceConfigured}`,
   );
 '
+
+sandbox_ready="$(gcloud run services describe "${sandbox_service}" \
+  --project "${project_id}" \
+  --region "${region}" \
+  --format='value(status.conditions[0].status)' 2>/dev/null || true)"
+
+if [[ -n "${sandbox_ready}" ]]; then
+  echo "Sandbox service ready condition: ${sandbox_ready}"
+fi
 
 worker_url="$(gcloud run services describe "${worker_service}" \
   --project "${project_id}" \
@@ -44,7 +56,7 @@ if [[ -n "${worker_url}" ]]; then
       throw new Error("Worker health response is missing runtime posture metadata.");
     }
     console.log(
-      `Worker health: runtime=${body.runtimeMode} execution=${body.execution.adapterKind} artifacts=${body.artifactStore}`,
+      `Worker health: runtime=${body.runtimeMode} execution=${body.execution.adapterKind}/${body.execution.executorKind} artifacts=${body.artifactStore} remote=${body.execution.remoteServiceConfigured}`,
     );
   '
 fi

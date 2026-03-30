@@ -41,9 +41,11 @@ bind_bucket_role() {
 
 create_service_account_if_missing "${api_service_account}" "Flaude API"
 create_service_account_if_missing "${worker_service_account}" "Flaude Worker"
+create_service_account_if_missing "${sandbox_service_account}" "Flaude Sandbox"
 
 api_member="serviceAccount:${api_service_account}@${project_id}.iam.gserviceaccount.com"
 worker_member="serviceAccount:${worker_service_account}@${project_id}.iam.gserviceaccount.com"
+sandbox_member="serviceAccount:${sandbox_service_account}@${project_id}.iam.gserviceaccount.com"
 
 bind_project_role "${api_member}" "roles/secretmanager.secretAccessor"
 bind_project_role "${api_member}" "roles/cloudsql.client"
@@ -53,9 +55,12 @@ bind_project_role "${worker_member}" "roles/secretmanager.secretAccessor"
 bind_project_role "${worker_member}" "roles/cloudsql.client"
 bind_bucket_role "${worker_member}" "roles/storage.objectAdmin"
 
+bind_project_role "${sandbox_member}" "roles/secretmanager.secretAccessor"
+
 cat <<EOF
 IAM provisioned for project ${project_id}.
 
 API_SERVICE_ACCOUNT=${api_service_account}@${project_id}.iam.gserviceaccount.com
 WORKER_SERVICE_ACCOUNT=${worker_service_account}@${project_id}.iam.gserviceaccount.com
+SANDBOX_SERVICE_ACCOUNT=${sandbox_service_account}@${project_id}.iam.gserviceaccount.com
 EOF

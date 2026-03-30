@@ -1,0 +1,20 @@
+{
+  "name": "@flaude/sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx watch src/index.ts",
+    "format": "biome format --write src",
+    "lint": "biome check src",
+    "start": "node dist/index.js",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@flaude/execution": "workspace:*",
+    "@flaude/security": "workspace:*",
+    "zod": "^4.1.11"
+  }
+}

@@ -22,6 +22,10 @@ const envSchema = z.object({
   FLAUDE_ANTHROPIC_API_KEY: z.string().optional(),
   FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
   FLAUDE_EXECUTION_ADAPTER_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
+  FLAUDE_SANDBOX_SERVICE_URL: z.string().url().optional(),
+  FLAUDE_SANDBOX_SHARED_SECRET: z.string().min(16).optional(),
+  FLAUDE_SANDBOX_ALLOWLIST_EGRESS: z.enum(["true", "false"]).default("false"),
+  FLAUDE_SANDBOX_EXECUTOR_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
 });
 
 const env = envSchema.parse(process.env);
@@ -52,6 +56,15 @@ const worker = startWorkerLoop({
   encryptionSecret: env.FLAUDE_JWT_SECRET,
   executionConfig: {
     adapterKind: env.FLAUDE_EXECUTION_ADAPTER_KIND,
+    managedVendor:
+      env.FLAUDE_SANDBOX_SERVICE_URL && env.FLAUDE_SANDBOX_SHARED_SECRET
+        ? {
+            allowlistEgressSupported: env.FLAUDE_SANDBOX_ALLOWLIST_EGRESS === "true",
+            executorKind: env.FLAUDE_SANDBOX_EXECUTOR_KIND,
+            serviceUrl: env.FLAUDE_SANDBOX_SERVICE_URL,
+            sharedSecret: env.FLAUDE_SANDBOX_SHARED_SECRET,
+          }
+        : undefined,
     storageRoot,
   },
   previewBasePath: "/v1",
@@ -76,7 +89,9 @@ const server = createServer((request, response) => {
         artifactStore: artifactStoreConfig.mode,
         execution: {
           adapterKind: env.FLAUDE_EXECUTION_ADAPTER_KIND,
-          allowlistEgressSupported: env.FLAUDE_EXECUTION_ADAPTER_KIND === "managed_vendor",
+          allowlistEgressSupported: env.FLAUDE_SANDBOX_ALLOWLIST_EGRESS === "true",
+          executorKind: env.FLAUDE_SANDBOX_EXECUTOR_KIND,
+          remoteServiceConfigured: Boolean(env.FLAUDE_SANDBOX_SERVICE_URL && env.FLAUDE_SANDBOX_SHARED_SECRET),
         },
         notifications: {
           receiptTracking: true,

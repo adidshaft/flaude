@@ -32,6 +32,10 @@ if ! gcloud storage buckets describe "gs://${artifact_bucket}" --project "${proj
     --uniform-bucket-level-access
 fi
 
+if ! secret_exists "${sandbox_shared_secret_name}"; then
+  create_or_update_secret "${sandbox_shared_secret_name}" "$(node -e 'console.log(require(\"node:crypto\").randomBytes(32).toString(\"hex\"))')"
+fi
+
 cat <<EOF
 Bootstrap complete for project ${project_id}.
 
@@ -46,6 +50,7 @@ Next steps:
    - ${anthropic_api_key_secret_name}
    - ${google_api_key_secret_name}
 5. Deploy with:
+   PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-sandbox.sh
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-api.sh
    PROJECT_ID=${project_id} REGION=${region} ./deploy/gcp/deploy-worker.sh
 6. Smoke-test with:

@@ -239,6 +239,22 @@ export type ApiNotificationDeliveryHistory = {
   workspaceDeliveries: ApiNotificationDelivery[];
 };
 
+export type ApiHealth = {
+  artifactStore: "local" | "gcs";
+  execution: {
+    adapterKind: "local_process" | "managed_vendor";
+    allowlistEgressSupported: boolean;
+    executorKind: "local_process" | "managed_vendor";
+    remoteServiceConfigured: boolean;
+  };
+  notifications: {
+    receiptTracking: boolean;
+  };
+  ok: boolean;
+  runtimeMode: "mock" | "live";
+  worker: "embedded" | "external";
+};
+
 let refreshInFlight: Promise<void> | null = null;
 
 function buildHeaders(options: RequestOptions) {
@@ -373,6 +389,10 @@ export const api = {
       chatSession: { id: string; modelId: string; providerId: string; title: string };
       messages: Array<{ content: string; createdAt: string; id: string; role: string }>;
     }>(`/v1/chat/sessions/${chatSessionId}`),
+  fetchHealth: () =>
+    request<ApiHealth>("/health", {
+      withAuth: false,
+    }),
   fetchMe: () =>
     request<{
       currentWorkspaceId: string | null;

@@ -15,6 +15,8 @@ describe("Flaude launch safeguards", () => {
       execution: {
         adapterKind: "local_process",
         allowlistEgressSupported: false,
+        executorKind: "local_process",
+        remoteServiceConfigured: false,
       },
       notifications: {
         receiptTracking: true,
@@ -505,4 +507,36 @@ describe("Flaude launch safeguards", () => {
     });
     expect(recoveredOverview.statusCode).toBe(200);
   }, 20_000);
+
+  it("surfaces managed sandbox readiness honestly in health responses", async () => {
+    const app = await createTestServer({
+      enableEmbeddedWorker: false,
+      executionConfig: {
+        adapterKind: "managed_vendor",
+        managedVendor: {
+          allowlistEgressSupported: false,
+          executorKind: "local_process",
+          serviceUrl: "https://sandbox.internal",
+          sharedSecret: "sandbox-shared-secret-123456",
+        },
+        storageRoot: "/tmp/flaude-managed-health",
+      },
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/health",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      execution: {
+        adapterKind: "managed_vendor",
+        allowlistEgressSupported: false,
+        executorKind: "local_process",
+        remoteServiceConfigured: true,
+      },
+      worker: "external",
+    });
+  });
 });

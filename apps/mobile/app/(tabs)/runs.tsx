@@ -18,6 +18,13 @@ import {
 } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
+import {
+  getExecutionPostureLabel,
+  getExecutionPostureTone,
+  getExecutionRuntimeDescription,
+  getRunErrorLabel,
+  getRunScreenTitle,
+} from "../../src/lib/execution-posture";
 import { buildJobSummary, getJobStatusLabel, isTerminalJobStatus, summarizeJobEvent } from "../../src/lib/jobs";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useSessionStore } from "../../src/state/session";
@@ -63,6 +70,11 @@ export default function RunsScreen() {
     queryFn: () => api.fetchJobs(workspaceId!, { limit: 25 }),
     queryKey: ["jobs", workspaceId],
     refetchInterval: 5_000,
+  });
+  const healthQuery = useQuery({
+    queryFn: () => api.fetchHealth(),
+    queryKey: ["health"],
+    retry: false,
   });
   const activeJobQuery = useQuery({
     enabled: Boolean(activeJobId),
@@ -111,6 +123,8 @@ export default function RunsScreen() {
   const realtime = useRealtimeSubscription("job", activeJob?.id ?? null, {
     enabled: Boolean(activeJob?.id),
   });
+  const health = healthQuery.data ?? null;
+  const selectedJobErrorLabel = getRunErrorLabel(activeJob?.errorCode ?? null, activeJob?.status ?? "");
 
   const mergedEvents = useMemo(() => {
     const events = [...(jobEventsQuery.data?.events ?? []), ...realtime.events];
@@ -165,8 +179,8 @@ export default function RunsScreen() {
     <Screen>
       <SectionTitle
         eyebrow="Runs"
-        title="Cloud-side commands"
-        detail="Each run stays durable on the backend, so the phone can reconnect, reload event history, and cancel safely."
+        title={getRunScreenTitle(health)}
+        detail={getExecutionRuntimeDescription(health)}
       />
 
       <Card>
@@ -175,6 +189,7 @@ export default function RunsScreen() {
             {activeJob ? getJobStatusLabel(activeJob.status) : "no run selected"}
           </Pill>
           <Pill tone={realtime.status === "connected" ? "success" : "warning"}>{realtime.status}</Pill>
+          <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
           <Pill tone="primary">{formatCompactNumber(jobsQuery.data?.jobs.length ?? 0)} recent</Pill>
         </InlineRow>
         <Text style={{ color: "#1f1a17", fontSize: 22, fontWeight: "700" }}>
@@ -201,8 +216,10 @@ export default function RunsScreen() {
         </MetricGrid>
         <ProgressBar
           detail={
-            activeJob?.errorMessage
-              ? activeJob.errorMessage
+            selectedJobErrorLabel
+              ? `${selectedJobErrorLabel}${activeJob?.errorMessage ? ` · ${activeJob.errorMessage}` : ""}`
+              : activeJob?.errorMessage
+                ? activeJob.errorMessage
               : activeJob?.payload.previewUrl
                 ? String(activeJob.payload.previewUrl)
                 : "Queued, running, and completed states stream from the job record."
@@ -252,7 +269,9 @@ export default function RunsScreen() {
 
       <Card>
         <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Command composer</Text>
-        <Muted>Short, auditable commands only. Heavy or destructive workflows should move into builds, deploys, or a managed sandbox path.</Muted>
+        <Muted>
+          Short, auditable commands only. Current posture: {getExecutionPostureLabel(health?.execution)}. Heavy or destructive workflows should move into builds, deploys, or a stronger isolated sandbox tier.
+        </Muted>
         <Divider />
         <Field autoCapitalize="none" onChangeText={setCommand} value={command} />
         <InlineRow>

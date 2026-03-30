@@ -20,6 +20,11 @@ import {
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime } from "../../src/lib/dashboard";
 import {
+  getExecutionPostureLabel,
+  getExecutionPostureTone,
+  getExecutionRuntimeDescription,
+} from "../../src/lib/execution-posture";
+import {
   getProviderActionLabel,
   getProviderAvailabilityLabel,
   getProviderAvailabilityTone,
@@ -121,7 +126,12 @@ export default function MoreScreen() {
   const providerCatalogQuery = useQuery({
     enabled: Boolean(workspaceId),
     queryFn: () => api.fetchProviderCatalog(workspaceId),
-    queryKey: ["providerCatalog", workspaceId],
+      queryKey: ["providerCatalog", workspaceId],
+  });
+  const healthQuery = useQuery({
+    queryFn: () => api.fetchHealth(),
+    queryKey: ["health"],
+    retry: false,
   });
   const providerKeysQuery = useQuery({
     enabled: Boolean(workspaceId),
@@ -172,6 +182,7 @@ export default function MoreScreen() {
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
   const providerCatalog = providerCatalogQuery.data?.providers ?? [];
+  const health = healthQuery.data ?? null;
   const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? "mock";
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
   const adminWorkspace = adminWorkspaceQuery.data ?? null;
@@ -402,6 +413,34 @@ export default function MoreScreen() {
           </Card>
         ))}
         {!providerCatalog.length ? <Muted>No provider catalog data yet.</Muted> : null}
+      </Card>
+
+      <Card>
+        <Text style={{ color: "#1f1a17", fontSize: 18, fontWeight: "700" }}>Execution runtime</Text>
+        <Muted>{getExecutionRuntimeDescription(health)}</Muted>
+        <Divider />
+        <InlineRow>
+          <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
+          <Pill tone={health?.worker === "external" ? "success" : "warning"}>{health?.worker ?? "worker unknown"}</Pill>
+          <Pill tone={health?.artifactStore === "gcs" ? "success" : "warning"}>
+            {health?.artifactStore ?? "artifact store unknown"}
+          </Pill>
+        </InlineRow>
+        <MetricGrid>
+          <MetricCard label="Adapter" tone="primary" value={health?.execution.adapterKind ?? "unknown"} />
+          <MetricCard label="Executor" tone="neutral" value={health?.execution.executorKind ?? "unknown"} />
+          <MetricCard
+            label="Egress"
+            tone={health?.execution.allowlistEgressSupported ? "success" : "warning"}
+            value={health?.execution.allowlistEgressSupported ? "allowlist" : "deny-all only"}
+          />
+          <MetricCard
+            label="Remote service"
+            tone={health?.execution.remoteServiceConfigured ? "success" : "warning"}
+            value={health?.execution.remoteServiceConfigured ? "configured" : "not ready"}
+          />
+        </MetricGrid>
+        {healthQuery.error instanceof Error ? <Muted>{healthQuery.error.message}</Muted> : null}
       </Card>
 
       <Card>

@@ -19,6 +19,10 @@ const envSchema = z.object({
   FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
   FLAUDE_ENABLE_EMBEDDED_WORKER: z.enum(["true", "false"]).default("true"),
   FLAUDE_EXECUTION_ADAPTER_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
+  FLAUDE_SANDBOX_SERVICE_URL: z.string().url().optional(),
+  FLAUDE_SANDBOX_SHARED_SECRET: z.string().min(16).optional(),
+  FLAUDE_SANDBOX_ALLOWLIST_EGRESS: z.enum(["true", "false"]).default("false"),
+  FLAUDE_SANDBOX_EXECUTOR_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
 });
 
 export type AppConfig = ReturnType<typeof loadConfig>;
@@ -49,6 +53,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     enableEmbeddedWorker: parsed.FLAUDE_ENABLE_EMBEDDED_WORKER === "true",
     executionConfig: {
       adapterKind: parsed.FLAUDE_EXECUTION_ADAPTER_KIND,
+      managedVendor:
+        parsed.FLAUDE_SANDBOX_SERVICE_URL && parsed.FLAUDE_SANDBOX_SHARED_SECRET
+          ? {
+              allowlistEgressSupported: parsed.FLAUDE_SANDBOX_ALLOWLIST_EGRESS === "true",
+              executorKind: parsed.FLAUDE_SANDBOX_EXECUTOR_KIND,
+              serviceUrl: parsed.FLAUDE_SANDBOX_SERVICE_URL,
+              sharedSecret: parsed.FLAUDE_SANDBOX_SHARED_SECRET,
+            }
+          : undefined,
       storageRoot,
     },
     host: parsed.HOST,

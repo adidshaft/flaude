@@ -1,4 +1,4 @@
-import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 const blockedCommandPatterns = [
@@ -80,6 +80,91 @@ export function fingerprintIdempotency(
 
 export function hashToken(value: string): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+type SignedRequestInput = {
+  body: string;
+  method: string;
+  nonce: string;
+  path: string;
+  secret: string;
+  timestamp: string;
+};
+
+type VerifySignedRequestInput = SignedRequestInput & {
+  maxAgeMs?: number;
+  nowMs?: number;
+  signature: string;
+};
+
+function canonicalizeSignedRequest(input: SignedRequestInput) {
+  return [input.method.toUpperCase(), input.path, input.timestamp, input.nonce, input.body].join("\n");
+}
+
+export function signRequest(input: SignedRequestInput) {
+  return createHmac("sha256", input.secret).update(canonicalizeSignedRequest(input)).digest("hex");
+}
+
+export function createSignedRequestHeaders(input: {
+  body: string;
+  method: string;
+  nonce?: string;
+  path: string;
+  secret: string;
+  timestamp?: string;
+}) {
+  const nonce = input.nonce ?? randomUUID();
+  const timestamp = input.timestamp ?? new Date().toISOString();
+  const signature = signRequest({
+    body: input.body,
+    method: input.method,
+    nonce,
+    path: input.path,
+    secret: input.secret,
+    timestamp,
+  });
+
+  return {
+    "x-flaude-nonce": nonce,
+    "x-flaude-signature": signature,
+    "x-flaude-timestamp": timestamp,
+  };
+}
+
+export function verifySignedRequest(input: VerifySignedRequestInput) {
+  const parsedTimestamp = Date.parse(input.timestamp);
+  if (!Number.isFinite(parsedTimestamp)) {
+    return {
+      ok: false as const,
+      reason: "timestamp_invalid",
+    };
+  }
+
+  const maxAgeMs = input.maxAgeMs ?? 5 * 60 * 1000;
+  const nowMs = input.nowMs ?? Date.now();
+  if (Math.abs(nowMs - parsedTimestamp) > maxAgeMs) {
+    return {
+      ok: false as const,
+      reason: "timestamp_expired",
+    };
+  }
+
+  const expected = signRequest(input);
+  const providedBuffer = Buffer.from(input.signature, "utf8");
+  const expectedBuffer = Buffer.from(expected, "utf8");
+  if (
+    providedBuffer.byteLength !== expectedBuffer.byteLength ||
+    !timingSafeEqual(providedBuffer, expectedBuffer)
+  ) {
+    return {
+      ok: false as const,
+      reason: "signature_invalid",
+    };
+  }
+
+  return {
+    ok: true as const,
+  };
 }
 
 export function hashPassword(password: string): string {

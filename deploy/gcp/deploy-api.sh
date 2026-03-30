@@ -5,12 +5,22 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 ensure_logged_in
 
-secret_flags="$(secret_bindings_csv)"
+secret_flags="$(runtime_secret_bindings_csv)"
 cloudsql_flag=()
 skip_image_build="${SKIP_IMAGE_BUILD:-0}"
+sandbox_url=""
 
 if gcloud sql instances describe "${cloudsql_instance}" --project "${project_id}" >/dev/null 2>&1; then
   cloudsql_flag+=(--add-cloudsql-instances "$(cloudsql_connection_name)")
+fi
+
+if [[ "${execution_adapter_kind}" == "managed_vendor" ]]; then
+  require_secret "${sandbox_shared_secret_name}"
+  sandbox_url="$(sandbox_service_url)"
+  if [[ -z "${sandbox_url}" ]]; then
+    echo "Sandbox service URL not found. Deploy the sandbox service first." >&2
+    exit 1
+  fi
 fi
 
 if [[ "${skip_image_build}" != "1" ]]; then
@@ -26,7 +36,7 @@ gcloud run deploy "${api_service}" \
   --port 8080 \
   --service-account "${api_service_account}@${project_id}.iam.gserviceaccount.com" \
   "${cloudsql_flag[@]}" \
-  --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ENABLE_EMBEDDED_WORKER=false,FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude" \
+  --set-env-vars "NODE_ENV=production,FLAUDE_PROVIDER_MODE=${provider_mode},FLAUDE_ENABLE_EMBEDDED_WORKER=false,FLAUDE_ARTIFACT_STORE=gcs,FLAUDE_GCS_BUCKET=${artifact_bucket},FLAUDE_GCS_PREFIX=${gcs_prefix},FLAUDE_GCP_PROJECT_ID=${project_id},FLAUDE_STORAGE_ROOT=/tmp/flaude,FLAUDE_EXECUTION_ADAPTER_KIND=${execution_adapter_kind},FLAUDE_SANDBOX_SERVICE_URL=${sandbox_url},FLAUDE_SANDBOX_ALLOWLIST_EGRESS=${sandbox_allowlist_egress},FLAUDE_SANDBOX_EXECUTOR_KIND=${sandbox_executor_kind}" \
   --set-secrets "${secret_flags}" \
   --min-instances 1
 
