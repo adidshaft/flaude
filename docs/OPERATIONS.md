@@ -62,7 +62,7 @@
 5. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
 6. Confirm `/v1/catalog/providers?workspaceId=<id>` reports the expected `runtimeMode`, credential sources, and readiness reasons before enabling live traffic.
 7. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
-8. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm.
+8. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
 9. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
@@ -80,17 +80,23 @@
 3. Point `FLAUDE_DB_URL` at PostgreSQL, not a local file path.
 4. Use `FLAUDE_ARTIFACT_STORE=gcs` with a dedicated bucket and prefix so artifact access does not depend on instance-local disk.
 5. Treat `FLAUDE_STORAGE_ROOT` as scratch space only when running on Cloud Run.
-6. Set a minimum worker instance count so queued jobs do not stall during scale-to-zero gaps.
+6. Set a minimum worker instance count and keep CPU allocated on the worker service so queued jobs do not stall during scale-to-zero or idle-throttling gaps.
 
 Example bootstrap:
 
-`GCP_PROJECT=your-project GCP_REGION=us-central1 GCP_ARTIFACT_BUCKET=your-flaude-artifacts ./deploy/gcp/bootstrap.sh`
+`PROJECT_ID=your-project REGION=us-central1 ARTIFACT_BUCKET=your-flaude-artifacts ./deploy/gcp/bootstrap.sh`
 
 Example deploy:
 
 `PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-api.sh`
 
 `PROJECT_ID=your-project REGION=us-central1 ./deploy/gcp/deploy-worker.sh`
+
+Environment contract:
+
+- Use `PROJECT_ID`, `REGION`, and `ARTIFACT_BUCKET` as the deploy-time variables.
+- Optional overrides live in `deploy/gcp/.env`, based on `deploy/gcp/env.example`.
+- Treat `PROVIDER_MODE=mock` as the safe default until `/v1/catalog/providers?workspaceId=<id>` shows the intended provider readiness for the target workspace.
 
 ## Retention Notes
 

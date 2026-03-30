@@ -92,6 +92,32 @@ describe("Flaude launch safeguards", () => {
       status: "disabled",
     });
 
+    const unavailableChatSessionResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      payload: {
+        modelId: "openai/gpt-5.4",
+        projectId: registerBody.project.id,
+        providerId: "openai",
+        title: "Blocked live session",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/chat/sessions",
+    });
+    expect(unavailableChatSessionResponse.statusCode).toBe(409);
+    expect(unavailableChatSessionResponse.json()).toMatchObject({
+      error: {
+        code: "provider_unavailable",
+        details: {
+          modelId: "openai/gpt-5.4",
+          providerId: "openai",
+          readiness: {
+            reasonCode: "workspace_key_configured_but_mock_mode",
+          },
+        },
+      },
+    });
+
     const deviceRegistrationResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "POST",

@@ -26,6 +26,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - No on-device code execution.
 - High-risk capabilities stay feature-flagged or operator-gated.
 - Notification device registration is launch-safe groundwork; full push delivery should stay staged behind backend readiness.
+- Live provider traffic should stay gated by runtime readiness metadata, operator-controlled environment mode, and key presence instead of assuming that a visible model is launch-ready.
 
 ## Deferred Or Gated Features
 
@@ -49,6 +50,7 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - The control plane remains the source of truth for user state, budget limits, and operator actions; execution stays behind the server-side job boundary.
 - The branch now supports PostgreSQL DSNs for production control-plane state and Google Cloud Storage-backed artifacts for split API/worker deployment.
 - Cloud Run deployment scaffolding exists for separate API and worker services, with a worker health endpoint and environment contract for managed deployment.
+- Provider catalog responses now expose runtime mode, credential source, and readiness reasons so launch-time operator checks can distinguish visible models from live-callable models.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
 - Compiled Node runtime verification now includes starting the built API service from `apps/api/dist/index.js`.
 - Mobile clients continue to present a workspace companion surface instead of a generic cloud computer, which is the launch-safe posture for App Review.

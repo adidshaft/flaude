@@ -56,7 +56,7 @@ The execution plane is untrusted. It does not receive direct database access, lo
 
 - The control plane is implemented in `apps/api` with Fastify routes for auth, workspaces, projects, chat, runs, builds, deploys, usage, notifications, provider keys, artifacts, and operator actions.
 - The control plane now also exposes workspace admin workspace inspection, patch, and suspend endpoints, plus job inspection and cancel endpoints for active work.
-- The execution plane is implemented as shared orchestration plus a worker entrypoint in `apps/worker`. Local development defaults to an embedded worker loop inside the API for simplicity; production can run the worker as a separate Cloud Run service with its own health endpoint and minimum instance floor.
+- The execution plane is implemented as shared orchestration plus a worker entrypoint in `apps/worker`. Local development defaults to an embedded worker loop inside the API for simplicity; production can run the worker as a separate Cloud Run service with its own health endpoint, minimum instance floor, and CPU kept allocated so the polling loop remains live even when no requests are in flight.
 - Durable data now supports both file-backed PGlite for local development and PostgreSQL DSNs for production control-plane deployment.
 - Artifact storage now supports both local disk and Google Cloud Storage. Execution still uses local scratch space for short-lived workspaces, but completed previews and deploy artifacts can be promoted into shared object storage so API and worker do not need the same filesystem.
 - Usage reporting now exposes estimated versus settled cost, reconciliation drift, category breakdowns, and live thresholds so mobile surfaces can show budget posture instead of a single opaque total.
@@ -124,7 +124,7 @@ Recommended production stack:
 - Postgres: Cloud SQL, Neon/Supabase, or equivalent
 - Queue/durable workflow: store-backed worker polling for MVP, then BullMQ or equivalent managed workflow if queue pressure grows
 - Artifact storage: Google Cloud Storage or S3-compatible provider
-- API and worker runtime: Cloud Run services with the worker kept warm via `min-instances`
+- API and worker runtime: Cloud Run services with the worker kept warm via `min-instances` and `no-cpu-throttling`
 - WAF/rate limiting: Cloudflare or equivalent
 - Sandbox provider: E2B or Daytona behind an adapter boundary
 

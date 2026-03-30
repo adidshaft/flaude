@@ -223,6 +223,48 @@ export async function buildServer(configInput?: AppConfig) {
     return new Set(keys.map((entry) => entry.providerId));
   }
 
+  async function ensureProviderReadyForWorkspace(
+    request: FastifyRequest,
+    workspaceId: string,
+    providerId: ProviderId,
+    modelId: string,
+  ) {
+    const workspaceProviderPresence = await getWorkspaceProviderPresence(workspaceId);
+    const workspaceProviderKey = workspaceProviderPresence.has(providerId) ? "workspace-provider-key-configured" : null;
+    const catalogEntry = getModelCatalog(config.providerConfig, {
+      workspaceProviderKey,
+    }).find((entry) => entry.providerId === providerId && entry.modelId === modelId);
+
+    if (!catalogEntry) {
+      throwApiError(request, 400, "provider_schema_mismatch", "Selected model is not in the provider catalog.", {
+        modelId,
+        providerId,
+      });
+    }
+
+    const readiness = getProviderReadiness(providerId, config.providerConfig, {
+      workspaceProviderKey,
+    });
+    if (!readiness.available) {
+      throwApiError(
+        request,
+        409,
+        "provider_unavailable",
+        "Selected provider is not ready for live traffic in this workspace.",
+        {
+          modelId,
+          providerId,
+          readiness,
+        },
+      );
+    }
+
+    return {
+      catalogEntry,
+      readiness,
+    };
+  }
+
   function ensureStepUp(request: FastifyRequest) {
     const session = request.authContext?.session;
     if (!session?.stepUpUntil || Date.parse(session.stepUpUntil) <= Date.now()) {
@@ -625,7 +667,11 @@ export async function buildServer(configInput?: AppConfig) {
       workspaceId: "workspaceId",
     });
     const projectId = typeof (body as Record<string, unknown>).projectId === "string" ? String((body as Record<string, unknown>).projectId) : null;
-    await requireWorkspace(request, String(body.workspaceId));
+    const workspaceId = String(body.workspaceId);
+    const providerId = String(body.providerId) as ProviderId;
+    const modelId = String(body.modelId);
+    await requireWorkspace(request, workspaceId);
+    await ensureProviderReadyForWorkspace(request, workspaceId, providerId, modelId);
 
     const response = await withIdempotency(
       request,
@@ -633,11 +679,11 @@ export async function buildServer(configInput?: AppConfig) {
       body,
       async () => ({
         chatSession: await store.createChatSession({
-          modelId: String(body.modelId),
+          modelId,
           projectId,
-          providerId: String(body.providerId) as "mock" | "openai" | "anthropic" | "gemini",
+          providerId,
           title: String(body.title),
-          workspaceId: String(body.workspaceId),
+          workspaceId,
         }),
       }),
     );
@@ -666,6 +712,7 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     const { workspace } = await requireWorkspace(request, chatSession.workspaceId);
+    await ensureProviderReadyForWorkspace(request, workspace.id, chatSession.providerId, chatSession.modelId);
     const body = parseBody(request.body, { content: "content" });
     const content = String(body.content);
 

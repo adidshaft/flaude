@@ -38,7 +38,7 @@ Selection order:
 1. Explicit `forceMock` mode disables live calls, but the credential source still reflects whether a workspace or environment key is present.
 1. Workspace BYOK wins when supplied.
 1. Environment-managed keys are the fallback.
-1. Missing keys degrade to a safe fallback response instead of throwing.
+1. Missing keys do not make the provider catalog disappear; they mark the provider as not ready for live traffic and keep the product on a safe non-live path.
 
 Readiness states are exposed separately from raw model metadata so the UI can explain why a provider is disabled instead of silently hiding it. Each provider readiness record includes:
 
@@ -57,6 +57,13 @@ Typical reasons:
 - `workspace_byok_ready`
 - `environment_ready`
 - `missing_credentials`
+
+Operational meaning:
+
+- A provider can be visible in the catalog without being callable.
+- `status` and capability metadata tell the client what the model is in principle.
+- readiness tells the client whether the current workspace and runtime may actually send live traffic now.
+- operator-controlled runtime mode and key presence therefore gate live requests more strongly than model metadata alone.
 
 ## Capability Model
 
@@ -121,8 +128,8 @@ Policies:
 | Provider | Status In Repo | Notes |
 | --- | --- | --- |
 | `mock` | fully implemented | Default end-to-end path for tests and local verification, including streaming and usage settlement. |
-| `openai` | live adapter wired | Uses environment-managed keys or workspace BYOK when supplied; falls back safely when keys are absent. |
-| `anthropic` | live adapter wired | Same posture as OpenAI, with streaming text and usage reconciliation. |
-| `gemini` | live adapter wired | Same posture as OpenAI, with streaming text and usage reconciliation. |
+| `openai` | live adapter wired | Visible in catalog, but live traffic is still gated by readiness state, runtime mode, and key presence. |
+| `anthropic` | live adapter wired | Visible in catalog, but live traffic is still gated by readiness state, runtime mode, and key presence. |
+| `gemini` | live adapter wired | Visible in catalog, but live traffic is still gated by readiness state, runtime mode, and key presence. |
 
 The current repo therefore demonstrates the full product loop with the mock provider while preserving the provider-neutral abstractions, BYOK precedence, and settings surface required for real keyed adapters.
