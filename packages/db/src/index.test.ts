@@ -163,3 +163,78 @@ describe("@flaude/db notifications", () => {
     }
   });
 });
+
+describe("@flaude/db risk events", () => {
+  it("lists bounded risk events and acknowledges them with operator notes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-risk-events-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const owner = await store.registerUser({
+        email: "owner-risk@example.com",
+        name: "Owner",
+        passwordHash: "password-hash",
+      });
+      const operator = await store.registerUser({
+        email: "operator-risk@example.com",
+        name: "Operator",
+        passwordHash: "password-hash",
+        role: "operator",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Risk Workspace",
+        ownerUserId: owner.id,
+      });
+
+      const first = await store.createRiskEvent({
+        action: "block",
+        reason: "Burst traffic pattern detected.",
+        score: 72,
+        severity: "high",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+      const second = await store.createRiskEvent({
+        action: "observe",
+        reason: "Manual review requested.",
+        score: 18,
+        severity: "low",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+
+      const bounded = await store.listRiskEvents(workspace.id, { limit: 1 });
+      expect(bounded).toHaveLength(1);
+      expect([first.id, second.id]).toContain(bounded[0]?.id);
+
+      const acknowledged = await store.acknowledgeRiskEvent({
+        acknowledgedByUserId: operator.id,
+        id: first.id,
+        resolutionNote: "Reviewed and accepted during launch rehearsal.",
+      });
+      expect(acknowledged).toMatchObject({
+        acknowledgedByUserId: operator.id,
+        resolutionNote: "Reviewed and accepted during launch rehearsal.",
+        status: "acknowledged",
+      });
+      expect(acknowledged?.acknowledgedAt).toBeTruthy();
+
+      const fetched = await store.getRiskEventById(first.id);
+      expect(fetched).toMatchObject({
+        acknowledgedByUserId: operator.id,
+        status: "acknowledged",
+      });
+
+      const history = await store.listRiskEvents(workspace.id, { limit: 10 });
+      expect(history.find((event) => event.id === first.id)).toMatchObject({
+        status: "acknowledged",
+      });
+      expect(history.find((event) => event.id === second.id)).toMatchObject({
+        status: "open",
+      });
+    } finally {
+      await store.close();
+    }
+  });
+});

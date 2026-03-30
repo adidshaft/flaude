@@ -717,6 +717,28 @@ describe("Flaude launch safeguards", () => {
     });
     expect(stepUpResponse.statusCode).toBe(200);
 
+    const seededRiskEvent = await (
+      app as unknown as {
+        store: {
+          createRiskEvent: (input: {
+            action: "observe" | "step_up" | "block" | "suspend";
+            reason: string;
+            score: number;
+            severity: "low" | "medium" | "high" | "critical";
+            userId: string;
+            workspaceId: string;
+          }) => Promise<{ id: string }>;
+        };
+      }
+    ).store.createRiskEvent({
+      action: "block",
+      reason: "Manual rollout rehearsal finding.",
+      score: 71,
+      severity: "high",
+      userId: "user_seeded",
+      workspaceId: registerBody.currentWorkspaceId,
+    });
+
     const runtimePostureResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "GET",
@@ -743,7 +765,11 @@ describe("Flaude launch safeguards", () => {
             reasonCode: "missing_credentials",
           },
         ],
-        warnings: [],
+        warnings: [
+          {
+            code: "recent_risk_events",
+          },
+        ],
         workspaceByokProviderCount: 0,
       },
       liveProviderTraffic: {
@@ -763,6 +789,52 @@ describe("Flaude launch safeguards", () => {
       },
       runtimeMode: "live",
       worker: "external",
+    });
+
+    const acknowledgeRiskEventResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      payload: {
+        resolutionNote: "Reviewed during rollout rehearsal.",
+      },
+      url: `/v1/admin/risk-events/${seededRiskEvent.id}/acknowledge`,
+    });
+    expect(acknowledgeRiskEventResponse.statusCode).toBe(200);
+    expect(acknowledgeRiskEventResponse.json()).toMatchObject({
+      riskEvent: {
+        acknowledgedByUserId: expect.any(String),
+        id: seededRiskEvent.id,
+        resolutionNote: "Reviewed during rollout rehearsal.",
+        status: "acknowledged",
+      },
+    });
+
+    const acknowledgedRiskEventsResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&limit=5`,
+    });
+    expect(acknowledgedRiskEventsResponse.statusCode).toBe(200);
+    expect(acknowledgedRiskEventsResponse.json()).toMatchObject({
+      riskEvents: [
+        {
+          id: seededRiskEvent.id,
+          resolutionNote: "Reviewed during rollout rehearsal.",
+          status: "acknowledged",
+        },
+      ],
+    });
+
+    const postAcknowledgeRuntimePosture = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/runtime-posture`,
+    });
+    expect(postAcknowledgeRuntimePosture.statusCode).toBe(200);
+    expect(postAcknowledgeRuntimePosture.json()).toMatchObject({
+      activation: {
+        warnings: [],
+      },
     });
   });
 });

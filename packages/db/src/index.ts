@@ -232,6 +232,12 @@ type CreateRiskEventInput = {
   payload?: JsonRecord;
 };
 
+type AcknowledgeRiskEventInput = {
+  id: string;
+  acknowledgedByUserId: string;
+  resolutionNote?: string | null;
+};
+
 type AppendEventInput = {
   workspaceId: string;
   entityType: StreamEvent["entityType"];
@@ -555,6 +561,10 @@ export class FlaudeStore {
         score integer not null,
         reason text not null,
         action text not null,
+        status text not null default 'open',
+        acknowledged_at text,
+        acknowledged_by_user_id text,
+        resolution_note text,
         created_at text not null,
         payload jsonb not null default '{}'::jsonb
       );
@@ -600,6 +610,23 @@ export class FlaudeStore {
     await this.db.exec(`
       alter table usage_entries
       add column if not exists metadata jsonb not null default '{}'::jsonb;
+    `);
+
+    await this.db.exec(`
+      alter table risk_events
+      add column if not exists status text not null default 'open';
+    `);
+    await this.db.exec(`
+      alter table risk_events
+      add column if not exists acknowledged_at text;
+    `);
+    await this.db.exec(`
+      alter table risk_events
+      add column if not exists acknowledged_by_user_id text;
+    `);
+    await this.db.exec(`
+      alter table risk_events
+      add column if not exists resolution_note text;
     `);
   }
 
@@ -2489,6 +2516,8 @@ export class FlaudeStore {
 
   async createRiskEvent(input: CreateRiskEventInput) {
     const riskEvent: RiskEvent = {
+      acknowledgedAt: null,
+      acknowledgedByUserId: null,
       id: `risk_${randomUUID()}`,
       workspaceId: input.workspaceId,
       userId: input.userId ?? null,
@@ -2496,15 +2525,18 @@ export class FlaudeStore {
       severity: input.severity,
       score: input.score,
       reason: input.reason,
+      resolutionNote: null,
       action: input.action,
+      status: "open",
       createdAt: nowIso(),
     };
 
     await this.db.query(
       `insert into risk_events (
-        id, workspace_id, user_id, job_id, severity, score, reason, action, created_at, payload
+        id, workspace_id, user_id, job_id, severity, score, reason, action, status,
+        acknowledged_at, acknowledged_by_user_id, resolution_note, created_at, payload
       ) values (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb
       )`,
       [
         riskEvent.id,
@@ -2515,12 +2547,69 @@ export class FlaudeStore {
         riskEvent.score,
         riskEvent.reason,
         riskEvent.action,
+        riskEvent.status,
+        riskEvent.acknowledgedAt,
+        riskEvent.acknowledgedByUserId,
+        riskEvent.resolutionNote,
         riskEvent.createdAt,
         stringifyJson(input.payload ?? {}),
       ],
     );
 
     return riskEvent;
+  }
+
+  async getRiskEventById(id: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string | null;
+      job_id: string | null;
+      severity: RiskEvent["severity"];
+      score: number;
+      reason: string;
+      action: RiskEvent["action"];
+      status: RiskEvent["status"];
+      acknowledged_at: string | null;
+      acknowledged_by_user_id: string | null;
+      resolution_note: string | null;
+      created_at: string;
+    }>(`select * from risk_events where id = $1 limit 1`, [id]);
+
+    return result.rows[0] ? this.mapRiskEvent(result.rows[0]) : null;
+  }
+
+  async acknowledgeRiskEvent(input: AcknowledgeRiskEventInput) {
+    const acknowledgedAt = nowIso();
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string | null;
+      job_id: string | null;
+      severity: RiskEvent["severity"];
+      score: number;
+      reason: string;
+      action: RiskEvent["action"];
+      status: RiskEvent["status"];
+      acknowledged_at: string | null;
+      acknowledged_by_user_id: string | null;
+      resolution_note: string | null;
+      created_at: string;
+    }>(
+      `update risk_events
+         set status = 'acknowledged',
+             acknowledged_at = coalesce(acknowledged_at, $2),
+             acknowledged_by_user_id = coalesce(acknowledged_by_user_id, $3),
+             resolution_note = case
+               when $4::text is null or $4::text = '' then resolution_note
+               else $4::text
+             end
+       where id = $1
+       returning *`,
+      [input.id, acknowledgedAt, input.acknowledgedByUserId, input.resolutionNote ?? null],
+    );
+
+    return result.rows[0] ? this.mapRiskEvent(result.rows[0]) : null;
   }
 
   async listRiskEvents(workspaceId?: string | null, options?: { limit?: number }) {
@@ -2538,6 +2627,10 @@ export class FlaudeStore {
           score: number;
           reason: string;
           action: RiskEvent["action"];
+          status: RiskEvent["status"];
+          acknowledged_at: string | null;
+          acknowledged_by_user_id: string | null;
+          resolution_note: string | null;
           created_at: string;
         }>(
           limit
@@ -2554,23 +2647,49 @@ export class FlaudeStore {
           score: number;
           reason: string;
           action: RiskEvent["action"];
+          status: RiskEvent["status"];
+          acknowledged_at: string | null;
+          acknowledged_by_user_id: string | null;
+          resolution_note: string | null;
           created_at: string;
         }>(
           `select * from risk_events order by created_at desc limit $1`,
           [limit ?? 200],
         );
 
-    return result.rows.map((row) => ({
-      id: row.id,
-      workspaceId: row.workspace_id,
-      userId: row.user_id,
-      jobId: row.job_id,
-      severity: row.severity,
-      score: row.score,
-      reason: row.reason,
+    return result.rows.map((row) => this.mapRiskEvent(row));
+  }
+
+  private mapRiskEvent(row: {
+    id: string;
+    workspace_id: string;
+    user_id: string | null;
+    job_id: string | null;
+    severity: RiskEvent["severity"];
+    score: number;
+    reason: string;
+    action: RiskEvent["action"];
+    status: RiskEvent["status"];
+    acknowledged_at: string | null;
+    acknowledged_by_user_id: string | null;
+    resolution_note: string | null;
+    created_at: string;
+  }): RiskEvent {
+    return {
+      acknowledgedAt: row.acknowledged_at,
+      acknowledgedByUserId: row.acknowledged_by_user_id,
       action: row.action,
       createdAt: row.created_at,
-    }));
+      id: row.id,
+      jobId: row.job_id,
+      reason: row.reason,
+      resolutionNote: row.resolution_note,
+      score: row.score,
+      severity: row.severity,
+      status: row.status,
+      userId: row.user_id,
+      workspaceId: row.workspace_id,
+    };
   }
 
   async saveProviderKey(record: Omit<ProviderKeyRecord, "id" | "createdAt" | "updatedAt">) {

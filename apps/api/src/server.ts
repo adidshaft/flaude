@@ -427,13 +427,14 @@ export async function buildServer(configInput?: AppConfig) {
     const recentRiskEvents = riskEvents.filter(
       (event) => Date.now() - Date.parse(event.createdAt) <= ACTIVATION_RISK_WINDOW_HOURS * 60 * 60 * 1000,
     );
+    const openRecentRiskEvents = recentRiskEvents.filter((event) => event.status === "open");
     const riskSummary = {
-      blockingActions: recentRiskEvents.filter((event) => event.action === "block" || event.action === "suspend").length,
-      criticalCount: recentRiskEvents.filter((event) => event.severity === "critical").length,
-      highOrHigherCount: recentRiskEvents.filter(
+      blockingActions: openRecentRiskEvents.filter((event) => event.action === "block" || event.action === "suspend").length,
+      criticalCount: openRecentRiskEvents.filter((event) => event.severity === "critical").length,
+      highOrHigherCount: openRecentRiskEvents.filter(
         (event) => event.severity === "high" || event.severity === "critical",
       ).length,
-      latestAt: recentRiskEvents[0]?.createdAt ?? null,
+      latestAt: openRecentRiskEvents[0]?.createdAt ?? null,
       windowHours: ACTIVATION_RISK_WINDOW_HOURS,
     };
 
@@ -1380,6 +1381,63 @@ export async function buildServer(configInput?: AppConfig) {
       riskEvents: await store.listRiskEvents(workspaceId, {
         limit: limit ?? (workspaceId ? 25 : 100),
       }),
+    };
+  });
+
+  app.post("/v1/admin/risk-events/:id/acknowledge", async (request) => {
+    const riskEvent = await store.getRiskEventById(getRouteParam(request, "id"));
+    if (!riskEvent) {
+      throwApiError(request, 404, "risk_event_not_found", "Risk event does not exist.");
+    }
+
+    const { auth } = await requireWorkspaceAdmin(request, riskEvent.workspaceId);
+    ensureStepUp(request);
+    const body =
+      request.body && typeof request.body === "object" && !Array.isArray(request.body)
+        ? (request.body as Record<string, unknown>)
+        : {};
+    const resolutionNote =
+      typeof body.resolutionNote === "string" ? body.resolutionNote.trim() : "";
+
+    if (resolutionNote.length > 240) {
+      throwApiError(
+        request,
+        400,
+        "risk_resolution_note_invalid",
+        "Resolution note must be 240 characters or fewer.",
+      );
+    }
+
+    const updated =
+      riskEvent.status === "acknowledged" && !resolutionNote
+        ? riskEvent
+        : await store.acknowledgeRiskEvent({
+            acknowledgedByUserId: auth.user.id,
+            id: riskEvent.id,
+            resolutionNote: resolutionNote || null,
+          });
+
+    if (!updated) {
+      throwApiError(request, 404, "risk_event_not_found", "Risk event does not exist.");
+    }
+
+    await store.createNotification({
+      workspaceId: riskEvent.workspaceId,
+      userId: auth.user.id,
+      title: "Risk event acknowledged",
+      body: `Risk event '${riskEvent.reason}' was acknowledged by ${auth.user.name}.`,
+      kind: "security",
+      entityType: "workspace",
+      entityId: riskEvent.workspaceId,
+      payload: {
+        acknowledgedAt: updated.acknowledgedAt,
+        riskEventId: updated.id,
+        status: updated.status,
+      },
+    });
+
+    return {
+      riskEvent: updated,
     };
   });
 
