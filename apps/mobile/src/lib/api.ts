@@ -102,17 +102,7 @@ export type ApiUsageSummary = {
 export type ApiAdminWorkspace = {
   activeJobCount: number;
   recentJobs: ApiJob[];
-  recentRiskEvents: Array<{
-    action: string;
-    createdAt: string;
-    id: string;
-    jobId: string | null;
-    reason: string;
-    score: number;
-    severity: string;
-    userId: string | null;
-    workspaceId: string;
-  }>;
+  recentRiskEvents: ApiRiskEvent[];
   usageSummary: ApiUsageSummary;
   workspace: {
     createdAt: string;
@@ -122,6 +112,22 @@ export type ApiAdminWorkspace = {
     name: string;
     status: "active" | "suspended";
   };
+};
+
+export type ApiRiskEvent = {
+  acknowledgedAt: string | null;
+  acknowledgedByUserId: string | null;
+  action: string;
+  createdAt: string;
+  id: string;
+  jobId: string | null;
+  reason: string;
+  resolutionNote: string | null;
+  score: number;
+  severity: string;
+  status: string;
+  userId: string | null;
+  workspaceId: string;
 };
 
 export type ApiAdminRuntimePosture = {
@@ -571,7 +577,7 @@ export const api = {
     }>(`/v1/provider-keys?workspaceId=${workspaceId}`),
   fetchRiskEvents: (workspaceId: string, limit = 25) =>
     request<{
-      riskEvents: Array<{ action: string; createdAt: string; id: string; reason: string; severity: string }>;
+      riskEvents: ApiRiskEvent[];
     }>(`/v1/admin/risk-events?workspaceId=${workspaceId}&limit=${limit}`),
   fetchUsage: (workspaceId: string) =>
     request<{
@@ -629,6 +635,11 @@ export const api = {
   revokeCurrentNotificationDevice: () =>
     request<{ ok: boolean }>("/v1/devices/notifications/current", {
       method: "DELETE",
+    }),
+  acknowledgeRiskEvent: (riskEventId: string, input: { resolutionNote?: string } = {}) =>
+    request<{ riskEvent: ApiRiskEvent }>(`/v1/admin/risk-events/${riskEventId}/acknowledge`, {
+      body: input,
+      method: "POST",
     }),
   cancelJob: (jobId: string) =>
     request<{ job: ApiJob }>(`/v1/jobs/${jobId}/cancel`, {

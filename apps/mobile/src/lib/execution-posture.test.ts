@@ -17,6 +17,9 @@ import {
   getRealtimeStatusDescription,
   getRealtimeStatusLabel,
   getRealtimeStatusTone,
+  getRiskEventAcknowledgementLabel,
+  getRiskEventStatusLabel,
+  getRiskEventStatusTone,
   getRunErrorLabel,
   getWorkerVpcEgressLabel,
   getWorkerModeLabel,
@@ -137,5 +140,19 @@ describe("execution posture helpers", () => {
     ).toBe("Ready with review");
     expect(getActivationItemTone("blocker")).toBe("danger");
     expect(getActivationProviderLabel("gemini")).toBe("Gemini");
+  });
+
+  it("summarizes risk event status and acknowledgement metadata", () => {
+    expect(getRiskEventStatusLabel()).toBe("Open");
+    expect(getRiskEventStatusTone()).toBe("warning");
+    expect(getRiskEventStatusLabel("acknowledged")).toBe("Acknowledged");
+    expect(getRiskEventStatusTone("resolved")).toBe("success");
+    expect(
+      getRiskEventAcknowledgementLabel({
+        acknowledgedAt: "2026-03-31T00:00:00.000Z",
+        acknowledgedByUserId: "user_1",
+        resolutionNote: "Confirmed safe to continue.",
+      }),
+    ).toContain("Confirmed safe to continue.");
   });
 });

@@ -1,4 +1,4 @@
-import type { ApiAdminRuntimePosture, ApiHealth } from "./api";
+import type { ApiAdminRuntimePosture, ApiHealth, ApiRiskEvent } from "./api";
 import type { RealtimeStatus } from "./realtime";
 
 type ExecutionHealth = ApiHealth["execution"];
@@ -72,6 +72,57 @@ export function getActivationProviderLabel(
     default:
       return providerId;
   }
+}
+
+export function getRiskEventStatusLabel(status?: ApiRiskEvent["status"] | null) {
+  if (!status) {
+    return "Open";
+  }
+
+  switch (status) {
+    case "acknowledged":
+      return "Acknowledged";
+    case "resolved":
+      return "Resolved";
+    case "snoozed":
+      return "Snoozed";
+    default:
+      return status
+        .replaceAll("_", " ")
+        .replace(/\b\w/g, (character) => character.toUpperCase());
+  }
+}
+
+export function getRiskEventStatusTone(
+  status?: ApiRiskEvent["status"] | null,
+): "danger" | "neutral" | "primary" | "success" | "warning" {
+  switch (status) {
+    case "acknowledged":
+    case "resolved":
+      return "success";
+    case "snoozed":
+      return "primary";
+    case "open":
+    default:
+      return "warning";
+  }
+}
+
+export function getRiskEventAcknowledgementLabel(event: Pick<ApiRiskEvent, "acknowledgedAt" | "acknowledgedByUserId" | "resolutionNote">) {
+  if (!event.acknowledgedAt) {
+    return "Not acknowledged yet";
+  }
+
+  const note = event.resolutionNote?.trim();
+  if (note) {
+    return `Acknowledged with note: ${note}`;
+  }
+
+  if (event.acknowledgedByUserId) {
+    return `Acknowledged by ${event.acknowledgedByUserId}`;
+  }
+
+  return "Acknowledged";
 }
 
 export function getExecutionPostureTone(

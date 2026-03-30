@@ -251,7 +251,23 @@ describe("mobile api delivery history", () => {
   it("fetches a bounded workspace risk-event slice", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: async () => ({
-        riskEvents: [],
+        riskEvents: [
+          {
+            acknowledgedAt: null,
+            acknowledgedByUserId: null,
+            action: "block",
+            createdAt: "2026-03-31T00:00:00.000Z",
+            id: "risk_1",
+            jobId: null,
+            reason: "Burst of suspicious jobs",
+            resolutionNote: null,
+            score: 82,
+            severity: "critical",
+            status: "open",
+            userId: "user_1",
+            workspaceId: "workspace_1",
+          },
+        ],
       }),
       ok: true,
       status: 200,
@@ -270,5 +286,49 @@ describe("mobile api delivery history", () => {
         }),
       }),
     );
+  });
+
+  it("acknowledges a risk event with an optional note", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        riskEvent: {
+          acknowledgedAt: "2026-03-31T00:01:00.000Z",
+          acknowledgedByUserId: "user_1",
+          action: "block",
+          createdAt: "2026-03-31T00:00:00.000Z",
+          id: "risk_1",
+          jobId: null,
+          reason: "Burst of suspicious jobs",
+          resolutionNote: "Reviewed and acknowledged.",
+          score: 82,
+          severity: "critical",
+          status: "acknowledged",
+          userId: "user_1",
+          workspaceId: "workspace_1",
+        },
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.acknowledgeRiskEvent("risk_1", {
+      resolutionNote: "Reviewed and acknowledged.",
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/admin/risk-events/risk_1/acknowledge",
+      expect.objectContaining({
+        body: JSON.stringify({ resolutionNote: "Reviewed and acknowledged." }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+          "Content-Type": "application/json",
+        }),
+        method: "POST",
+      }),
+    );
+    expect(result.riskEvent.status).toBe("acknowledged");
   });
 });

@@ -36,6 +36,9 @@ import {
   getLiveProviderTrafficLabel,
   getLiveProviderTrafficTone,
   getExecutionRuntimeDescription,
+  getRiskEventAcknowledgementLabel,
+  getRiskEventStatusLabel,
+  getRiskEventStatusTone,
   getWorkerModeLabel,
   getWorkerVpcEgressLabel,
 } from "../../src/lib/execution-posture";
@@ -266,11 +269,30 @@ export default function MoreScreen() {
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
+  const [selectedRiskEventId, setSelectedRiskEventId] = useState<string | null>(null);
+  const [riskResolutionNote, setRiskResolutionNote] = useState("");
+  const [riskActionMessage, setRiskActionMessage] = useState<string | null>(null);
+  const [riskActionInFlight, setRiskActionInFlight] = useState(false);
   const runtimePosture = runtimePostureQuery.data ?? null;
   const runtimePostureAccessMessage =
     runtimePostureQuery.error instanceof Error
       ? runtimePostureQuery.error.message
       : "Runtime rollout posture appears here when admin access is available.";
+  const selectedRiskEvent =
+    riskEvents.find((event) => event.id === selectedRiskEventId) ?? riskEvents[0] ?? null;
+
+  useEffect(() => {
+    if (!riskEvents.length) {
+      setSelectedRiskEventId(null);
+      setRiskResolutionNote("");
+      return;
+    }
+
+    if (!selectedRiskEventId || !riskEvents.some((event) => event.id === selectedRiskEventId)) {
+      setSelectedRiskEventId(riskEvents[0].id);
+      setRiskResolutionNote(riskEvents[0].resolutionNote ?? "");
+    }
+  }, [riskEvents, selectedRiskEventId]);
 
   function toggleSection(section: MoreSectionKey) {
     setOpenSections((current) => {
@@ -387,6 +409,32 @@ export default function MoreScreen() {
       tokenHint: null,
     });
     await queryClient.invalidateQueries({ queryKey: ["notificationDevices"] });
+  }
+
+  async function acknowledgeSelectedRiskEvent() {
+    if (!workspaceId || !selectedRiskEvent || riskActionInFlight) {
+      return;
+    }
+
+    setRiskActionMessage(null);
+    setRiskActionInFlight(true);
+
+    try {
+      await api.acknowledgeRiskEvent(selectedRiskEvent.id, {
+        resolutionNote: riskResolutionNote.trim() || undefined,
+      });
+      setRiskActionMessage("Risk event acknowledged.");
+      setRiskResolutionNote("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["riskEvents", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["adminWorkspace", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["adminRuntimePosture", workspaceId] }),
+      ]);
+    } catch (error) {
+      setRiskActionMessage(error instanceof Error ? error.message : "Risk acknowledgment failed.");
+    } finally {
+      setRiskActionInFlight(false);
+    }
   }
 
   return (
@@ -1079,14 +1127,63 @@ export default function MoreScreen() {
               behind generic failures.
             </Muted>
             <Divider />
+            {selectedRiskEvent ? (
+              <Card compact variant="subtle">
+                <InlineRow>
+                  <Pill tone={toneForSeverity(selectedRiskEvent.severity)}>{selectedRiskEvent.severity}</Pill>
+                  <Pill tone={getRiskEventStatusTone(selectedRiskEvent.status)}>
+                    {getRiskEventStatusLabel(selectedRiskEvent.status)}
+                  </Pill>
+                  <Pill tone="neutral">{selectedRiskEvent.action}</Pill>
+                </InlineRow>
+                <Heading level={3}>{selectedRiskEvent.reason}</Heading>
+                <Muted>{formatRelativeTime(selectedRiskEvent.createdAt)}</Muted>
+                <Muted>{getRiskEventAcknowledgementLabel(selectedRiskEvent)}</Muted>
+                {selectedRiskEvent.resolutionNote ? <Muted>{selectedRiskEvent.resolutionNote}</Muted> : null}
+                <Divider />
+                <Label>Optional note</Label>
+                <Field
+                  onChangeText={setRiskResolutionNote}
+                  placeholder="Short resolution note"
+                  maxLength={120}
+                  value={riskResolutionNote}
+                />
+                {riskActionMessage ? <Muted>{riskActionMessage}</Muted> : null}
+                <ActionButton
+                  disabled={riskActionInFlight}
+                  onPress={() => void acknowledgeSelectedRiskEvent()}
+                  tone={selectedRiskEvent.status === "acknowledged" ? "secondary" : "primary"}
+                >
+                  {riskActionInFlight
+                    ? "Saving..."
+                    : selectedRiskEvent.status === "acknowledged"
+                      ? "Update acknowledgment"
+                      : "Acknowledge event"}
+                </ActionButton>
+              </Card>
+            ) : null}
             {riskEvents.map((event) => (
               <Card compact key={event.id}>
                 <InlineRow>
                   <Pill tone={toneForSeverity(event.severity)}>{event.severity}</Pill>
+                  <Pill tone={getRiskEventStatusTone(event.status)}>
+                    {getRiskEventStatusLabel(event.status)}
+                  </Pill>
                   <Pill tone="neutral">{event.action}</Pill>
                 </InlineRow>
                 <Heading level={3}>{event.reason}</Heading>
                 <Muted>{formatRelativeTime(event.createdAt)}</Muted>
+                <Muted>{getRiskEventAcknowledgementLabel(event)}</Muted>
+                {event.resolutionNote ? <Muted>{event.resolutionNote}</Muted> : null}
+                <ActionButton
+                  onPress={() => {
+                    setSelectedRiskEventId(event.id);
+                    setRiskResolutionNote(event.resolutionNote ?? "");
+                  }}
+                  tone={selectedRiskEvent?.id === event.id ? "primary" : "secondary"}
+                >
+                  {selectedRiskEvent?.id === event.id ? "Selected" : "Review"}
+                </ActionButton>
               </Card>
             ))}
             {!riskEvents.length ? <Muted>No risk events recorded yet.</Muted> : null}
