@@ -10,6 +10,7 @@ export type ExecutionConfig = {
   maxWallTimeMs?: number;
   maxLogBytes?: number;
   adapterKind?: SandboxAdapterKind;
+  adapter?: SandboxAdapter;
 };
 
 export type SandboxAdapterKind = "local_process" | "managed_vendor";
@@ -21,6 +22,33 @@ export type SandboxExecutionPolicy = {
     mode: SandboxEgressMode;
     reason: string;
   };
+};
+
+type NormalizedSandboxRunInput = SandboxRunInput & {
+  executionPolicy: SandboxExecutionPolicy;
+};
+
+type SandboxAdapterExecutionContext = {
+  classification: ReturnType<typeof classifyCommand>;
+  onLog: (line: string) => Promise<void> | void;
+  shouldCancel?: () => Promise<boolean> | boolean;
+};
+
+type ResolvedExecutionConfig = {
+  adapter: SandboxAdapter;
+  adapterKind: SandboxAdapterKind;
+  maxLogBytes: number;
+  maxWallTimeMs: number;
+  storageRoot: string;
+};
+
+export type SandboxAdapter = {
+  execute: (
+    config: ResolvedExecutionConfig,
+    input: NormalizedSandboxRunInput,
+    context: SandboxAdapterExecutionContext,
+  ) => Promise<SandboxRunResult>;
+  kind: SandboxAdapterKind;
 };
 
 export type SandboxRunInput = {
@@ -108,8 +136,10 @@ function tokenizeCommand(command: string) {
 }
 
 function getConfig(config: ExecutionConfig) {
+  const adapterKind = config.adapterKind ?? config.adapter?.kind ?? "local_process";
   return {
-    adapterKind: config.adapterKind ?? "local_process",
+    adapter: resolveSandboxAdapter(config, adapterKind),
+    adapterKind,
     maxLogBytes: config.maxLogBytes ?? defaultWorkspaceLimits.maxLogBytes,
     maxWallTimeMs: config.maxWallTimeMs ?? defaultWorkspaceLimits.maxWallTimeMs,
     storageRoot: resolve(config.storageRoot),
@@ -118,6 +148,34 @@ function getConfig(config: ExecutionConfig) {
 
 function createExecutionError(code: string, message: string) {
   return Object.assign(new Error(message), { code });
+}
+
+const managedVendorUnavailableAdapter: SandboxAdapter = {
+  async execute() {
+    throw createExecutionError(
+      "adapter_unavailable",
+      "The managed sandbox adapter is not configured in this environment.",
+    );
+  },
+  kind: "managed_vendor",
+};
+
+function resolveSandboxAdapter(config: ExecutionConfig, adapterKind: SandboxAdapterKind) {
+  if (config.adapter) {
+    if (config.adapter.kind !== adapterKind) {
+      throw createExecutionError(
+        "stale_state",
+        `Configured sandbox adapter '${config.adapter.kind}' does not match requested kind '${adapterKind}'.`,
+      );
+    }
+    return config.adapter;
+  }
+
+  if (adapterKind === "managed_vendor") {
+    return managedVendorUnavailableAdapter;
+  }
+
+  return localProcessSandboxAdapter;
 }
 
 function normalizeAllowedHosts(allowedHosts: string[]) {
@@ -265,8 +323,27 @@ export async function executeSandboxCommand(
     });
   }
 
+  return resolved.adapter.execute(
+    resolved,
+    {
+      ...input,
+      executionPolicy,
+    },
+    {
+      classification,
+      onLog,
+      shouldCancel,
+    },
+  );
+}
+
+async function executeWithLocalProcessAdapter(
+  config: ResolvedExecutionConfig,
+  input: NormalizedSandboxRunInput,
+  context: SandboxAdapterExecutionContext,
+): Promise<SandboxRunResult> {
   const workingDirectory = await materializeProjectWorkspace(config, input.jobId, input.files);
-  const runDirectory = join(resolved.storageRoot, "runs", input.jobId);
+  const runDirectory = join(config.storageRoot, "runs", input.jobId);
   const manifestPath = join(runDirectory, "manifest.json");
   const [command, ...args] = tokenizeCommand(input.command);
   if (!command) {
@@ -281,7 +358,7 @@ export async function executeSandboxCommand(
   const startedAt = Date.now();
   const sourceDigest = fingerprintFiles(input.files);
   const baseManifest: ExecutionRunManifest = {
-    adapterKind: resolved.adapterKind,
+    adapterKind: config.adapterKind,
     cleanupError: null,
     cleanupStatus: "pending",
     command: redactSensitiveText(input.command),
@@ -294,15 +371,15 @@ export async function executeSandboxCommand(
     jobId: input.jobId,
     logBytes: 0,
     projectId: input.project ? input.project.id : null,
-    requiresApproval: classification.requiresApproval,
-    riskFlags: classification.riskFlags,
+    requiresApproval: context.classification.requiresApproval,
+    riskFlags: context.classification.riskFlags,
     sourceDigest,
     status: "running",
     timedOut: false,
     truncated: false,
     workspaceDir: workingDirectory,
     workspaceId: input.workspaceId,
-    executionPolicy,
+    executionPolicy: input.executionPolicy,
   };
   await persistRunManifest(manifestPath, baseManifest);
 
@@ -317,12 +394,12 @@ export async function executeSandboxCommand(
         HOME: workingDirectory,
         NODE_ENV: "production",
         FLAUDE_ALLOWED_EGRESS:
-          executionPolicy.egress.mode === "deny_all" ? "none" : executionPolicy.egress.allowedHosts.join(","),
-        FLAUDE_ALLOWED_EGRESS_HOSTS: executionPolicy.egress.allowedHosts.join(","),
-        FLAUDE_EGRESS_MODE: executionPolicy.egress.mode,
+          input.executionPolicy.egress.mode === "deny_all" ? "none" : input.executionPolicy.egress.allowedHosts.join(","),
+        FLAUDE_ALLOWED_EGRESS_HOSTS: input.executionPolicy.egress.allowedHosts.join(","),
+        FLAUDE_EGRESS_MODE: input.executionPolicy.egress.mode,
         FLAUDE_RUN_ID: input.jobId,
         FLAUDE_RUN_MANIFEST: manifestPath,
-        FLAUDE_SANDBOX_ADAPTER: resolved.adapterKind,
+        FLAUDE_SANDBOX_ADAPTER: config.adapterKind,
         TMPDIR: workingDirectory,
       },
       shell: false,
@@ -336,14 +413,14 @@ export async function executeSandboxCommand(
       totalBytes += chunk.byteLength;
       const text = redactSensitiveText(chunk.toString("utf8"));
 
-      if (totalBytes > resolved.maxLogBytes) {
+      if (totalBytes > config.maxLogBytes) {
         truncated = true;
-        await onLog(`${text}\n[log truncated after ${resolved.maxLogBytes} bytes]`);
+        await context.onLog(`${text}\n[log truncated after ${config.maxLogBytes} bytes]`);
         child.kill("SIGTERM");
         return;
       }
 
-      await onLog(text);
+      await context.onLog(text);
     };
 
     child.stdout.on("data", (chunk: Buffer) => {
@@ -356,14 +433,14 @@ export async function executeSandboxCommand(
     const timeout = setTimeout(() => {
       timedOut = true;
       child.kill("SIGTERM");
-    }, resolved.maxWallTimeMs);
+    }, config.maxWallTimeMs);
     const cancellationInterval = setInterval(() => {
-      if (!shouldCancel || cancelCheckInFlight || timedOut || canceled) {
+      if (!context.shouldCancel || cancelCheckInFlight || timedOut || canceled) {
         return;
       }
 
       cancelCheckInFlight = true;
-      void Promise.resolve(shouldCancel())
+      void Promise.resolve(context.shouldCancel())
         .then((result) => {
           if (result) {
             canceled = true;
@@ -431,10 +508,10 @@ export async function executeSandboxCommand(
   }
 
   return {
-    adapterKind: resolved.adapterKind,
+    adapterKind: config.adapterKind,
     cleanupError: null,
     cleanupStatus: "completed",
-    executionPolicy,
+    executionPolicy: input.executionPolicy,
     durationMs,
     exitCode,
     logBytes: totalBytes,
@@ -445,6 +522,11 @@ export async function executeSandboxCommand(
     workingDirectory,
   };
 }
+
+const localProcessSandboxAdapter: SandboxAdapter = {
+  execute: executeWithLocalProcessAdapter,
+  kind: "local_process",
+};
 
 export async function buildStaticPreview(
   config: ExecutionConfig,

@@ -64,6 +64,7 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
 - Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the local runner later.
 - Run jobs now carry an explicit execution policy from API to worker to manifest, including egress mode and allowed-host metadata. The local runner only accepts `deny_all`; any allowlist request fails closed until a managed adapter can enforce it.
+- The execution package now dispatches by adapter kind. `managed_vendor` must be wired explicitly; otherwise the run fails closed instead of falling back to the local process runner.
 
 ## Core Runtime Model
 

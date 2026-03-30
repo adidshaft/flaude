@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectFile } from "@flaude/contracts";
 import {
   buildStaticPreview,
@@ -115,6 +115,71 @@ describe("@flaude/execution", () => {
     ).rejects.toMatchObject({
       code: "network_unavailable",
     });
+  });
+
+  it("fails closed when the managed adapter is requested but unavailable", async () => {
+    const root = await makeTempRoot();
+
+    await expect(
+      executeSandboxCommand(
+        {
+          adapterKind: "managed_vendor",
+          storageRoot: root,
+        },
+        {
+          command: "echo hello",
+          executionPolicy: createDenyAllExecutionPolicy("managed_vendor_default"),
+          files: [],
+          jobId: "job_managed_unavailable",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+        async () => {},
+      ),
+    ).rejects.toMatchObject({
+      code: "adapter_unavailable",
+    });
+  });
+
+  it("dispatches to an explicitly configured managed adapter", async () => {
+    const root = await makeTempRoot();
+    const execute = vi.fn().mockResolvedValue({
+      adapterKind: "managed_vendor",
+      canceled: false,
+      cleanupError: null,
+      cleanupStatus: "completed",
+      durationMs: 12,
+      executionPolicy: createAllowlistExecutionPolicy(["registry.npmjs.org"], "package_install"),
+      exitCode: 0,
+      logBytes: 0,
+      manifestPath: join(root, "managed-manifest.json"),
+      timedOut: false,
+      truncated: false,
+      workingDirectory: join(root, "managed-workdir"),
+    });
+
+    const result = await executeSandboxCommand(
+      {
+        adapter: {
+          execute,
+          kind: "managed_vendor",
+        },
+        adapterKind: "managed_vendor",
+        storageRoot: root,
+      },
+      {
+        command: "echo hello",
+        executionPolicy: createAllowlistExecutionPolicy(["registry.npmjs.org"], "package_install"),
+        files: [],
+        jobId: "job_managed_dispatch",
+        project: null,
+        workspaceId: "workspace_1",
+      },
+      async () => {},
+    );
+
+    expect(result.adapterKind).toBe("managed_vendor");
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it("honors cancel checks for running commands", async () => {
