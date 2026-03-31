@@ -517,4 +517,17 @@ describe("mobile api delivery history", () => {
     });
     expect(sessionState.clearSession).toHaveBeenCalledWith("Refresh token is no longer valid.");
   });
+
+  it("marks direct network failures as retryable connection issues", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValueOnce(new Error("Network request failed")) as never,
+    );
+    const { api } = await import("./api");
+
+    await expect(api.fetchHealth()).rejects.toMatchObject({
+      code: "network_unavailable",
+      retryable: true,
+    });
+  });
 });

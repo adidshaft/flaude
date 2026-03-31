@@ -68,6 +68,13 @@ describe("project detail helpers", () => {
     });
   });
 
+  it("keeps preview posture honest when an older preview exists but a newer build is running", () => {
+    expect(getProjectPreviewState({ previewUrl: "/v1/artifacts/artifact_1/content" }, projectJobs)).toMatchObject({
+      label: "preview updating",
+      tone: "warning",
+    });
+  });
+
   it("adjusts build/deploy action labels from recent job state", () => {
     expect(getProjectActionLabel("build", projectJobs)).toBe("Building...");
     expect(getProjectActionLabel("deploy", projectJobs)).toBe("Deploy again");

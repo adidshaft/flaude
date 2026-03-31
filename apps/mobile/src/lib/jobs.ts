@@ -96,6 +96,27 @@ export function getJobRemoteSummary(job: Pick<JobLike, "payload"> | null | undef
   return parts.length ? parts.join(" · ") : null;
 }
 
+export function getJobLivenessSummary(
+  job: Pick<JobLike, "lastHeartbeatAt" | "leaseExpiresAt" | "status"> | null | undefined,
+  now = Date.now(),
+) {
+  if (!job || isTerminalJobStatus(job.status)) {
+    return null;
+  }
+
+  const leaseExpiry = job.leaseExpiresAt ? Date.parse(job.leaseExpiresAt) : Number.NaN;
+  if (Number.isFinite(leaseExpiry) && leaseExpiry <= now) {
+    return "lease expired";
+  }
+
+  const heartbeatAt = job.lastHeartbeatAt ? Date.parse(job.lastHeartbeatAt) : Number.NaN;
+  if (Number.isFinite(heartbeatAt) && now - heartbeatAt >= 90_000) {
+    return "worker quiet";
+  }
+
+  return null;
+}
+
 export function buildJobSummary(job: JobLike) {
   const base = `${job.type.replaceAll("_", " ")} · ${getJobStatusLabel(job.status, job)}`;
   if (job.command) {
@@ -112,6 +133,14 @@ export function buildJobSummary(job: JobLike) {
 export function getJobNextAction(job: JobLike | null | undefined) {
   if (!job) {
     return "Pick a recent run or submit a short command to start work.";
+  }
+
+  const livenessSummary = getJobLivenessSummary(job);
+  if (livenessSummary === "lease expired") {
+    return "This run may be waiting on worker recovery. Reopen shortly or inspect the latest events before retrying.";
+  }
+  if (livenessSummary === "worker quiet") {
+    return "The worker heartbeat is stale. Refresh durable state before assuming this run is still moving.";
   }
 
   if (isJobCancelRequested(job) || job.status === "canceling") {

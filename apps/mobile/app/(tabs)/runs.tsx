@@ -38,6 +38,7 @@ import {
   getJobNextAction,
   isTerminalJobStatus,
   getJobAttemptSummary,
+  getJobLivenessSummary,
   getJobRemoteSummary,
   getJobStatusLabel,
   isJobCancelRequested,
@@ -218,12 +219,13 @@ export default function RunsScreen() {
   const targetProject = activeJobProject ?? selectedProject;
   const activeJobCancelRequested = isJobCancelRequested(activeJob);
   const activeJobAttemptSummary = getJobAttemptSummary(activeJob);
+  const activeJobLivenessSummary = getJobLivenessSummary(activeJob);
   const activeJobRemoteSummary = getJobRemoteSummary(activeJob);
   const activeJobHeartbeatSummary =
     activeJob?.lastHeartbeatAt && !isTerminalJobStatus(activeJob.status)
       ? `heartbeat ${formatRelativeTime(activeJob.lastHeartbeatAt)}`
       : null;
-  const activeJobMetaSummary = [activeJobAttemptSummary, activeJobHeartbeatSummary, activeJobRemoteSummary]
+  const activeJobMetaSummary = [activeJobAttemptSummary, activeJobHeartbeatSummary, activeJobLivenessSummary, activeJobRemoteSummary]
     .filter((value): value is string => Boolean(value))
     .join(" · ");
   const health = healthQuery.data ?? null;

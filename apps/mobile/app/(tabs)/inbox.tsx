@@ -41,6 +41,11 @@ export default function InboxScreen() {
         detail="Completed work, failures, and policy/security events land here with the most specific reopen path Flaude can safely provide."
       />
 
+      {!workspaceId ? (
+        <NoticeCard title="Workspace unavailable" tone="warning">
+          Pick a workspace before reopening notification history or related context.
+        </NoticeCard>
+      ) : null}
       {notificationsQuery.isLoading ? (
         <NoticeCard title="Loading inbox" tone="primary">
           Pulling the latest alerts for this workspace.
@@ -115,7 +120,7 @@ export default function InboxScreen() {
           </InlineRow>
         </Card>
       ))}
-      {!notifications.length && !notificationsQuery.isLoading ? (
+      {!workspaceId ? null : !notifications.length && !notificationsQuery.isLoading ? (
         <NoticeCard title="Inbox clear" tone="success">
           No alerts need review right now. New runs, failures, policy blocks, and delivery issues will reopen here.
         </NoticeCard>

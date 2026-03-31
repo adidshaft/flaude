@@ -131,6 +131,11 @@ export default function ProjectDetailScreen() {
         detail="Files, preview posture, build state, and deploy history stay attached to a durable project record so the phone can reopen honest state after interruption."
       />
 
+      {!workspaceId ? (
+        <NoticeCard title="Workspace unavailable" tone="warning">
+          Pick a workspace before reopening this project from mobile.
+        </NoticeCard>
+      ) : null}
       {projectQuery.isLoading ? (
         <NoticeCard title="Loading project" tone="primary">
           Pulling files, artifacts, and preview posture for this project.
@@ -167,6 +172,16 @@ export default function ProjectDetailScreen() {
             Latest project job: {latestProjectJob.type} {latestProjectJob.status.replaceAll("_", " ")}{" "}
             {formatRelativeTime(latestProjectJob.createdAt)}.
           </Muted>
+        ) : null}
+        {relatedJobs.length ? (
+          <InlineRow>
+            <Pill tone={relatedJobs.some((job) => job.type === "build" && !["blocked_by_policy", "canceled", "failed", "succeeded", "timed_out"].includes(job.status)) ? "warning" : "neutral"}>
+              {getProjectActionLabel("build", relatedJobs)}
+            </Pill>
+            <Pill tone={relatedJobs.some((job) => job.type === "deploy" && job.status === "succeeded") ? "success" : "neutral"}>
+              {getProjectActionLabel("deploy", relatedJobs)}
+            </Pill>
+          </InlineRow>
         ) : null}
         {statusMessage ? <Muted>{statusMessage}</Muted> : null}
         <ActionButton disabled={Boolean(busyAction) || !previewUrl} onPress={() => (previewUrl ? void Linking.openURL(previewUrl) : undefined)}>

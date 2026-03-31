@@ -24,6 +24,24 @@ export function getProjectRelatedJobs(projectId: string | null | undefined, jobs
 
 export function getProjectPreviewState(project: ProjectLike | null, jobs: ApiJob[]) {
   const latestBuildLikeJob = jobs.find((job) => job.type === "build" || job.type === "deploy") ?? null;
+  const activeBuildJob = jobs.find((job) => job.type === "build" && !isTerminalStatus(job.status)) ?? null;
+  const activeDeployJob = jobs.find((job) => job.type === "deploy" && !isTerminalStatus(job.status)) ?? null;
+
+  if (project?.previewUrl && activeBuildJob) {
+    return {
+      detail: "An older preview is still available while a newer build is in flight. Reopen Runs if you need the live build trail.",
+      label: "preview updating",
+      tone: "warning" as const,
+    };
+  }
+
+  if (project?.previewUrl && activeDeployJob) {
+    return {
+      detail: "The latest settled preview is ready while deploy work continues in the background.",
+      label: "preview ready",
+      tone: "success" as const,
+    };
+  }
 
   if (project?.previewUrl) {
     return {

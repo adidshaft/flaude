@@ -543,26 +543,26 @@ export default function MoreScreen() {
       tokenHint: null,
     });
     requestNotificationRegistrationSync();
+    queryClient.removeQueries({
+      predicate: (query) =>
+        [
+          "adminRuntimePosture",
+          "adminWorkspace",
+          "job",
+          "job-events",
+          "jobs",
+          "notificationDeliveries",
+          "notifications",
+          "overview",
+          "project",
+          "project-file",
+          "providerCatalog",
+          "providerKeys",
+          "riskEvents",
+          "usage",
+        ].includes(String(query.queryKey[0] ?? "")),
+    });
     await Promise.all([
-      queryClient.removeQueries({
-        predicate: (query) =>
-          [
-            "adminRuntimePosture",
-            "adminWorkspace",
-            "job",
-            "job-events",
-            "jobs",
-            "notificationDeliveries",
-            "notifications",
-            "overview",
-            "project",
-            "project-file",
-            "providerCatalog",
-            "providerKeys",
-            "riskEvents",
-            "usage",
-          ].includes(String(query.queryKey[0] ?? "")),
-      }),
       queryClient.invalidateQueries({ queryKey: ["me"] }),
       queryClient.invalidateQueries({ queryKey: ["notificationDevices"] }),
       queryClient.invalidateQueries({ queryKey: ["health"] }),

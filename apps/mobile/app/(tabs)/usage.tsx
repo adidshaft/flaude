@@ -95,6 +95,12 @@ export default function UsageScreen() {
             detail="Settled cost, pending estimates, and token posture stay separate so the mobile view reads like billing truth instead of raw ledger rows."
           />
 
+          {!workspaceId ? (
+            <NoticeCard title="Workspace unavailable" tone="warning">
+              Pick a workspace before reviewing budget, token, or settlement posture.
+            </NoticeCard>
+          ) : null}
+
           {data ? (
             <NoticeCard
               action={
@@ -134,6 +140,18 @@ export default function UsageScreen() {
           ) : query.isLoading ? (
             <NoticeCard title="Loading usage" tone="primary">
               Pulling settled and estimated usage for the active workspace.
+            </NoticeCard>
+          ) : errorSummary ? (
+            <NoticeCard
+              action={
+                <ActionButton onPress={() => void query.refetch()} size="compact" tone="secondary">
+                  Retry usage
+                </ActionButton>
+              }
+              title={errorSummary.title}
+              tone={errorSummary.tone}
+            >
+              {errorSummary.detail}
             </NoticeCard>
           ) : null}
 
