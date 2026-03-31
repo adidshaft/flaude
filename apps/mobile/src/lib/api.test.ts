@@ -530,4 +530,30 @@ describe("mobile api delivery history", () => {
       retryable: true,
     });
   });
+
+  it("logs out the current session explicitly", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        ok: true,
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.logout();
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/auth/logout",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+        method: "POST",
+      }),
+    );
+    expect(result.ok).toBe(true);
+  });
 });

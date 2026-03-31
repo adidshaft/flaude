@@ -2,6 +2,63 @@ import { describe, expect, it } from "vitest";
 import { authHeader, createTestServer, waitFor } from "./test-helpers";
 
 describe("Flaude API", () => {
+  it("reports session posture and revokes it on logout", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_session_test",
+        email: "session@example.com",
+        name: "Session Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      tokens: { accessToken: string };
+    };
+
+    const meResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: "/v1/me",
+    });
+    expect(meResponse.statusCode).toBe(200);
+    expect(meResponse.json()).toMatchObject({
+      currentWorkspaceId: expect.any(String),
+      session: {
+        deviceId: "device_session_test",
+        expiresAt: expect.any(String),
+        sessionId: expect.any(String),
+        stepUpUntil: null,
+      },
+    });
+
+    const logoutResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      url: "/v1/auth/logout",
+    });
+    expect(logoutResponse.statusCode).toBe(200);
+    expect(logoutResponse.json()).toMatchObject({
+      ok: true,
+    });
+
+    const meAfterLogoutResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: "/v1/me",
+    });
+    expect(meAfterLogoutResponse.statusCode).toBe(401);
+    expect(meAfterLogoutResponse.json()).toMatchObject({
+      error: {
+        code: "auth_expired",
+      },
+    });
+  });
+
   it("supports auth, chat, build, and usage flows end-to-end", async () => {
     const app = await createTestServer();
 
