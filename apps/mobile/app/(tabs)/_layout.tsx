@@ -82,8 +82,8 @@ function FloatingTabBar({ state, navigation }: any) {
       } else {
         // useNativeDriver must be false here since width and left aren't supported natively
         Animated.parallel([
-          Animated.spring(indicatorX, { toValue: layout.x, tension: 350, friction: 32, useNativeDriver: false }),
-          Animated.spring(indicatorW, { toValue: layout.width, tension: 350, friction: 32, useNativeDriver: false }),
+          Animated.spring(indicatorX, { toValue: layout.x, tension: 400, friction: 36, useNativeDriver: false }),
+          Animated.spring(indicatorW, { toValue: layout.width, tension: 400, friction: 36, useNativeDriver: false }),
         ]).start();
       }
     }
@@ -95,8 +95,8 @@ function FloatingTabBar({ state, navigation }: any) {
     setExpanded(nextState);
     Animated.spring(anim, {
       toValue: nextState ? 1 : 0,
-      tension: 280,
-      friction: 28,
+      tension: 320,
+      friction: 32,
       useNativeDriver: true, // TRUE for fluid transforms!
     }).start();
     
@@ -110,8 +110,8 @@ function FloatingTabBar({ state, navigation }: any) {
       setExpanded(false);
       Animated.spring(anim, {
         toValue: 0,
-        tension: 280,
-        friction: 28,
+        tension: 320,
+        friction: 32,
         useNativeDriver: true,
       }).start();
       hasSnapped.current = false;
@@ -138,7 +138,7 @@ function FloatingTabBar({ state, navigation }: any) {
   const visibleRoutes = state.routes.filter((r: any) => !["usage", "inbox"].includes(r.name));
   const isCypherpunk = tokens.mode === "cypherpunk";
   
-  const shadowOpacity = { light: 0.10, dark: 0.25, cypherpunk: 0 }[tokens.mode];
+  const shadowOpacity = { light: 0.08, dark: 0.20, cypherpunk: 0 }[tokens.mode];
   const borderColor = isCypherpunk
     ? expanded ? tokens.navActiveText : tokens.navBorder
     : tokens.navBorder;
@@ -163,9 +163,9 @@ function FloatingTabBar({ state, navigation }: any) {
           borderRadius: 99,
           elevation: 12,
           shadowColor: isCypherpunk ? tokens.navBorder : "#000",
-          shadowOffset: { width: 0, height: 6 },
+          shadowOffset: { width: 0, height: 8 },
           shadowOpacity,
-          shadowRadius: 24,
+          shadowRadius: 32,
           borderWidth: 1,
           borderColor,
           overflow: "hidden", // Crucial for sliding

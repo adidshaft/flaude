@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import {
@@ -65,51 +66,31 @@ export default function HomeScreen() {
         detail="What matters now across background work, budget posture, and the next mobile-safe action."
       />
 
-      <Card variant="subtle">
+      <View style={{ gap: 20, marginVertical: 12 }}>
         <InlineRow>
           <Pill tone={workspaceStatus === "active" ? "success" : "warning"}>{workspaceStatus}</Pill>
           <Pill tone={jobSummary.activeCount > 0 ? "warning" : "neutral"}>
             {formatCompactNumber(jobSummary.activeCount)} active runs
           </Pill>
-          <Pill tone={data?.notifications.length ? "primary" : "neutral"}>
-            {formatCompactNumber(data?.notifications.length ?? 0)} recent alerts
-          </Pill>
+          {data?.notifications.length ? (
+            <Pill tone="primary">{formatCompactNumber(data.notifications.length)} alerts</Pill>
+          ) : null}
         </InlineRow>
-        <Heading level={1}>{budgetRemaining} left today</Heading>
-        <Muted>{homeSummary}</Muted>
+        
+        <View style={{ gap: 6 }}>
+          <Heading level={1}>{budgetRemaining} left today</Heading>
+          <Muted>{homeSummary}</Muted>
+        </View>
+
         <InlineRow>
           <ActionButton onPress={() => router.push("/(tabs)/chat")} tone="primary">
             Continue in chat
           </ActionButton>
-          <ActionButton onPress={() => router.push("/(tabs)/runs")} tone="secondary">
-            Watch runs
-          </ActionButton>
-          <ActionButton onPress={() => router.push("/(tabs)/usage")} tone="secondary">
-            Check usage
+          <ActionButton onPress={() => router.push("/(tabs)/more")} tone="secondary">
+            Menu
           </ActionButton>
         </InlineRow>
-      </Card>
-
-      <MetricGrid>
-        <MetricCard
-          detail={`${formatMoney(usage.forecastCostCents)} forecast`}
-          label="Budget"
-          tone={usage.budgetState}
-          value={budgetRemaining}
-        />
-        <MetricCard
-          detail={`${formatCompactNumber(jobSummary.completedCount)} completed`}
-          label="Runs"
-          tone={jobSummary.activeCount > 0 ? "warning" : "success"}
-          value={formatCompactNumber(jobSummary.activeCount)}
-        />
-        <MetricCard
-          detail={`${formatCompactNumber(data?.projects.length ?? 0)} total`}
-          label="Projects"
-          tone="neutral"
-          value={formatCompactNumber(visibleProjects.length)}
-        />
-      </MetricGrid>
+      </View>
 
       <Card>
         <Heading>Now</Heading>

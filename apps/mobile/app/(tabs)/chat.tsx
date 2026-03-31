@@ -257,7 +257,7 @@ export default function ChatScreen() {
             detail="Model-aware mobile composer with durable sessions."
           />
 
-          <Card variant="subtle">
+          <View style={{ gap: 20 }}>
             <InlineRow>
               <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
                 {providersQuery.isLoading
@@ -322,32 +322,14 @@ export default function ChatScreen() {
                   />
                 ))
               : null}
-            <MetricGrid>
-              <MetricCard
-                detail={
-                  shouldFetchUsageDetail
-                    ? usageQuery.isLoading
-                      ? "Refreshing spend"
-                      : `${formatMoney(Math.max(pendingSpendCents, 0))} pending`
-                    : "Using overview forecast"
-                }
-                label="Budget left"
-                tone={budgetRemainingCents <= 0 ? "danger" : budgetRemainingCents < 500 ? "warning" : "success"}
-                value={formatMoney(Math.max(budgetRemainingCents, 0))}
-              />
-              <MetricCard
-                detail={
-                  shouldFetchUsageDetail
-                    ? pendingTokens > 0
-                      ? `${formatCompactNumber(pendingTokens)} pending tokens`
-                      : "Current estimates"
-                    : "Using overview forecast"
-                }
-                label="Tokens left"
-                tone={tokensRemaining <= 0 ? "danger" : tokensRemaining < 20_000 ? "warning" : "success"}
-                value={formatCompactNumber(Math.max(tokensRemaining, 0))}
-              />
-            </MetricGrid>
+            <InlineRow>
+              <Muted>
+                {formatMoney(Math.max(budgetRemainingCents, 0))} budget · {formatCompactNumber(Math.max(tokensRemaining, 0))} tokens
+              </Muted>
+              {shouldFetchUsageDetail && pendingSpendCents > 0 ? (
+                <Pill tone="warning">{formatMoney(pendingSpendCents)} pending</Pill>
+              ) : null}
+            </InlineRow>
             {selectedCatalogEntry ? (
               <ListRow
                 detail={`${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)} · ${getProviderCostLabel(selectedCatalogEntry.costTier)}`}
@@ -364,7 +346,7 @@ export default function ChatScreen() {
                 title={selectedCatalogEntry.label}
               />
             ) : null}
-          </Card>
+          </View>
 
           <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
         </ScrollView>
@@ -456,13 +438,13 @@ function ChatTranscript({
       color: tokens.text,
       fontWeight: "400",
       fontFamily: tokens.fontProse,
-      fontSize: 15,
-      lineHeight: 21,
+      fontSize: 16,
+      lineHeight: 24,
     },
   }), [tokens]);
 
   return (
-    <Card>
+    <View style={{ gap: 16 }}>
       <InlineRow>
         <Heading>Recent conversation</Heading>
         {streamingText ? <Pill tone="primary">{realtime.status}</Pill> : null}
@@ -495,6 +477,6 @@ function ChatTranscript({
           {showFullTranscript ? "Show recent messages" : `Show all ${messages.length} messages`}
         </ActionButton>
       ) : null}
-    </Card>
+    </View>
   );
 }
