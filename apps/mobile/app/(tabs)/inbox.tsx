@@ -9,7 +9,7 @@ import { useSessionStore } from "../../src/state/session";
 export default function InboxScreen() {
   const params = useLocalSearchParams<{ notificationId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
-  const screenActive = useScreenActive();
+  const screenActive = useScreenActive("inbox");
   const queryClient = useQueryClient();
   const notificationsQuery = useQuery({
     enabled: screenActive && Boolean(workspaceId),

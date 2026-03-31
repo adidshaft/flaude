@@ -46,13 +46,17 @@ import {
   getProviderActionLabel,
   getProviderAvailabilityLabel,
   getProviderAvailabilityTone,
+  getProviderBillingPostureLabel,
+  getProviderCredentialPostureLabel,
   getProviderCredentialSourceLabel,
   getProviderRequestPathLabel,
   getProviderRolloutLabel,
   getProviderStatusTone,
   getRuntimeModeLabel,
+  summarizeProviderCatalog,
 } from "../../src/lib/provider-readiness";
 import { normalizeNotificationRegistrationState } from "../../src/lib/notification-registration";
+import { buildStartupDiagnosticsSnapshot, useStartupMetricsStore } from "../../src/lib/startup-metrics";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 
@@ -148,7 +152,7 @@ function describeDeliveryStatus(status: string) {
 export default function MoreScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
-  const screenActive = useScreenActive();
+  const screenActive = useScreenActive("more");
   const clearSession = useSessionStore((state) => state.clearSession);
   const notificationRegistration = useSessionStore((state) => state.notificationRegistration);
   const setCurrentWorkspaceId = useSessionStore((state) => state.setCurrentWorkspaceId);
@@ -289,6 +293,7 @@ export default function MoreScreen() {
       ? adminWorkspaceQuery.error.message
       : "Workspace controls load here when admin access is available.";
   const providerCatalog = providerCatalogQuery.data?.providers ?? [];
+  const providerRolloutSummary = summarizeProviderCatalog(providerCatalog);
   const providerKeys = providerKeysQuery.data?.providerKeys ?? [];
   const providerAccessMessage =
     providerKeysQuery.error instanceof Error
@@ -297,14 +302,13 @@ export default function MoreScreen() {
         ? providerCatalogQuery.error.message
         : "Provider readiness and workspace keys load here when admin access is available.";
   const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? health?.runtimeMode ?? "mock";
-  const readyProviderCount = providerCatalog.filter(
-    (provider) => provider.readiness.available,
-  ).length;
+  const readyProviderCount = providerRolloutSummary.callableNow;
   const notificationDevices = notificationDevicesQuery.data?.devices ?? [];
   const currentDeviceRecord = notificationDevices.find((device) => device.deviceId === deviceId) ?? null;
   const notificationDeliveries = notificationDeliveriesQuery.data ?? null;
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
+  const startupDiagnostics = useStartupMetricsStore((state) => buildStartupDiagnosticsSnapshot(state));
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
   const [selectedRiskEventId, setSelectedRiskEventId] = useState<string | null>(null);
   const [riskResolutionNote, setRiskResolutionNote] = useState("");
@@ -604,6 +608,39 @@ export default function MoreScreen() {
       </Card>
 
       <Card compact variant="subtle">
+        <Heading>Startup calm</Heading>
+        <Muted>Lightweight marks show when boot became usable and when each primary tab first focused on this session.</Muted>
+        <MetricGrid>
+          <MetricCard
+            detail={startupDiagnostics.startupReadyMs !== null ? "JS boot to hydrated + fonts ready" : "Still measuring this session"}
+            label="Ready"
+            tone={startupDiagnostics.startupReadyMs !== null && startupDiagnostics.startupReadyMs < 1_500 ? "success" : "warning"}
+            value={startupDiagnostics.startupReadyMs !== null ? `${startupDiagnostics.startupReadyMs}ms` : "pending"}
+          />
+          <MetricCard
+            detail="First home focus"
+            label="Home"
+            tone={startupDiagnostics.firstScreenFocusMs.home !== undefined ? "success" : "neutral"}
+            value={
+              startupDiagnostics.firstScreenFocusMs.home !== undefined
+                ? `${startupDiagnostics.firstScreenFocusMs.home}ms`
+                : "not yet"
+            }
+          />
+          <MetricCard
+            detail="First runs focus"
+            label="Runs"
+            tone={startupDiagnostics.firstScreenFocusMs.runs !== undefined ? "primary" : "neutral"}
+            value={
+              startupDiagnostics.firstScreenFocusMs.runs !== undefined
+                ? `${startupDiagnostics.firstScreenFocusMs.runs}ms`
+                : "not yet"
+            }
+          />
+        </MetricGrid>
+      </Card>
+
+      <Card compact variant="subtle">
         <Heading>Need now</Heading>
         <Muted>Use one lane at a time so deploy, billing, and device checks stay easy to scan.</Muted>
         <Divider />
@@ -833,18 +870,43 @@ export default function MoreScreen() {
       {providerSectionOpen ? (
         <>
           <Card>
-            <Heading>Provider readiness</Heading>
+            <Heading>Provider rollout posture</Heading>
             <Muted>
-              Runtime mode, workspace BYOK, and platform-managed credentials all show up here before
-              anyone spends real tokens.
+              Runtime mode, rollout gates, credential posture, and billing truth all show up here
+              before anyone spends real tokens.
             </Muted>
             <Divider />
             <InlineRow>
               <Pill tone={runtimeMode === "live" ? "success" : "warning"}>
                 {getRuntimeModeLabel(runtimeMode)}
               </Pill>
-              <Pill tone="neutral">{readyProviderCount} ready</Pill>
+              <Pill tone={providerRolloutSummary.callableNow > 0 ? "success" : "neutral"}>
+                {providerRolloutSummary.callableNow} callable now
+              </Pill>
+              <Pill tone={providerRolloutSummary.stagedOff > 0 ? "primary" : "neutral"}>
+                {providerRolloutSummary.stagedOff} staged off
+              </Pill>
             </InlineRow>
+            <MetricGrid>
+              <MetricCard
+                detail="Ready for live requests right now"
+                label="Callable"
+                tone={providerRolloutSummary.callableNow > 0 ? "success" : "neutral"}
+                value={formatCompactNumber(providerRolloutSummary.callableNow)}
+              />
+              <MetricCard
+                detail="Keys or platform credentials present"
+                label="Credential ready"
+                tone={providerRolloutSummary.credentialReady > 0 ? "primary" : "neutral"}
+                value={formatCompactNumber(providerRolloutSummary.credentialReady)}
+              />
+              <MetricCard
+                detail="Providers that only run with workspace BYOK"
+                label="BYOK only"
+                tone={providerRolloutSummary.byokOnly > 0 ? "warning" : "neutral"}
+                value={formatCompactNumber(providerRolloutSummary.byokOnly)}
+              />
+            </MetricGrid>
             {providerCatalog.map((provider) => (
               <Card compact key={provider.modelId}>
                 <InlineRow>
@@ -862,9 +924,12 @@ export default function MoreScreen() {
                 <Heading level={3}>{provider.label}</Heading>
                 <Muted>{getProviderActionLabel(provider.readiness)}</Muted>
                 <Muted>
-                  {getProviderCredentialSourceLabel(provider.credentialSource)} · BYOK{" "}
-                  {provider.readiness.workspaceByokAvailable ? "present" : "missing"} · Platform key{" "}
-                  {provider.readiness.environmentManagedAvailable ? "present" : "missing"}
+                  {getProviderCredentialPostureLabel(provider)} · {getProviderCredentialSourceLabel(provider.credentialSource)} ·{" "}
+                  {getProviderBillingPostureLabel(provider.readiness)}
+                </Muted>
+                <Muted>
+                  BYOK {provider.readiness.workspaceByokAvailable ? "ready" : "missing"} · Platform key{" "}
+                  {provider.readiness.environmentManagedAvailable ? "ready" : "missing"}
                 </Muted>
               </Card>
             ))}

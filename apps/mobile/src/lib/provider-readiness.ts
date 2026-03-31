@@ -144,3 +144,61 @@ export function getProviderPickerLabel(provider: ApiProviderCatalogEntry) {
 export function getProviderRolloutLabel(readiness: ApiProviderReadiness) {
   return readiness.rolloutEnabled ? "Rollout enabled" : "Staged rollout";
 }
+
+export function getProviderCredentialPostureLabel(provider: ApiProviderCatalogEntry) {
+  if (provider.byokSupported && provider.platformManagedSupported) {
+    return "Platform-managed or BYOK";
+  }
+  if (provider.byokSupported) {
+    return "BYOK only";
+  }
+  if (provider.platformManagedSupported) {
+    return "Platform-managed only";
+  }
+  return "No live credential path";
+}
+
+export function getProviderBillingPostureLabel(readiness: ApiProviderReadiness) {
+  if (!readiness.rolloutEnabled) {
+    return "Staged off. No live provider spend.";
+  }
+  if (readiness.requestPath === "mock") {
+    return "Mock path only. No provider spend.";
+  }
+  if (!readiness.liveCallable) {
+    return "Live spend blocked until credentials and rollout align.";
+  }
+  if (readiness.credentialSource === "workspace_byok") {
+    return "Workspace BYOK is billing the live path. Ledger settles after usage lands.";
+  }
+  if (readiness.credentialSource === "environment_managed") {
+    return "Platform-managed credentials are billing the live path. Ledger settles after usage lands.";
+  }
+  return "Live billing posture is not ready yet.";
+}
+
+export function summarizeProviderCatalog(providers: ApiProviderCatalogEntry[]) {
+  return providers.reduce(
+    (summary, provider) => {
+      if (provider.readiness.liveCallable) {
+        summary.callableNow += 1;
+      }
+      if (provider.readiness.rolloutEnabled === false) {
+        summary.stagedOff += 1;
+      }
+      if (provider.readiness.workspaceByokAvailable || provider.readiness.environmentManagedAvailable) {
+        summary.credentialReady += 1;
+      }
+      if (provider.byokSupported && !provider.platformManagedSupported) {
+        summary.byokOnly += 1;
+      }
+      return summary;
+    },
+    {
+      byokOnly: 0,
+      callableNow: 0,
+      credentialReady: 0,
+      stagedOff: 0,
+    },
+  );
+}

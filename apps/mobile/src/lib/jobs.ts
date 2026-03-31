@@ -109,6 +109,37 @@ export function buildJobSummary(job: JobLike) {
   return base;
 }
 
+export function getJobNextAction(job: JobLike | null | undefined) {
+  if (!job) {
+    return "Pick a recent run or submit a short command to start work.";
+  }
+
+  if (isJobCancelRequested(job) || job.status === "canceling") {
+    return "Wait for sandbox confirmation, then refresh if the state still looks stale.";
+  }
+
+  switch (job.status) {
+    case "queued":
+      return "A worker has not claimed this run yet. Leave it in the queue or reopen later from durable history.";
+    case "running":
+      return "Watch the latest log lines below. Open the project only when preview output is ready.";
+    case "awaiting_input":
+      return "This run needs more input. Resume from chat or the owning flow before it can continue.";
+    case "succeeded":
+      return job.payload?.previewUrl
+        ? "The latest preview is ready. Open the project when you want to inspect the result."
+        : "Review the final output, then keep moving from chat or start the next run.";
+    case "failed":
+    case "timed_out":
+    case "blocked_by_policy":
+      return "Read the failure and the last log lines, then retry with a safer or more targeted command.";
+    case "canceled":
+      return "This run is done. Start a fresh command when you are ready.";
+    default:
+      return "Refresh if the state changed elsewhere, or keep this screen focused on the current run.";
+  }
+}
+
 export function summarizeJobEvent(event: EventLike) {
   switch (event.eventType) {
     case "job.queued":

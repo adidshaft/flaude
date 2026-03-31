@@ -34,7 +34,7 @@ type UsageListItem = (ReturnType<typeof sortBreakdownRows>[number]) | (Awaited<R
 
 export default function UsageScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
-  const screenActive = useScreenActive();
+  const screenActive = useScreenActive("usage");
   const [showReconciliation, setShowReconciliation] = useState(false);
   const [usageView, setUsageView] = useState<UsageView>("breakdown");
   const { data } = useQuery({

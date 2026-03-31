@@ -5,6 +5,7 @@ import { useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { ActivityIndicator, SafeAreaView, StyleSheet } from "react-native";
 import { useNotificationDeepLinks, useNotificationRegistration } from "../src/lib/notifications";
+import { useStartupMetricsStore } from "../src/lib/startup-metrics";
 import { useSessionStore } from "../src/state/session";
 import { fontAssets } from "../src/theme/typography";
 
@@ -21,11 +22,21 @@ const queryClient = new QueryClient({
 export default function RootLayout() {
   const hasHydrated = useSessionStore((state) => state.hasHydrated);
   const bootstrap = useSessionStore((state) => state.bootstrap);
-  useFonts(fontAssets);
+  const markStartup = useStartupMetricsStore((state) => state.mark);
+  const [fontsLoaded] = useFonts(fontAssets);
 
   useEffect(() => {
-    void bootstrap();
-  }, [bootstrap]);
+    markStartup("root_layout_mounted");
+    void bootstrap().finally(() => {
+      markStartup("session_bootstrap_complete");
+    });
+  }, [bootstrap, markStartup]);
+
+  useEffect(() => {
+    if (fontsLoaded) {
+      markStartup("fonts_loaded");
+    }
+  }, [fontsLoaded, markStartup]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
@@ -41,7 +52,13 @@ export default function RootLayout() {
     focusManager.setFocused(AppState.currentState === "active");
   }, []);
 
-  if (!hasHydrated) {
+  useEffect(() => {
+    if (hasHydrated && fontsLoaded) {
+      markStartup("root_layout_ready");
+    }
+  }, [fontsLoaded, hasHydrated, markStartup]);
+
+  if (!hasHydrated || !fontsLoaded) {
     return (
       <SafeAreaView style={styles.loading}>
         <ActivityIndicator size="large" color="#b0522f" />

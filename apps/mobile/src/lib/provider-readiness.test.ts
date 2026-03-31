@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   getProviderActionLabel,
   getProviderAvailabilityLabel,
+  getProviderBillingPostureLabel,
   getProviderCredentialSourceLabel,
+  getProviderCredentialPostureLabel,
   getProviderPickerLabel,
   getProviderRequestPathLabel,
   getProviderRolloutLabel,
   getRuntimeModeLabel,
+  summarizeProviderCatalog,
 } from "./provider-readiness";
 import type { ApiProviderCatalogEntry } from "./api";
 
@@ -122,5 +125,101 @@ describe("provider readiness helpers", () => {
     } satisfies ApiProviderCatalogEntry;
 
     expect(getProviderPickerLabel(provider)).toBe("OpenAI · Needs key");
+    expect(getProviderCredentialPostureLabel(provider)).toBe("Platform-managed or BYOK");
+  });
+
+  it("makes rollout, billing, and credential posture glanceable", () => {
+    expect(
+      getProviderBillingPostureLabel({
+        available: false,
+        configured: true,
+        credentialSource: "environment_managed",
+        environmentManagedAvailable: true,
+        liveCallable: false,
+        providerId: "anthropic",
+        rolloutEnabled: false,
+        reasonCode: "rollout_disabled",
+        requestPath: "disabled",
+        runtimeMode: "live",
+        summary: "Staged off.",
+        workspaceByokAvailable: false,
+      }),
+    ).toBe("Staged off. No live provider spend.");
+
+    expect(
+      summarizeProviderCatalog([
+        {
+          byokSupported: true,
+          capabilities: {
+            imagesIn: true,
+            imagesOut: false,
+            maxInputTokens: 400_000,
+            maxOutputTokens: 128_000,
+            streaming: true,
+            structuredOutput: true,
+            toolUse: "native",
+          },
+          costTier: "high",
+          credentialSource: "environment_managed",
+          label: "Claude",
+          modelId: "anthropic/claude",
+          platformManagedSupported: true,
+          providerId: "anthropic",
+          readiness: {
+            available: true,
+            configured: true,
+            credentialSource: "environment_managed",
+            environmentManagedAvailable: true,
+            liveCallable: true,
+            providerId: "anthropic",
+            rolloutEnabled: true,
+            reasonCode: "environment_ready",
+            requestPath: "live",
+            runtimeMode: "live",
+            summary: "Ready.",
+            workspaceByokAvailable: false,
+          },
+          status: "enabled",
+        },
+        {
+          byokSupported: true,
+          capabilities: {
+            imagesIn: true,
+            imagesOut: false,
+            maxInputTokens: 400_000,
+            maxOutputTokens: 128_000,
+            streaming: true,
+            structuredOutput: true,
+            toolUse: "native",
+          },
+          costTier: "high",
+          credentialSource: "workspace_byok",
+          label: "Gemini",
+          modelId: "gemini/2.5",
+          platformManagedSupported: false,
+          providerId: "gemini",
+          readiness: {
+            available: false,
+            configured: true,
+            credentialSource: "workspace_byok",
+            environmentManagedAvailable: false,
+            liveCallable: false,
+            providerId: "gemini",
+            rolloutEnabled: false,
+            reasonCode: "rollout_disabled",
+            requestPath: "disabled",
+            runtimeMode: "live",
+            summary: "Staged off.",
+            workspaceByokAvailable: true,
+          },
+          status: "beta",
+        },
+      ]),
+    ).toEqual({
+      byokOnly: 1,
+      callableNow: 1,
+      credentialReady: 2,
+      stagedOff: 1,
+    });
   });
 });

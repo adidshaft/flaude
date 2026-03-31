@@ -48,7 +48,7 @@ export default function ChatScreen() {
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
   const params = useLocalSearchParams<{ chatSessionId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
-  const screenActive = useScreenActive();
+  const screenActive = useScreenActive("chat");
   const overviewQuery = useQuery({
     enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchOverview(workspaceId!),

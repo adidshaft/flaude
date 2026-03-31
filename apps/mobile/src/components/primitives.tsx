@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useShallow } from "zustand/react/shallow";
 import { type ThemeMode, type ThemeTokens, useThemeStore } from "../theme/store";
 
 type CardVariant = "default" | "muted" | "raised" | "subtle";
@@ -151,8 +152,12 @@ function createThemeBundle(tokens: ThemeTokens) {
 }
 
 export function useThemeStyles() {
-  const tokens = useThemeStore((state) => state.tokens);
-  const mode = useThemeStore((state) => state.mode);
+  const { mode, tokens } = useThemeStore(
+    useShallow((state) => ({
+      mode: state.mode,
+      tokens: state.tokens,
+    })),
+  );
 
   return useMemo(() => {
     const cached = themeBundleCache[mode];

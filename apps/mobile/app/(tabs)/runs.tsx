@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Text, View } from "react-native";
 import {
   ActionButton,
   Card,
@@ -19,12 +18,10 @@ import {
   SectionTitle,
   TerminalLine,
   TerminalPanel,
-  useThemeStyles,
 } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
 import {
-  getArtifactStoreLabel,
   getExecutionPostureLabel,
   getExecutionPostureTone,
   getExecutionRuntimeDescription,
@@ -33,11 +30,11 @@ import {
   getRealtimeStatusTone,
   getRunErrorLabel,
   getRunScreenTitle,
-  getWorkerModeLabel,
 } from "../../src/lib/execution-posture";
 import { draftStore } from "../../src/lib/drafts";
 import {
   buildJobSummary,
+  getJobNextAction,
   isTerminalJobStatus,
   getJobAttemptSummary,
   getJobRemoteSummary,
@@ -52,7 +49,6 @@ import {
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
-import { fontFamilies } from "../../src/theme/typography";
 
 const runPresets = ["pwd", "ls", "git status", "pnpm test"] as const;
 const defaultRunCommand = "ls";
@@ -80,11 +76,10 @@ function getRunProgress(status: string | null) {
 }
 
 export default function RunsScreen() {
-  useThemeStyles();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ jobId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
-  const screenActive = useScreenActive();
+  const screenActive = useScreenActive("runs");
   const [command, setCommand] = useState(defaultRunCommand);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -232,6 +227,19 @@ export default function RunsScreen() {
     .join(" · ");
   const health = healthQuery.data ?? null;
   const selectedJobErrorLabel = getRunErrorLabel(activeJob?.errorCode ?? null, activeJob?.status ?? "");
+  const selectedRunTitle = activeJob?.command?.trim()
+    ? activeJob.command
+    : activeJob
+      ? activeJob.type.replaceAll("_", " ")
+      : "No run selected";
+  const selectedRunSummary = activeJob
+    ? `${getJobStatusLabel(activeJob.status, activeJob)} · created ${formatRelativeTime(activeJob.createdAt)}${activeJob.finishedAt ? ` · finished ${formatRelativeTime(activeJob.finishedAt)}` : ""}`
+    : "Pick a recent run or submit a short, auditable command.";
+  const selectedRunNextAction = selectedJobErrorLabel
+    ? `${selectedJobErrorLabel}${activeJob?.errorMessage ? ` · ${activeJob.errorMessage}` : ""}`
+    : activeJob?.errorMessage
+      ? activeJob.errorMessage
+      : getJobNextAction(activeJob);
 
   const mergedEvents = useMemo(() => {
     const events = [...(jobEventsQuery.data?.events ?? []), ...realtime.events];
@@ -256,7 +264,7 @@ export default function RunsScreen() {
     };
   }, [jobsQuery.data?.jobs]);
 
-  const visibleEvents = showAllEvents ? mergedEvents : mergedEvents.slice(-6);
+  const visibleEvents = showAllEvents ? mergedEvents : mergedEvents.slice(-4);
   const visibleJobs = showAllJobs ? jobsQuery.data?.jobs ?? [] : (jobsQuery.data?.jobs ?? []).slice(0, 6);
 
   async function submitRun() {
@@ -297,7 +305,11 @@ export default function RunsScreen() {
 
   return (
     <Screen>
-      <SectionTitle eyebrow="Runs" title={getRunScreenTitle(health)} detail={getExecutionRuntimeDescription(health)} />
+      <SectionTitle
+        eyebrow="Runs"
+        title={getRunScreenTitle(health)}
+        detail="Current job first. Durable history, terminal output, and the next safe action stay easy to reopen."
+      />
 
       <Card variant="subtle">
         <InlineRow>
@@ -306,49 +318,36 @@ export default function RunsScreen() {
           </Pill>
           <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
           <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
-          <Pill tone="primary">{formatCompactNumber(jobsQuery.data?.jobs.length ?? 0)} recent</Pill>
+          <Pill tone="neutral">{formatCompactNumber(jobsQuery.data?.jobs.length ?? 0)} recent</Pill>
         </InlineRow>
-        <Heading level={1}>{activeJob ? buildJobSummary(activeJob) : "No active run selected"}</Heading>
-        <Muted>
-          {activeJob
-            ? `Created ${formatRelativeTime(activeJob.createdAt)}${activeJob.finishedAt ? ` · finished ${formatRelativeTime(activeJob.finishedAt)}` : ""}`
-            : "Pick a recent job or submit a safe preset command."}
-        </Muted>
+        <Heading level={1}>{selectedRunTitle}</Heading>
+        <Muted>{selectedRunSummary}</Muted>
         {activeJobMetaSummary ? <Muted>{activeJobMetaSummary}</Muted> : null}
-        <Muted>{getRealtimeStatusDescription(realtime.status)}</Muted>
         <MetricGrid>
           <MetricCard
             detail={`${formatCompactNumber(jobActivity.finishedCount)} finished`}
-            label="Active jobs"
-            tone={jobsQuery.data?.jobs.some((job) => !isTerminalJobStatus(job.status)) ? "warning" : "success"}
+            label="Open now"
+            tone={jobActivity.activeCount > 0 ? "warning" : "success"}
             value={formatCompactNumber(jobActivity.activeCount)}
           />
           <MetricCard
             detail={targetProject ? targetProject.type : "No project selected"}
-            label="Target project"
+            label="Target"
             tone="neutral"
             value={targetProject?.name ?? "Select one"}
           />
           <MetricCard
-            detail={getWorkerModeLabel(health?.worker)}
-            label="Artifacts"
-            tone={health?.artifactStore === "gcs" ? "success" : "warning"}
-            value={getArtifactStoreLabel(health?.artifactStore)}
+            detail={getRealtimeStatusDescription(realtime.status)}
+            label="Runtime"
+            tone={getRealtimeStatusTone(realtime.status)}
+            value={getExecutionRuntimeDescription(health)}
           />
         </MetricGrid>
         <ProgressBar
           detail={
-            selectedJobErrorLabel
-              ? `${selectedJobErrorLabel}${activeJob?.errorMessage ? ` · ${activeJob.errorMessage}` : ""}`
-              : activeJob?.errorMessage
-                ? activeJob.errorMessage
-                : activeJob?.payload.previewUrl
-                  ? "Preview artifact is ready. Open it from the project screen when you need it."
-                  : activeJobCancelRequested
-                    ? "Cancellation was requested. Flaude is waiting for the sandbox to confirm termination."
-                  : "Queued, running, and completed states stream from the job record."
+            selectedRunNextAction
           }
-          label="Selected job"
+          label="Next move"
           tone={activeJob ? (activeJobCancelRequested ? "warning" : getJobStatusTone(activeJob.status)) : "neutral"}
           value={getRunProgress(activeJob?.status ?? null)}
         />
@@ -388,10 +387,37 @@ export default function RunsScreen() {
       </Card>
 
       <Card>
+        <Heading>Latest log lines</Heading>
+        <Muted>
+          Keep the terminal view lightweight by default. Expand only when you need the full recent tail.
+        </Muted>
+        <Divider />
+        <InlineRow>
+          <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
+          {mergedEvents.length ? <Pill tone="neutral">{mergedEvents.length} lines</Pill> : null}
+          {canceling ? <Muted>Canceling...</Muted> : null}
+        </InlineRow>
+        <TerminalPanel>
+          {visibleEvents.map((event) => (
+            <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
+              {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
+            </TerminalLine>
+          ))}
+          {!mergedEvents.length ? (
+            <TerminalLine muted>$ Waiting for run output...</TerminalLine>
+          ) : null}
+        </TerminalPanel>
+        {mergedEvents.length > 4 ? (
+          <ActionButton size="compact" onPress={() => setShowAllEvents((current) => !current)} tone="secondary">
+            {showAllEvents ? "Collapse log tail" : `Show all ${mergedEvents.length} lines`}
+          </ActionButton>
+        ) : null}
+      </Card>
+
+      <Card>
         <Heading>Command composer</Heading>
         <Muted>
-          Short, auditable commands only. Current posture: {getExecutionPostureLabel(health?.execution)}. Heavy or destructive
-          workflows should move into builds, deploys, or a stronger isolated sandbox tier.
+          Short, auditable commands only. Heavy or destructive workflows should move into builds, deploys, or a stronger isolated sandbox tier.
         </Muted>
         <Divider />
         <ListRow
@@ -441,34 +467,9 @@ export default function RunsScreen() {
         </ActionButton>
       </Card>
 
-      <View style={{ marginTop: 4, marginBottom: 4, gap: 10 }}>
-        <InlineRow>
-          <Heading level={2}>Terminal Output</Heading>
-          <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
-          {canceling ? <Muted>Canceling...</Muted> : null}
-        </InlineRow>
-        <TerminalPanel>
-          {visibleEvents.map((event) => (
-            <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
-              {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
-            </TerminalLine>
-          ))}
-          {!mergedEvents.length ? (
-            <TerminalLine muted>$ Waiting for run output...</TerminalLine>
-          ) : null}
-          {mergedEvents.length > 6 ? (
-            <View style={{ marginTop: 12, alignSelf: "flex-start" }}>
-              <ActionButton size="compact" onPress={() => setShowAllEvents((current) => !current)} tone="secondary">
-                {showAllEvents ? "Collapse outputs" : `Show all ${mergedEvents.length} outputs`}
-              </ActionButton>
-            </View>
-          ) : null}
-        </TerminalPanel>
-      </View>
-
       <Card>
         <Heading>Recent jobs</Heading>
-        <Muted>Resume any job from durable state instead of depending on whatever the app still has in memory.</Muted>
+        <Muted>Durable job history stays here when you need to switch context, recover work, or explain a failure.</Muted>
         <Divider />
         {visibleJobs.map((job) => (
           <ListRow

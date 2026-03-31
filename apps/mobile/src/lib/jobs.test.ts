@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getJobAttemptSummary,
+  getJobNextAction,
   getJobRemoteSummary,
   buildJobSummary,
   getJobTone,
@@ -150,5 +151,25 @@ describe("job helpers", () => {
         },
       }),
     ).toContain("Cancellation requested");
+  });
+
+  it("maps current run state into a clear next action", () => {
+    expect(
+      getJobNextAction({
+        command: "pnpm build",
+        payload: {},
+        status: "running",
+        type: "sandbox_command",
+      }),
+    ).toContain("latest log lines");
+
+    expect(
+      getJobNextAction({
+        command: "pnpm build",
+        payload: { previewUrl: "/preview/123" },
+        status: "succeeded",
+        type: "build",
+      }),
+    ).toContain("preview is ready");
   });
 });

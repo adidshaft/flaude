@@ -32,7 +32,7 @@ export default function ProjectDetailScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
-  const screenActive = useScreenActive();
+  const screenActive = useScreenActive("project");
   const [busyAction, setBusyAction] = useState<"build" | "deploy" | "save" | null>(null);
   const [lane, setLane] = useState<"editor" | "files">("files");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);

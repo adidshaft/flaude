@@ -9,6 +9,7 @@ import {
   Dimensions,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { useStartupMetricsStore } from "../../src/lib/startup-metrics";
 import { useThemeStore } from "../../src/theme/store";
 
 // ─── Types & constants ───────────────────────────────────────────────────────
@@ -331,6 +332,12 @@ function FloatingTabBar({ state, navigation }: any) {
 }
 
 export default function TabsLayout() {
+  const markStartup = useStartupMetricsStore((state) => state.mark);
+
+  useEffect(() => {
+    markStartup("tabs_layout_mounted");
+  }, [markStartup]);
+
   return (
     <Tabs
       detachInactiveScreens
