@@ -616,9 +616,9 @@ export default function MoreScreen() {
               {workspaceSectionOpen ? "open" : "closed"}
             </Pill>
           }
-          detail="Workspace switching, step-up, and spend controls."
+          detail="Workspace switching, deploy unlock, and spend controls."
           onPress={() => toggleSection("workspace")}
-          title="Workspace and access"
+          title="Workspace access and unlock"
         />
         <ListRow
           accessory={
@@ -682,10 +682,10 @@ export default function MoreScreen() {
           </Card>
 
           <Card>
-            <Heading>Sensitive access</Heading>
+            <Heading>Unlock sensitive actions</Heading>
             <Muted>
-              Step-up auth unlocks provider key changes, workspace control edits, and other
-              high-impact actions for a short window.
+              Refresh this short access window before deploys, provider key changes, or other
+              high-impact workspace edits.
             </Muted>
             <Divider />
             <Field
@@ -696,7 +696,7 @@ export default function MoreScreen() {
               value={stepUpPassword}
             />
             {stepUpMessage ? <Muted>{stepUpMessage}</Muted> : null}
-            <ActionButton onPress={() => void performStepUp()}>Refresh step-up window</ActionButton>
+            <ActionButton onPress={() => void performStepUp()}>Refresh unlock window</ActionButton>
           </Card>
 
           <Card>

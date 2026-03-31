@@ -216,6 +216,10 @@ export default function RunsScreen() {
     jobsQuery.data?.jobs.find((job) => job.id === activeJobId) ??
     jobsQuery.data?.jobs[0] ??
     null;
+  const activeJobProject = activeJob?.projectId
+    ? overviewQuery.data?.projects.find((project) => project.id === activeJob.projectId) ?? null
+    : null;
+  const targetProject = activeJobProject ?? selectedProject;
   const activeJobCancelRequested = isJobCancelRequested(activeJob);
   const activeJobAttemptSummary = getJobAttemptSummary(activeJob);
   const activeJobRemoteSummary = getJobRemoteSummary(activeJob);
@@ -320,10 +324,10 @@ export default function RunsScreen() {
             value={formatCompactNumber(jobActivity.activeCount)}
           />
           <MetricCard
-            detail={selectedProject ? selectedProject.type : "No project selected"}
+            detail={targetProject ? targetProject.type : "No project selected"}
             label="Target project"
             tone="neutral"
-            value={selectedProject?.name ?? "Select one"}
+            value={targetProject?.name ?? "Select one"}
           />
           <MetricCard
             detail={getWorkerModeLabel(health?.worker)}
@@ -339,7 +343,7 @@ export default function RunsScreen() {
               : activeJob?.errorMessage
                 ? activeJob.errorMessage
                 : activeJob?.payload.previewUrl
-                  ? String(activeJob.payload.previewUrl)
+                  ? "Preview artifact is ready. Open it from the project screen when you need it."
                   : activeJobCancelRequested
                     ? "Cancellation was requested. Flaude is waiting for the sandbox to confirm termination."
                   : "Queued, running, and completed states stream from the job record."
@@ -349,14 +353,22 @@ export default function RunsScreen() {
           value={getRunProgress(activeJob?.status ?? null)}
         />
         <InlineRow>
-          <ActionButton
-            disabled={canceling || !activeJob || isTerminalJobStatus(activeJob.status) || activeJobCancelRequested}
-            onPress={() => void cancelActiveJob()}
-            tone="danger"
-            size="compact"
-          >
-            {canceling ? "Canceling..." : activeJobCancelRequested ? "Cancellation pending" : "Stop Run"}
-          </ActionButton>
+          {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
+            <ActionButton
+              disabled={canceling}
+              onPress={() => void cancelActiveJob()}
+              tone="danger"
+              size="compact"
+            >
+              {canceling ? "Canceling..." : "Stop run"}
+            </ActionButton>
+          ) : null}
+          {activeJobCancelRequested ? (
+            <Pill tone="warning">cancellation pending</Pill>
+          ) : null}
+          {activeJob && isTerminalJobStatus(activeJob.status) ? (
+            <Pill tone={getJobStatusTone(activeJob.status)}>{getJobStatusLabel(activeJob.status, activeJob)}</Pill>
+          ) : null}
           <ActionButton
             onPress={() =>
               activeJob?.id

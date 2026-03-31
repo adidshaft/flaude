@@ -22,7 +22,7 @@ import { useSessionStore } from "../../src/state/session";
 
 function getProjectActionMessage(error: unknown) {
   if ((error as RequestError | undefined)?.code === "step_up_required") {
-    return "Deploy requires fresh step-up auth. Open Controls and settings, refresh the step-up window with your password, then try deploy again.";
+    return "Deploy requires fresh step-up auth. Open More, then Workspace access and unlock, refresh the unlock window with your password, and try deploy again.";
   }
 
   return error instanceof Error ? error.message : "That action could not be completed right now.";
@@ -106,6 +106,9 @@ export default function ProjectDetailScreen() {
     fileQuery.data?.file.content !== undefined &&
     draftContent !== fileQuery.data.file.content;
   const previewUrl = projectQuery.data?.project.previewUrl ? buildArtifactUrl(projectQuery.data.project.previewUrl) : null;
+  const previewStatus = previewUrl
+    ? "Preview is ready to open from this device."
+    : "No preview URL yet.";
 
   return (
     <Screen>
@@ -124,7 +127,7 @@ export default function ProjectDetailScreen() {
           {selectedFile ? <Pill tone="neutral">{selectedFile.path}</Pill> : null}
         </InlineRow>
         <Heading level={1}>Preview and actions</Heading>
-        <Muted>{previewUrl ?? "No preview URL yet."}</Muted>
+        <Muted>{previewStatus}</Muted>
         {statusMessage ? <Muted>{statusMessage}</Muted> : null}
         <ActionButton disabled={Boolean(busyAction) || !previewUrl} onPress={() => (previewUrl ? void Linking.openURL(previewUrl) : undefined)}>
           Open preview
