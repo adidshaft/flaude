@@ -84,6 +84,27 @@ export function shouldNavigateFromNotification(input: {
   );
 }
 
+export function shouldPresentForegroundNotification(input: {
+  currentHref?: string | null;
+  data: NotificationData;
+  now?: number;
+  previous: NotificationNavigationState | null;
+}) {
+  const route = resolveNotificationRoute(input.data);
+  if (!route) {
+    return true;
+  }
+
+  const signature = buildNotificationRouteSignature(input.data, route);
+  return shouldNavigateFromNotification({
+    currentHref: input.currentHref,
+    nextHref: route.href,
+    now: input.now,
+    previous: input.previous,
+    signature,
+  });
+}
+
 export function resolveNotificationRoute(data: NotificationData): NotificationRouteTarget | null {
   if (!data) {
     return null;

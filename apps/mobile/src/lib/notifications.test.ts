@@ -10,6 +10,7 @@ import { normalizeNotificationRegistrationState } from "./notification-registrat
 import {
   buildNotificationRouteSignature,
   resolveNotificationRoute,
+  shouldPresentForegroundNotification,
   shouldNavigateFromNotification,
 } from "./notification-routing";
 
@@ -92,6 +93,24 @@ describe("notification routing", () => {
       }),
     ).toBe(false);
   });
+
+  it("suppresses foreground banners when the app is already on the target route", () => {
+    expect(
+      shouldPresentForegroundNotification({
+        currentHref: "/(tabs)/runs?jobId=job_123",
+        data: { entityId: "job_123", entityType: "job" },
+        previous: null,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldPresentForegroundNotification({
+        currentHref: "/(tabs)/chat",
+        data: { entityId: "job_123", entityType: "job" },
+        previous: null,
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("notification helpers", () => {
@@ -128,6 +147,23 @@ describe("notification helpers", () => {
       describeNotificationRegistrationError(new Error("Error encountered while fetching Expo token: network timeout.")),
     ).toEqual({
       message: "Expo push token fetch failed over the network. Retry when this device is back online.",
+      status: "failed",
+    });
+  });
+
+  it("turns simulator-only Expo push token failures into device guidance", () => {
+    expect(
+      describeNotificationRegistrationError(new Error("Must use physical device for Push Notifications.")),
+    ).toEqual({
+      message: "Expo push tokens only resolve on a physical device. Re-run registration from a real iPhone or Android phone.",
+      status: "unavailable",
+    });
+  });
+
+  it("turns APNs or FCM credential failures into release-channel guidance", () => {
+    expect(describeNotificationRegistrationError(new Error("APNs credentials are invalid for this build."))).toEqual({
+      message:
+        "Push credentials were rejected for this build. Verify the APNs or FCM setup for the current Expo release channel, then retry.",
       status: "failed",
     });
   });
@@ -219,6 +255,66 @@ describe("notification registration truth", () => {
       status: "registered",
       tokenHint: "Expo12...cdef",
       updatedAt: "2026-03-31T12:00:00.000Z",
+    });
+  });
+
+  it("surfaces token mismatch when the backend row lags a newly fetched Expo token", () => {
+    expect(
+      normalizeNotificationRegistrationState({
+        currentDevice: {
+          appVersion: "1.0.0",
+          deviceId: "device_1",
+          id: "notif_device_1",
+          locale: "en-IN",
+          platform: "android",
+          pushTokenHint: "Expo12...cdef",
+          revokedAt: null,
+          updatedAt: "2026-03-31T12:05:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        localState: {
+          message: "Expo push token registered with the workspace control plane.",
+          status: "registered",
+          tokenHint: "Expo98...zzzz",
+          updatedAt: "2026-03-31T12:04:00.000Z",
+        },
+      }),
+    ).toEqual({
+      message:
+        "This phone fetched a different Expo token than the backend device row currently shows. Retry registration to re-pin delivery cleanly.",
+      status: "mismatch",
+      tokenHint: "Expo12...cdef",
+      updatedAt: "2026-03-31T12:05:00.000Z",
+    });
+  });
+
+  it("keeps delivery trust explicit when a refresh fails but the backend row still exists", () => {
+    expect(
+      normalizeNotificationRegistrationState({
+        currentDevice: {
+          appVersion: "1.0.0",
+          deviceId: "device_1",
+          id: "notif_device_1",
+          locale: "en-IN",
+          platform: "android",
+          pushTokenHint: "Expo12...cdef",
+          revokedAt: null,
+          updatedAt: "2026-03-31T12:05:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        localState: {
+          message: "Expo push token fetch failed over the network. Retry when this device is back online.",
+          status: "failed",
+          tokenHint: null,
+          updatedAt: "2026-03-31T12:04:00.000Z",
+        },
+      }),
+    ).toEqual({
+      message:
+        "The last refresh failed locally, but the backend still has an active device row for this phone. Delivery can continue while you retry.",
+      status: "registered",
+      tokenHint: "Expo12...cdef",
+      updatedAt: "2026-03-31T12:05:00.000Z",
     });
   });
 });

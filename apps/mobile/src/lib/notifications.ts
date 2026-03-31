@@ -16,6 +16,7 @@ import { normalizeNotificationRegistrationState } from "./notification-registrat
 import {
   buildNotificationRouteSignature,
   resolveNotificationRoute,
+  shouldPresentForegroundNotification,
   shouldNavigateFromNotification,
   type NotificationData,
 } from "./notification-routing";
@@ -32,21 +33,33 @@ export function useNotificationDeepLinks() {
   useEffect(() => {
     try {
       Notifications.setNotificationHandler({
-        handleNotification: async () => ({
-          shouldPlaySound: false,
-          shouldSetBadge: false,
-          shouldShowBanner: true,
-          shouldShowList: true,
-        }),
+        handleNotification: async (notification) => {
+          const data = notification.request.content.data as NotificationData;
+          const shouldPresent = shouldPresentForegroundNotification({
+            currentHref,
+            data,
+            previous: lastHandledNotificationRef.current,
+          });
+
+          return {
+            shouldPlaySound: false,
+            shouldSetBadge: false,
+            shouldShowBanner: shouldPresent,
+            shouldShowList: shouldPresent,
+          };
+        },
       });
     } catch {
       return;
     }
 
-    const routeFromResponse = (response: Notifications.NotificationResponse | null) => {
+    const routeFromResponse = async (response: Notifications.NotificationResponse | null, options?: { clearAfter?: boolean }) => {
       const data = response?.notification.request.content.data as NotificationData;
       const route = resolveNotificationRoute(data);
       if (!route) {
+        if (options?.clearAfter) {
+          await Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+        }
         return;
       }
 
@@ -59,6 +72,9 @@ export function useNotificationDeepLinks() {
           signature,
         })
       ) {
+        if (options?.clearAfter) {
+          await Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+        }
         return;
       }
 
@@ -69,14 +85,17 @@ export function useNotificationDeepLinks() {
       void invalidateNotificationTargets(queryClient, data);
 
       router.push(route.href as never);
+      if (options?.clearAfter) {
+        await Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+      }
     };
 
     const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      routeFromResponse(response);
+      void routeFromResponse(response);
     });
 
     void Notifications.getLastNotificationResponseAsync().then((response) => {
-      routeFromResponse(response);
+      void routeFromResponse(response, { clearAfter: true });
     });
 
     return () => {

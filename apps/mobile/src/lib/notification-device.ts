@@ -37,6 +37,17 @@ export function describeNotificationRegistrationError(error: unknown) {
     error instanceof Error ? error.message : "Notification registration failed in this environment.";
   const normalized = message.toLowerCase();
 
+  if (
+    normalized.includes("physical device") ||
+    normalized.includes("simulator") ||
+    normalized.includes("device is not supported")
+  ) {
+    return {
+      message: "Expo push tokens only resolve on a physical device. Re-run registration from a real iPhone or Android phone.",
+      status: "unavailable" as const,
+    };
+  }
+
   if (normalized.includes("projectid")) {
     return {
       message:
@@ -48,6 +59,19 @@ export function describeNotificationRegistrationError(error: unknown) {
   if (normalized.includes("network") || normalized.includes("offline")) {
     return {
       message: "Expo push token fetch failed over the network. Retry when this device is back online.",
+      status: "failed" as const,
+    };
+  }
+
+  if (
+    normalized.includes("apns") ||
+    normalized.includes("fcm") ||
+    normalized.includes("mismatchsenderid") ||
+    normalized.includes("invalidcredentials")
+  ) {
+    return {
+      message:
+        "Push credentials were rejected for this build. Verify the APNs or FCM setup for the current Expo release channel, then retry.",
       status: "failed" as const,
     };
   }

@@ -56,7 +56,11 @@ import {
   summarizeProviderCatalog,
 } from "../../src/lib/provider-readiness";
 import { normalizeNotificationRegistrationState } from "../../src/lib/notification-registration";
-import { buildStartupDiagnosticsSnapshot, useStartupMetricsStore } from "../../src/lib/startup-metrics";
+import {
+  assessStartupTiming,
+  buildStartupDiagnosticsSnapshot,
+  useStartupMetricsStore,
+} from "../../src/lib/startup-metrics";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 
@@ -320,6 +324,16 @@ export default function MoreScreen() {
       }),
     [startupAppStartedAt, startupMarks, startupScreens],
   );
+  const startupReadyAssessment = assessStartupTiming("startup_ready", startupDiagnostics.startupReadyMs);
+  const tabsMountedAssessment = assessStartupTiming("tabs_mounted", startupDiagnostics.tabsMountedMs);
+  const homeFocusAssessment = assessStartupTiming("home_focus", startupDiagnostics.firstScreenFocusMs.home);
+  const runsFocusAssessment = assessStartupTiming("runs_focus", startupDiagnostics.firstScreenFocusMs.runs);
+  const startupSecondarySummary = [
+    startupDiagnostics.fontsLoadedMs !== null ? `Fonts ${startupDiagnostics.fontsLoadedMs}ms` : null,
+    startupDiagnostics.sessionBootstrapMs !== null ? `Session ${startupDiagnostics.sessionBootstrapMs}ms` : null,
+  ]
+    .filter((value): value is string => Boolean(value))
+    .join(" · ");
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
   const [selectedRiskEventId, setSelectedRiskEventId] = useState<string | null>(null);
   const [riskResolutionNote, setRiskResolutionNote] = useState("");
@@ -578,7 +592,7 @@ export default function MoreScreen() {
       <SectionTitle
         eyebrow="More"
         title="Controls and access"
-        detail="Start with the one operator lane you need. Everything else stays collapsed until you ask for it."
+        detail="Open one lane at a time. Everything else stays quiet until you need it."
       />
 
       <Card variant="subtle">
@@ -620,18 +634,28 @@ export default function MoreScreen() {
 
       <Card compact variant="subtle">
         <Heading>Startup calm</Heading>
-        <Muted>Lightweight marks show when boot became usable and when each primary tab first focused on this session.</Muted>
+        <Muted>Named budgets keep launch, router shell, and first-tab focus honest on this session.</Muted>
         <MetricGrid>
           <MetricCard
-            detail={startupDiagnostics.startupReadyMs !== null ? "JS boot to hydrated + fonts ready" : "Still measuring this session"}
+            detail={startupDiagnostics.startupReadyMs !== null ? `Hydrated + fonts ready · ${startupReadyAssessment.label}` : "Still measuring this session"}
             label="Ready"
-            tone={startupDiagnostics.startupReadyMs !== null && startupDiagnostics.startupReadyMs < 1_500 ? "success" : "warning"}
+            tone={startupReadyAssessment.tone}
             value={startupDiagnostics.startupReadyMs !== null ? `${startupDiagnostics.startupReadyMs}ms` : "pending"}
           />
           <MetricCard
-            detail="First home focus"
+            detail={startupDiagnostics.tabsMountedMs !== null ? `Floating tab shell · ${tabsMountedAssessment.label}` : "Still measuring this session"}
+            label="Router"
+            tone={tabsMountedAssessment.tone}
+            value={startupDiagnostics.tabsMountedMs !== null ? `${startupDiagnostics.tabsMountedMs}ms` : "pending"}
+          />
+          <MetricCard
+            detail={
+              startupDiagnostics.firstScreenFocusMs.home !== undefined
+                ? `First Home focus · ${homeFocusAssessment.label}`
+                : "Not measured yet"
+            }
             label="Home"
-            tone={startupDiagnostics.firstScreenFocusMs.home !== undefined ? "success" : "neutral"}
+            tone={homeFocusAssessment.tone}
             value={
               startupDiagnostics.firstScreenFocusMs.home !== undefined
                 ? `${startupDiagnostics.firstScreenFocusMs.home}ms`
@@ -639,9 +663,13 @@ export default function MoreScreen() {
             }
           />
           <MetricCard
-            detail="First runs focus"
+            detail={
+              startupDiagnostics.firstScreenFocusMs.runs !== undefined
+                ? `First Runs focus · ${runsFocusAssessment.label}`
+                : "Not measured yet"
+            }
             label="Runs"
-            tone={startupDiagnostics.firstScreenFocusMs.runs !== undefined ? "primary" : "neutral"}
+            tone={runsFocusAssessment.tone}
             value={
               startupDiagnostics.firstScreenFocusMs.runs !== undefined
                 ? `${startupDiagnostics.firstScreenFocusMs.runs}ms`
@@ -649,29 +677,31 @@ export default function MoreScreen() {
             }
           />
         </MetricGrid>
+        {startupSecondarySummary ? <Muted>{startupSecondarySummary}</Muted> : null}
+        <Muted>{tabsMountedAssessment.summary}</Muted>
       </Card>
 
       <Card compact variant="subtle">
         <Heading>Need now</Heading>
-        <Muted>Use one lane at a time so deploy, billing, and device checks stay easy to scan.</Muted>
+        <Muted>Use one lane at a time so spend, device, and rollout checks stay easy to scan.</Muted>
         <Divider />
         <ListRow
           accessory={<Pill tone={workspaceSectionOpen ? "success" : "warning"}>{workspaceSectionOpen ? "open" : "unlock"}</Pill>}
           detail="Refresh the short unlock window before deploys, workspace edits, or provider key changes."
           onPress={() => toggleSection("workspace")}
-          title="Unlock sensitive actions"
+          title="Sensitive actions"
         />
         <ListRow
           accessory={<Pill tone={providerSectionOpen ? "success" : "neutral"}>{providerSectionOpen ? "open" : "review"}</Pill>}
           detail={providerSummary}
           onPress={() => toggleSection("providers")}
-          title="Provider rollout and keys"
+          title="Provider readiness"
         />
         <ListRow
           accessory={<Pill tone={toneForRegistrationStatus(effectiveNotificationStatus)}>{effectiveNotificationStatus}</Pill>}
-          detail={effectiveNotificationMessage ?? "Check this device registration and recent delivery health."}
+          detail={effectiveNotificationMessage ?? "Check this device registration and recent push truth."}
           onPress={() => toggleSection("notifications")}
-          title="Notifications on this phone"
+          title="Push on this phone"
         />
         <ListRow
           accessory={<Pill tone={securitySectionOpen ? "success" : "neutral"}>{securitySectionOpen ? "open" : "review"}</Pill>}
@@ -682,7 +712,7 @@ export default function MoreScreen() {
       </Card>
 
       <Card compact variant="subtle">
-        <Heading>Jump to</Heading>
+        <Heading>Quick jump</Heading>
         <InlineRow>
           <ActionButton onPress={() => router.push("/(tabs)/usage")} tone="secondary">
             Usage
@@ -697,54 +727,6 @@ export default function MoreScreen() {
             Runs
           </ActionButton>
         </InlineRow>
-      </Card>
-
-      <Card>
-        <Heading>Sections</Heading>
-        <Muted>
-          Open the panel you need. Advanced queries stay dormant until that panel becomes visible.
-        </Muted>
-        <Divider />
-        <ListRow
-          accessory={
-            <Pill tone={workspaceSectionOpen ? "success" : "neutral"}>
-              {workspaceSectionOpen ? "open" : "closed"}
-            </Pill>
-          }
-          detail="Workspace switching, deploy unlock, and spend controls."
-          onPress={() => toggleSection("workspace")}
-          title="Workspace access and unlock"
-        />
-        <ListRow
-          accessory={
-            <Pill tone={providerSectionOpen ? "success" : "neutral"}>
-              {providerSectionOpen ? "open" : "closed"}
-            </Pill>
-          }
-          detail="Live rollout posture, readiness, and workspace-scoped billing keys."
-          onPress={() => toggleSection("providers")}
-          title="Providers and billing keys"
-        />
-        <ListRow
-          accessory={
-            <Pill tone={notificationSectionOpen ? "success" : "neutral"}>
-              {notificationSectionOpen ? "open" : "closed"}
-            </Pill>
-          }
-          detail="This phone's registration state plus recent delivery truth."
-          onPress={() => toggleSection("notifications")}
-          title="Notifications and delivery"
-        />
-        <ListRow
-          accessory={
-            <Pill tone={securitySectionOpen ? "success" : "neutral"}>
-              {securitySectionOpen ? "open" : "closed"}
-            </Pill>
-          }
-          detail="Execution posture, rollout blockers, egress, and recent risk signals."
-          onPress={() => toggleSection("security")}
-          title="Runtime and risk"
-        />
       </Card>
 
       {workspaceSectionOpen ? (
@@ -883,7 +865,7 @@ export default function MoreScreen() {
           <Card>
             <Heading>Provider rollout posture</Heading>
             <Muted>
-              Runtime mode, rollout gates, credential posture, and billing truth all show up here
+              Runtime mode, rollout gates, credential posture, and billing truth show up here
               before anyone spends real tokens.
             </Muted>
             <Divider />
@@ -1007,8 +989,7 @@ export default function MoreScreen() {
           <Card>
             <Heading>Notification devices</Heading>
             <Muted>
-              Keep this phone registered so completed jobs and failures can deep-link back into the
-              exact workspace context.
+              Keep this phone registered so completed jobs and failures can reopen the exact workspace context.
             </Muted>
             <Divider />
             <InlineRow>
@@ -1025,10 +1006,10 @@ export default function MoreScreen() {
             ) : null}
             <InlineRow>
               <ActionButton onPress={() => void retryCurrentDeviceRegistration()} tone="secondary">
-                Retry registration
+                Retry push sync
               </ActionButton>
               <ActionButton onPress={() => void disconnectCurrentDevice()} tone="secondary">
-                Disconnect this device
+                Disconnect
               </ActionButton>
             </InlineRow>
             {currentDeviceRecord ? (
@@ -1075,10 +1056,9 @@ export default function MoreScreen() {
           </Card>
 
           <Card>
-            <Heading>Delivery history</Heading>
+            <Heading>Recent push attempts</Heading>
             <Muted>
-              Recent push delivery attempts stay visible for the selected workspace and this phone,
-              so failures are easier to explain and retry safely.
+              Recent push attempts stay visible for the selected workspace and this phone, so failures are easier to explain and retry safely.
             </Muted>
             <Divider />
             {notificationDeliveries ? (
@@ -1098,7 +1078,7 @@ export default function MoreScreen() {
                 <SectionTitle
                   eyebrow="Workspace"
                   title="Recent deliveries"
-                  detail="Latest notification deliveries for the active workspace."
+                  detail="Latest push attempts for the active workspace."
                 />
                 {workspaceDeliveries.slice(0, 4).map((delivery) => (
                   <Card compact key={delivery.delivery.id}>
@@ -1147,7 +1127,7 @@ export default function MoreScreen() {
                 <SectionTitle
                   eyebrow="Device"
                   title="This phone"
-                  detail="Deliveries targeted at the currently signed-in device session."
+                  detail="Push attempts targeted at the current signed-in device session."
                 />
                 {currentDeviceDeliveries.slice(0, 4).map((delivery) => (
                   <Card compact key={delivery.delivery.id}>

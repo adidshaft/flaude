@@ -308,7 +308,7 @@ export default function RunsScreen() {
       <SectionTitle
         eyebrow="Runs"
         title={getRunScreenTitle(health)}
-        detail="Current job first. Durable history, terminal output, and the next safe action stay easy to reopen."
+        detail="Current run first. Keep the live tail light, then open history only when you need the receipts."
       />
 
       <Card variant="subtle">
@@ -347,7 +347,7 @@ export default function RunsScreen() {
           detail={
             selectedRunNextAction
           }
-          label="Next move"
+          label="Next safe move"
           tone={activeJob ? (activeJobCancelRequested ? "warning" : getJobStatusTone(activeJob.status)) : "neutral"}
           value={getRunProgress(activeJob?.status ?? null)}
         />
@@ -387,9 +387,9 @@ export default function RunsScreen() {
       </Card>
 
       <Card>
-        <Heading>Latest log lines</Heading>
+        <Heading>Live tail</Heading>
         <Muted>
-          Keep the terminal view lightweight by default. Expand only when you need the full recent tail.
+          Keep the terminal light by default. Expand only when you need the full recent tail.
         </Muted>
         <Divider />
         <InlineRow>
@@ -415,9 +415,9 @@ export default function RunsScreen() {
       </Card>
 
       <Card>
-        <Heading>Command composer</Heading>
+        <Heading>New run</Heading>
         <Muted>
-          Short, auditable commands only. Heavy or destructive workflows should move into builds, deploys, or a stronger isolated sandbox tier.
+          Keep commands short and auditable. Heavier or destructive work should move into builds, deploys, or a stronger isolated sandbox tier.
         </Muted>
         <Divider />
         <ListRow
@@ -468,8 +468,8 @@ export default function RunsScreen() {
       </Card>
 
       <Card>
-        <Heading>Recent jobs</Heading>
-        <Muted>Durable job history stays here when you need to switch context, recover work, or explain a failure.</Muted>
+        <Heading>History</Heading>
+        <Muted>Durable run history stays here when you need to switch context, recover work, or explain a failure.</Muted>
         <Divider />
         {visibleJobs.map((job) => (
           <ListRow

@@ -62,6 +62,21 @@ export function normalizeNotificationRegistrationState(input: {
     return localState;
   }
 
+  if (
+    localState.tokenHint &&
+    currentDevice.pushTokenHint &&
+    localState.tokenHint !== currentDevice.pushTokenHint &&
+    (localState.status === "registered" || localState.status === "syncing")
+  ) {
+    return {
+      message:
+        "This phone fetched a different Expo token than the backend device row currently shows. Retry registration to re-pin delivery cleanly.",
+      status: "mismatch" as const,
+      tokenHint: currentDevice.pushTokenHint,
+      updatedAt: latestTimestamp(currentDevice.updatedAt, localState.updatedAt),
+    };
+  }
+
   if (localState.status === "permission_denied" || localState.status === "unsupported") {
     return {
       ...localState,
@@ -73,6 +88,16 @@ export function normalizeNotificationRegistrationState(input: {
   if (localState.status === "syncing") {
     return {
       ...localState,
+      tokenHint: currentDevice.pushTokenHint,
+      updatedAt: latestTimestamp(currentDevice.updatedAt, localState.updatedAt),
+    };
+  }
+
+  if (localState.status === "failed" || localState.status === "unavailable") {
+    return {
+      message:
+        "The last refresh failed locally, but the backend still has an active device row for this phone. Delivery can continue while you retry.",
+      status: "registered" as const,
       tokenHint: currentDevice.pushTokenHint,
       updatedAt: latestTimestamp(currentDevice.updatedAt, localState.updatedAt),
     };

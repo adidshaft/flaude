@@ -415,7 +415,8 @@ Verify:
 - current workspace is visible
 - health/runtime summary is present
 - artifact store, execution posture, and database posture render
-- the `Startup calm` card shows a real boot-ready duration and first-focus timings once you have visited Home/Runs in this session
+- the `Startup calm` card shows real `Ready`, `Router`, `Home`, and `Runs` timings once you have visited Home/Runs in this session
+- the startup card also shows honest `Fonts` and `Session` timing context when those marks exist
 
 ### Security section
 
@@ -469,13 +470,13 @@ Expected:
 
 ## 19. Verify Notification Registration Truth
 
-Open `Controls and settings` and expand `Notifications`.
+Open `More`, then expand `Push on this phone`.
 
 Verify:
 
 1. The current device shows an honest registration state such as `registered`, `syncing`, `permission denied`, `unavailable`, `failed`, `revoked`, or `mismatch`.
 2. If this local environment cannot register an Expo token, the UI explains why instead of claiming success.
-3. Tapping `Retry registration` does not require a sign-out cycle and updates the current device row after refresh.
+3. Tapping `Retry push sync` does not require a sign-out cycle and updates the current device row after refresh.
 4. If you disconnect the current device from the app controls, the device status updates to a revoked posture after refresh.
 
 ### Real device notification pass
@@ -483,18 +484,21 @@ Verify:
 Use a real iPhone or Android device for this section. Simulator-only confidence is not enough.
 
 1. In the sign-in screen, point the app to `http://<YOUR-LAN-IP>:3000`.
-2. Sign in on the real phone and open `More -> Notifications`.
-3. Confirm whether the device reaches `registered` or an explicit environment-limited state such as `unavailable` or `permission denied`.
+2. Sign in on the real phone and open `More -> Push on this phone`.
+3. Confirm whether the device reaches `registered` or an explicit environment-limited state such as `unavailable`, `permission denied`, or `failed`.
 4. If registration is successful, create a run, build, or deploy that emits a notification.
 5. Tap the delivered notification once while the app is foregrounded, once from background, and once after fully killing and reopening the app.
 6. Confirm each tap lands in the most specific related route and does not double-route or reopen the same destination twice.
-7. Use `Disconnect this device`, then `Retry registration`, and confirm the state recovers to a new active row if Expo returns a usable token.
+7. While the matching route is already open, trigger another notification and confirm the app does not surface a duplicate foreground banner for the same context.
+8. Use `Disconnect`, then `Retry push sync`, and confirm the state recovers to a new active row if Expo returns a usable token.
+9. If the app is running on a simulator, confirm the registration copy explicitly says Expo push tokens require a physical device instead of pretending the device is ready.
 
 Expected:
 
 - registration messaging is explicit
 - no silent-success or fake-ready notification state appears
 - notification taps do not double-route
+- foreground push banners do not duplicate work you are already looking at
 - revoked or mismatched device state recovers cleanly through the retry path
 - no signed preview tokens, access tokens, or provider secrets appear in the visible notification routing or delivery copy
 
@@ -502,7 +506,7 @@ Expected:
 
 Do this only if you explicitly want to test credential storage UX.
 
-1. In `Controls and settings`, open `Providers`
+1. In `More`, open `Provider readiness`
 2. Perform step-up first if required
 3. Add a fake key like `sk-test-placeholder`
 
