@@ -34,6 +34,7 @@ import {
   getProviderStatusTone,
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
+import { shouldFetchDetailedChatUsage } from "../../src/lib/query-policy";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
@@ -55,17 +56,23 @@ export default function ChatScreen() {
     staleTime: 45_000,
   });
   const providersQuery = useQuery({
-    enabled: screenActive,
+    enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchProviderCatalog(workspaceId),
     queryKey: ["providerCatalog", workspaceId],
     staleTime: 45_000,
   });
+  const shouldFetchUsageDetail = shouldFetchDetailedChatUsage({
+    jobs: overviewQuery.data?.jobs,
+    runtimeMode: providersQuery.data?.runtimeMode ?? null,
+    screenActive,
+    workspaceId,
+  });
   const usageQuery = useQuery({
-    enabled: screenActive && Boolean(workspaceId),
+    enabled: shouldFetchUsageDetail,
     queryFn: () => api.fetchUsage(workspaceId!),
     queryKey: ["usage", workspaceId],
     refetchInterval: (query) => {
-      if (!screenActive) {
+      if (!shouldFetchUsageDetail) {
         return false;
       }
       const data = query.state.data as
@@ -317,13 +324,25 @@ export default function ChatScreen() {
               : null}
             <MetricGrid>
               <MetricCard
-                detail={usageQuery.isLoading ? "Refreshing spend" : `${formatMoney(Math.max(pendingSpendCents, 0))} pending`}
+                detail={
+                  shouldFetchUsageDetail
+                    ? usageQuery.isLoading
+                      ? "Refreshing spend"
+                      : `${formatMoney(Math.max(pendingSpendCents, 0))} pending`
+                    : "Using overview forecast"
+                }
                 label="Budget left"
                 tone={budgetRemainingCents <= 0 ? "danger" : budgetRemainingCents < 500 ? "warning" : "success"}
                 value={formatMoney(Math.max(budgetRemainingCents, 0))}
               />
               <MetricCard
-                detail={pendingTokens > 0 ? `${formatCompactNumber(pendingTokens)} pending tokens` : "Current estimates"}
+                detail={
+                  shouldFetchUsageDetail
+                    ? pendingTokens > 0
+                      ? `${formatCompactNumber(pendingTokens)} pending tokens`
+                      : "Current estimates"
+                    : "Using overview forecast"
+                }
                 label="Tokens left"
                 tone={tokensRemaining <= 0 ? "danger" : tokensRemaining < 20_000 ? "warning" : "success"}
                 value={formatCompactNumber(Math.max(tokensRemaining, 0))}

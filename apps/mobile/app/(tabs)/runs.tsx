@@ -38,13 +38,17 @@ import {
 import { draftStore } from "../../src/lib/drafts";
 import {
   buildJobSummary,
+  isTerminalJobStatus,
   getJobAttemptSummary,
   getJobRemoteSummary,
   getJobStatusLabel,
   isJobCancelRequested,
-  isTerminalJobStatus,
   summarizeJobEvent,
 } from "../../src/lib/jobs";
+import {
+  getActiveJobRefetchInterval,
+  getJobsListRefetchInterval,
+} from "../../src/lib/query-policy";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
@@ -105,11 +109,8 @@ export default function RunsScreen() {
     queryFn: () => api.fetchJobs(workspaceId!, { limit: 25 }),
     queryKey: ["jobs", workspaceId],
     refetchInterval: (query) => {
-      if (!screenActive) {
-        return false;
-      }
       const data = query.state.data as { jobs?: { status: string }[] } | undefined;
-      return data?.jobs?.some((job) => !isTerminalJobStatus(job.status)) ? 8_000 : false;
+      return getJobsListRefetchInterval(screenActive, data?.jobs);
     },
   });
   const healthQuery = useQuery({
@@ -124,14 +125,12 @@ export default function RunsScreen() {
     queryFn: () => api.fetchJob(activeJobId!),
     queryKey: ["job", activeJobId],
     refetchInterval: (query) => {
-      if (!screenActive) {
-        return false;
-      }
-      if (realtime.status === "connected") {
-        return false;
-      }
       const status = (query.state.data as { job?: { status?: string } } | undefined)?.job?.status ?? null;
-      return status && !isTerminalJobStatus(status) ? 4_000 : false;
+      return getActiveJobRefetchInterval({
+        realtimeConnected: realtime.status === "connected",
+        screenActive,
+        status,
+      });
     },
   });
   const jobEventsQuery = useQuery({
@@ -139,14 +138,12 @@ export default function RunsScreen() {
     queryFn: () => api.fetchJobEvents(activeJobId!),
     queryKey: ["job-events", activeJobId],
     refetchInterval: (query) => {
-      if (!screenActive) {
-        return false;
-      }
-      if (realtime.status === "connected") {
-        return false;
-      }
       const status = (query.state.data as { job?: { status?: string } } | undefined)?.job?.status ?? null;
-      return status && !isTerminalJobStatus(status) ? 4_000 : false;
+      return getActiveJobRefetchInterval({
+        realtimeConnected: realtime.status === "connected",
+        screenActive,
+        status,
+      });
     },
   });
 

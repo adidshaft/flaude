@@ -12,9 +12,10 @@ export default function InboxScreen() {
   const screenActive = useScreenActive();
   const queryClient = useQueryClient();
   const notificationsQuery = useQuery({
-    enabled: screenActive,
+    enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchNotifications(workspaceId),
     queryKey: ["notifications", workspaceId],
+    staleTime: 30_000,
   });
 
   return (

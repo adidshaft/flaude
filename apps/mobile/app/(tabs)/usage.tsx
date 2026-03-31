@@ -26,6 +26,7 @@ import {
   getThresholdTone,
   sortBreakdownRows,
 } from "../../src/lib/usage";
+import { getUsageRefetchInterval } from "../../src/lib/query-policy";
 import { useSessionStore } from "../../src/state/session";
 
 type UsageView = "breakdown" | "ledger";
@@ -41,21 +42,8 @@ export default function UsageScreen() {
     queryFn: () => api.fetchUsage(workspaceId!),
     queryKey: ["usage", workspaceId],
     refetchInterval: (query) => {
-      if (!screenActive) {
-        return false;
-      }
-
       const snapshot = query.state.data as Awaited<ReturnType<typeof api.fetchUsage>> | undefined;
-      const reconciliation = snapshot?.reconciliation;
-      const pendingEntries = reconciliation?.pendingEntries ?? 0;
-      const pendingCost = reconciliation?.pendingEstimatedCostCents ?? 0;
-      const pendingTokens = reconciliation?.pendingEstimatedTokens ?? 0;
-      const costDrift = reconciliation?.costDriftCents ?? 0;
-      const tokenDrift = reconciliation?.tokenDrift ?? 0;
-
-      return pendingEntries > 0 || pendingCost > 0 || pendingTokens > 0 || costDrift > 0 || tokenDrift > 0
-        ? 8_000
-        : false;
+      return getUsageRefetchInterval(screenActive, snapshot?.reconciliation ?? null);
     },
   });
 
