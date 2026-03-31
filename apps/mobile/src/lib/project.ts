@@ -1,0 +1,131 @@
+import type { ApiJob } from "./api";
+
+type ProjectLike = {
+  previewUrl: string | null;
+};
+
+type ProjectActivityPosture = {
+  buildLabel: string;
+  buildTone: "danger" | "neutral" | "primary" | "success" | "warning";
+  deployLabel: string;
+  deployTone: "danger" | "neutral" | "primary" | "success" | "warning";
+  previewDetail: string;
+  previewLabel: string;
+  previewTone: "danger" | "neutral" | "primary" | "success" | "warning";
+};
+
+function sortJobsByCreatedAt(jobs: ApiJob[]) {
+  return [...jobs].sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
+}
+
+function getLatestJobOfType(jobs: ApiJob[], type: "build" | "deploy") {
+  return sortJobsByCreatedAt(jobs).find((job) => job.type === type) ?? null;
+}
+
+function getJobLabel(job: ApiJob | null, typeLabel: "Build" | "Deploy") {
+  if (!job) {
+    return `${typeLabel} not started`;
+  }
+
+  if (job.status === "running" || job.status === "queued" || job.status === "canceling") {
+    return `${typeLabel} ${job.status.replaceAll("_", " ")}`;
+  }
+
+  if (job.status === "succeeded") {
+    return `${typeLabel} ready`;
+  }
+
+  return `${typeLabel} needs review`;
+}
+
+function getJobTone(job: ApiJob | null): ProjectActivityPosture["buildTone"] {
+  if (!job) {
+    return "neutral";
+  }
+
+  if (job.status === "succeeded") {
+    return "success";
+  }
+  if (job.status === "queued" || job.status === "running" || job.status === "canceling") {
+    return "warning";
+  }
+  if (job.status === "failed" || job.status === "timed_out" || job.status === "blocked_by_policy") {
+    return "danger";
+  }
+
+  return "neutral";
+}
+
+export function getProjectJobs(jobs: ApiJob[] | null | undefined, projectId: string) {
+  return sortJobsByCreatedAt((jobs ?? []).filter((job) => job.projectId === projectId));
+}
+
+export function buildProjectActivityPosture(project: ProjectLike, jobs: ApiJob[] | null | undefined): ProjectActivityPosture {
+  const buildJob = getLatestJobOfType(jobs ?? [], "build");
+  const deployJob = getLatestJobOfType(jobs ?? [], "deploy");
+  const hasPreview = Boolean(project.previewUrl);
+
+  if (buildJob && (buildJob.status === "queued" || buildJob.status === "running" || buildJob.status === "canceling")) {
+    return {
+      buildLabel: getJobLabel(buildJob, "Build"),
+      buildTone: getJobTone(buildJob),
+      deployLabel: getJobLabel(deployJob, "Deploy"),
+      deployTone: getJobTone(deployJob),
+      previewDetail: hasPreview
+        ? "An older preview is still available while a newer build is in flight."
+        : "A preview is being prepared. Open Runs for the live build state if this takes longer than expected.",
+      previewLabel: hasPreview ? "Preview updating" : "Preview building",
+      previewTone: "warning",
+    };
+  }
+
+  if (deployJob && (deployJob.status === "queued" || deployJob.status === "running" || deployJob.status === "canceling")) {
+    return {
+      buildLabel: getJobLabel(buildJob, "Build"),
+      buildTone: getJobTone(buildJob),
+      deployLabel: getJobLabel(deployJob, "Deploy"),
+      deployTone: getJobTone(deployJob),
+      previewDetail: hasPreview
+        ? "The last settled preview is still openable while deploy finishes."
+        : "Deploy work is active, but no preview has settled for this project yet.",
+      previewLabel: hasPreview ? "Preview ready" : "Waiting on preview",
+      previewTone: hasPreview ? "success" : "warning",
+    };
+  }
+
+  if (buildJob && buildJob.status !== "succeeded" && !hasPreview) {
+    return {
+      buildLabel: getJobLabel(buildJob, "Build"),
+      buildTone: getJobTone(buildJob),
+      deployLabel: getJobLabel(deployJob, "Deploy"),
+      deployTone: getJobTone(deployJob),
+      previewDetail:
+        buildJob.errorMessage?.trim() ||
+        "The last build did not settle a preview. Reopen Runs before retrying from mobile.",
+      previewLabel: "Preview unavailable",
+      previewTone: "danger",
+    };
+  }
+
+  if (hasPreview) {
+    return {
+      buildLabel: getJobLabel(buildJob, "Build"),
+      buildTone: getJobTone(buildJob),
+      deployLabel: getJobLabel(deployJob, "Deploy"),
+      deployTone: getJobTone(deployJob),
+      previewDetail: "Open the latest settled preview from this device. The signed URL itself stays redacted in the UI.",
+      previewLabel: "Preview ready",
+      previewTone: "success",
+    };
+  }
+
+  return {
+    buildLabel: getJobLabel(buildJob, "Build"),
+    buildTone: getJobTone(buildJob),
+    deployLabel: getJobLabel(deployJob, "Deploy"),
+    deployTone: getJobTone(deployJob),
+    previewDetail: "No preview has settled yet. Build first, then deploy only when the preview looks right.",
+    previewLabel: "No preview yet",
+    previewTone: "neutral",
+  };
+}

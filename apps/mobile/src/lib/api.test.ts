@@ -19,6 +19,8 @@ vi.mock("../state/session", () => ({
 describe("mobile api delivery history", () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
+    sessionState.clearSession.mockReset();
+    sessionState.setSession.mockReset();
   });
 
   it("fetches delivery history for the selected workspace", async () => {
@@ -468,5 +470,51 @@ describe("mobile api delivery history", () => {
       message: "Fresh step-up auth is required for this action.",
       status: 403,
     });
+  });
+
+  it("clears the local session when refresh is unavailable", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+    });
+    sessionState.refreshToken = null as unknown as string;
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    await expect(api.fetchMe()).rejects.toMatchObject({
+      code: "auth_expired",
+      status: 401,
+    });
+    expect(sessionState.clearSession).toHaveBeenCalledWith("Session expired. Sign in again to keep working.");
+    sessionState.refreshToken = "refresh-token";
+  });
+
+  it("surfaces the refresh endpoint message when the session has expired", async () => {
+    sessionState.refreshToken = "refresh-token";
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+      })
+      .mockResolvedValueOnce({
+        json: async () => ({
+          error: {
+            message: "Refresh token is no longer valid.",
+          },
+        }),
+        ok: false,
+        status: 401,
+      });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    await expect(api.fetchMe()).rejects.toMatchObject({
+      code: "auth_expired",
+      message: "Refresh token is no longer valid.",
+      status: 401,
+    });
+    expect(sessionState.clearSession).toHaveBeenCalledWith("Refresh token is no longer valid.");
   });
 });

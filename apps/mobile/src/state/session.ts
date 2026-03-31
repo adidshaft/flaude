@@ -34,6 +34,7 @@ type SessionState = {
   notificationRegistration: NotificationRegistrationState;
   notificationRegistrationSyncNonce: number;
   refreshToken: string | null;
+  sessionNotice: string | null;
   sessionId: string | null;
   user: {
     email: string;
@@ -42,13 +43,14 @@ type SessionState = {
     role: string;
   } | null;
   bootstrap: () => Promise<void>;
-  clearSession: () => Promise<void>;
+  clearSession: (reason?: string | null) => Promise<void>;
   requestNotificationRegistrationSync: () => void;
   setApiBaseUrl: (value: string) => void;
   setCurrentWorkspaceId: (value: string | null) => void;
   setHydrated: (value: boolean) => void;
   setNotificationRegistration: (value: Partial<NotificationRegistrationState>) => void;
   setSession: (tokens: Tokens, extras: { currentWorkspaceId?: string | null; user?: SessionState["user"] }) => Promise<void>;
+  setSessionNotice: (value: string | null) => void;
   setUser: (value: SessionState["user"]) => void;
 };
 
@@ -74,6 +76,7 @@ export const useSessionStore = create<SessionState>()(
       },
       notificationRegistrationSyncNonce: 0,
       refreshToken: null,
+      sessionNotice: null,
       sessionId: null,
       user: null,
       bootstrap: async () => {
@@ -88,7 +91,7 @@ export const useSessionStore = create<SessionState>()(
         }
         set({ hasHydrated: true });
       },
-      clearSession: async () => {
+      clearSession: async (reason = null) => {
         await SecureStore.deleteItemAsync(TOKENS_KEY);
         set({
           accessToken: null,
@@ -101,6 +104,7 @@ export const useSessionStore = create<SessionState>()(
           },
           notificationRegistrationSyncNonce: 0,
           refreshToken: null,
+          sessionNotice: reason,
           sessionId: null,
           user: null,
         });
@@ -112,6 +116,7 @@ export const useSessionStore = create<SessionState>()(
       setApiBaseUrl: (value) => set({ apiBaseUrl: value.trim() }),
       setCurrentWorkspaceId: (value) => set({ currentWorkspaceId: value }),
       setHydrated: (value) => set({ hasHydrated: value }),
+      setSessionNotice: (value) => set({ sessionNotice: value }),
       setNotificationRegistration: (value) =>
         set((state) => {
           const nextRegistration = {
@@ -139,6 +144,7 @@ export const useSessionStore = create<SessionState>()(
           accessToken: tokens.accessToken,
           currentWorkspaceId: extras.currentWorkspaceId ?? get().currentWorkspaceId,
           refreshToken: tokens.refreshToken,
+          sessionNotice: null,
           sessionId: tokens.sessionId,
           user: extras.user ?? get().user,
         });

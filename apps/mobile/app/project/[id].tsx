@@ -11,12 +11,15 @@ import {
   InlineRow,
   ListRow,
   Muted,
+  NoticeCard,
   Pill,
   Screen,
   SectionTitle,
 } from "../../src/components/primitives";
 import { api, buildArtifactUrl, createNonce, type RequestError } from "../../src/lib/api";
 import { formatRelativeTime } from "../../src/lib/dashboard";
+import { getProjectActionLabel, getProjectPreviewState, getProjectRelatedJobs } from "../../src/lib/project-detail";
+import { getFreshnessState, getSurfaceErrorSummary } from "../../src/lib/surface-feedback";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 
@@ -44,6 +47,12 @@ export default function ProjectDetailScreen() {
     enabled: screenActive && Boolean(params.id),
     queryFn: () => api.fetchProject(params.id),
     queryKey: ["project", params.id],
+    staleTime: 30_000,
+  });
+  const jobsQuery = useQuery({
+    enabled: screenActive && Boolean(workspaceId),
+    queryFn: () => api.fetchJobs(workspaceId!, { limit: 12 }),
+    queryKey: ["jobs", workspaceId],
     staleTime: 30_000,
   });
   const selectedPathForQuery =
@@ -106,28 +115,59 @@ export default function ProjectDetailScreen() {
     fileQuery.data?.file.content !== undefined &&
     draftContent !== fileQuery.data.file.content;
   const previewUrl = projectQuery.data?.project.previewUrl ? buildArtifactUrl(projectQuery.data.project.previewUrl) : null;
-  const previewStatus = previewUrl
-    ? "Preview is ready to open from this device."
-    : "No preview URL yet.";
+  const relatedJobs = getProjectRelatedJobs(params.id, jobsQuery.data?.jobs ?? []);
+  const previewSummary = getProjectPreviewState(projectQuery.data?.project ?? null, relatedJobs);
+  const latestProjectJob = relatedJobs[0] ?? null;
+  const projectFreshness = getFreshnessState(projectQuery.dataUpdatedAt);
+  const fileFreshness = getFreshnessState(fileQuery.dataUpdatedAt);
+  const projectErrorSummary = projectQuery.error ? getSurfaceErrorSummary(projectQuery.error) : null;
+  const fileErrorSummary = fileQuery.error ? getSurfaceErrorSummary(fileQuery.error) : null;
 
   return (
     <Screen>
       <SectionTitle
         eyebrow="Project"
         title={projectQuery.data?.project.name ?? "Loading project"}
-        detail="Files, preview, build, and deploy stay attached to a durable project record so the mobile app can always rehydrate state from the backend."
+        detail="Files, preview posture, build state, and deploy history stay attached to a durable project record so the phone can reopen honest state after interruption."
       />
+
+      {projectQuery.isLoading ? (
+        <NoticeCard title="Loading project" tone="primary">
+          Pulling files, artifacts, and preview posture for this project.
+        </NoticeCard>
+      ) : null}
+      {projectErrorSummary ? (
+        <NoticeCard
+          action={
+            <ActionButton onPress={() => void projectQuery.refetch()} size="compact" tone="secondary">
+              Retry project
+            </ActionButton>
+          }
+          title={projectErrorSummary.title}
+          tone={projectErrorSummary.tone}
+        >
+          {projectErrorSummary.detail}
+        </NoticeCard>
+      ) : null}
 
       <Card variant="raised">
         <InlineRow>
-          <Pill tone={previewUrl ? "success" : "neutral"}>{previewUrl ? "preview ready" : "no preview yet"}</Pill>
+          <Pill tone={previewSummary.tone}>{previewSummary.label}</Pill>
           <Pill tone={projectQuery.data?.files.length ? "primary" : "neutral"}>
             {projectQuery.data?.files.length ?? 0} files
           </Pill>
-          {selectedFile ? <Pill tone="neutral">{selectedFile.path}</Pill> : null}
+          <Pill tone={projectFreshness.tone}>{projectFreshness.label}</Pill>
+          {projectQuery.isFetching && projectQuery.data ? <Pill tone="primary">refreshing</Pill> : null}
         </InlineRow>
         <Heading level={1}>Preview and actions</Heading>
-        <Muted>{previewStatus}</Muted>
+        <Muted>{previewSummary.detail}</Muted>
+        <Muted>{projectFreshness.detail}</Muted>
+        {latestProjectJob ? (
+          <Muted>
+            Latest project job: {latestProjectJob.type} {latestProjectJob.status.replaceAll("_", " ")}{" "}
+            {formatRelativeTime(latestProjectJob.createdAt)}.
+          </Muted>
+        ) : null}
         {statusMessage ? <Muted>{statusMessage}</Muted> : null}
         <ActionButton disabled={Boolean(busyAction) || !previewUrl} onPress={() => (previewUrl ? void Linking.openURL(previewUrl) : undefined)}>
           Open preview
@@ -158,7 +198,7 @@ export default function ProjectDetailScreen() {
             size="compact"
             tone="secondary"
           >
-            {busyAction === "build" ? "Building..." : "Build preview"}
+            {busyAction === "build" ? "Building..." : getProjectActionLabel("build", relatedJobs)}
           </ActionButton>
           <ActionButton
             disabled={busyAction !== null}
@@ -185,9 +225,35 @@ export default function ProjectDetailScreen() {
             size="compact"
             tone="secondary"
           >
-            {busyAction === "deploy" ? "Deploying..." : "Deploy artifact"}
+            {busyAction === "deploy" ? "Deploying..." : getProjectActionLabel("deploy", relatedJobs)}
           </ActionButton>
         </InlineRow>
+      </Card>
+
+      <Card>
+        <InlineRow>
+          <Heading>Recent project activity</Heading>
+          <Pill tone={latestProjectJob && latestProjectJob.status === "succeeded" ? "success" : latestProjectJob ? "warning" : "neutral"}>
+            {latestProjectJob ? latestProjectJob.status.replaceAll("_", " ") : "quiet"}
+          </Pill>
+        </InlineRow>
+        <Muted>
+          Build and deploy history stays here so the phone can tell the difference between not started, still running, failed, and preview ready.
+        </Muted>
+        {relatedJobs.slice(0, 3).map((job) => (
+          <ListRow
+            key={job.id}
+            detail={`${job.type.replaceAll("_", " ")} · ${formatRelativeTime(job.createdAt)}`}
+            onPress={() =>
+              router.push({
+                pathname: "/(tabs)/runs",
+                params: { jobId: job.id },
+              })
+            }
+            title={job.status.replaceAll("_", " ")}
+          />
+        ))}
+        {!relatedJobs.length ? <Muted>No build or deploy work has landed for this project yet.</Muted> : null}
       </Card>
 
       <Card compact>
@@ -220,7 +286,7 @@ export default function ProjectDetailScreen() {
       {lane === "files" ? (
         <Card>
           <Heading>Files</Heading>
-          <Muted>File paths load first. The editor fetches the selected file body only when you open it.</Muted>
+          <Muted>File paths load first. The editor fetches body content only when you open a file, which keeps the project screen lighter on a phone.</Muted>
           {projectQuery.data?.files.map((file) => (
             <ListRow
               key={file.id}
@@ -240,18 +306,44 @@ export default function ProjectDetailScreen() {
               titleMono
             />
           ))}
-          {!projectQuery.data?.files.length ? <Muted>No files yet.</Muted> : null}
+          {!projectQuery.data?.files.length ? (
+            <NoticeCard title="No files yet" tone="warning">
+              This project record exists, but there are no files to inspect from mobile yet.
+            </NoticeCard>
+          ) : null}
         </Card>
       ) : (
         <>
           <Card>
-            <Heading>Editor</Heading>
-            {selectedFile ? <Muted mono>{selectedFile.path}</Muted> : <Muted>Select a file to edit.</Muted>}
-            {selectedFile && !fileQuery.isLoading && !hasUnsavedChanges ? (
-              <Muted>No local edits yet.</Muted>
+          <Heading>Editor</Heading>
+          {selectedFile ? <Muted mono>{selectedFile.path}</Muted> : <Muted>Select a file to edit.</Muted>}
+          {selectedFile ? (
+            <InlineRow>
+              <Pill tone={fileFreshness.tone}>{fileFreshness.label}</Pill>
+              {fileQuery.isFetching && fileQuery.data ? <Pill tone="primary">refreshing</Pill> : null}
+            </InlineRow>
+          ) : null}
+          {selectedFile && !fileQuery.isLoading && !hasUnsavedChanges ? (
+            <Muted>No local edits yet.</Muted>
+          ) : null}
+            {fileQuery.isLoading ? (
+              <NoticeCard title="Loading file" tone="primary">
+                Pulling the latest file body for this path.
+              </NoticeCard>
             ) : null}
-            {fileQuery.isLoading ? <Muted>Loading file content...</Muted> : null}
-            {fileQuery.error instanceof Error ? <Muted>{fileQuery.error.message}</Muted> : null}
+            {fileErrorSummary ? (
+              <NoticeCard
+                action={
+                  <ActionButton onPress={() => void fileQuery.refetch()} size="compact" tone="secondary">
+                    Retry file
+                  </ActionButton>
+                }
+                title={fileErrorSummary.title}
+                tone={fileErrorSummary.tone}
+              >
+                {fileErrorSummary.detail}
+              </NoticeCard>
+            ) : null}
             {selectedFile && fileQuery.data?.file ? (
               <Field multiline onChangeText={setDraftContent} style={{ minHeight: 260, textAlignVertical: "top" }} value={draftContent} />
             ) : null}

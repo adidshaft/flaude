@@ -12,6 +12,7 @@ import {
   MetricCard,
   MetricGrid,
   Muted,
+  NoticeCard,
   Pill,
   ProgressBar,
   Screen,
@@ -317,6 +318,25 @@ export default function RunsScreen() {
         detail="Current run first. Keep the live tail light, then open history only when you need the receipts."
       />
 
+      {!workspaceId ? (
+        <NoticeCard title="Workspace unavailable" tone="warning">
+          Pick a workspace before submitting or reviewing runs.
+        </NoticeCard>
+      ) : null}
+      {jobsQuery.error instanceof Error ? (
+        <NoticeCard
+          action={
+            <ActionButton onPress={() => void jobsQuery.refetch()} size="compact" tone="secondary">
+              Retry runs
+            </ActionButton>
+          }
+          title="Runs unavailable"
+          tone="danger"
+        >
+          {jobsQuery.error.message}
+        </NoticeCard>
+      ) : null}
+
       <Card variant="raised">
         <InlineRow>
           <Pill tone={selectedRunStateTone}>
@@ -403,6 +423,11 @@ export default function RunsScreen() {
           {mergedEvents.length ? <Pill tone="neutral">{mergedEvents.length} lines</Pill> : null}
           {canceling ? <Muted>Canceling...</Muted> : null}
         </InlineRow>
+        {realtime.status === "reconnecting" || realtime.status === "offline" ? (
+          <NoticeCard title={getRealtimeStatusLabel(realtime.status)} tone={getRealtimeStatusTone(realtime.status)}>
+            {getRealtimeStatusDescription(realtime.status)}
+          </NoticeCard>
+        ) : null}
         <TerminalPanel>
           {visibleEvents.map((event) => (
             <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
@@ -459,7 +484,11 @@ export default function RunsScreen() {
               />
             ))
           : null}
-        {!overviewQuery.data?.projects.length ? <Muted>No projects available yet.</Muted> : null}
+        {!overviewQuery.data?.projects.length ? (
+          <NoticeCard title="No projects yet" tone="warning">
+            Create or seed a project before sending commands from mobile.
+          </NoticeCard>
+        ) : null}
         {!composerRestored ? <Muted>Restoring your last run command for this workspace.</Muted> : null}
         <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Command to run in the sandbox" value={command} />
         <InlineRow>
@@ -503,7 +532,11 @@ export default function RunsScreen() {
             {showAllJobs ? "Show fewer jobs" : `Show all ${jobsQuery.data?.jobs.length ?? 0} jobs`}
           </ActionButton>
         ) : null}
-        {!jobsQuery.data?.jobs.length ? <Muted>No queued or recent jobs.</Muted> : null}
+        {!jobsQuery.data?.jobs.length ? (
+          <NoticeCard title="No recent runs" tone="neutral">
+            Durable run history will appear here after the first queued command, build, or deploy.
+          </NoticeCard>
+        ) : null}
       </Card>
     </Screen>
   );

@@ -1,8 +1,9 @@
-import { Tabs } from "expo-router";
+import { Redirect, Tabs } from "expo-router";
 import { useCallback, useEffect } from "react";
 import { Feather } from "@expo/vector-icons";
 import { Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useStartupMetricsStore } from "../../src/lib/startup-metrics";
+import { useSessionStore } from "../../src/state/session";
 import { useThemeStore } from "../../src/theme/store";
 
 const TAB_META: Record<string, { icon: keyof typeof Feather.glyphMap; label: string }> = {
@@ -113,13 +114,20 @@ function FloatingTabBar({ state, navigation }: any) {
 
 export default function TabsLayout() {
   const markStartup = useStartupMetricsStore((state) => state.mark);
+  const accessToken = useSessionStore((state) => state.accessToken);
+  const currentWorkspaceId = useSessionStore((state) => state.currentWorkspaceId);
 
   useEffect(() => {
     markStartup("tabs_layout_mounted");
   }, [markStartup]);
 
+  if (!accessToken) {
+    return <Redirect href="/sign-in" />;
+  }
+
   return (
     <Tabs
+      key={currentWorkspaceId ?? "no-workspace"}
       detachInactiveScreens
       screenOptions={{
         freezeOnBlur: true,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { router } from "expo-router";
-import { ActivityIndicator, Text, View } from "react-native";
-import { ActionButton, Field, MonoText, Muted, Screen } from "../src/components/primitives";
+import { Text, View } from "react-native";
+import { ActionButton, Field, Muted, Screen } from "../src/components/primitives";
 import { api } from "../src/lib/api";
 import { useSessionStore } from "../src/state/session";
 
@@ -9,6 +9,8 @@ export default function SignInScreen() {
   const deviceId = useSessionStore((state) => state.deviceId);
   const setApiBaseUrl = useSessionStore((state) => state.setApiBaseUrl);
   const setSession = useSessionStore((state) => state.setSession);
+  const sessionNotice = useSessionStore((state) => state.sessionNotice);
+  const setSessionNotice = useSessionStore((state) => state.setSessionNotice);
   const setUser = useSessionStore((state) => state.setUser);
   const apiBaseUrl = useSessionStore((state) => state.apiBaseUrl);
 
@@ -29,6 +31,7 @@ export default function SignInScreen() {
           ? await api.login({ deviceId, email, password })
           : await api.register({ deviceId, email, name, password });
 
+      setSessionNotice(null);
       await setSession(response.tokens, {
         currentWorkspaceId: response.currentWorkspaceId,
         user: response.user,
@@ -62,6 +65,7 @@ export default function SignInScreen() {
 
         {/* Bottom: Minimal Form and Actions */}
         <View style={{ gap: 16, paddingBottom: 48 }}>
+          {sessionNotice ? <Text style={{ color: "#f0b86d", fontWeight: "600" }}>{sessionNotice}</Text> : null}
           {error ? <Text style={{ color: "#FF4141", fontWeight: "600" }}>{error}</Text> : null}
           
           <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-end" }}>

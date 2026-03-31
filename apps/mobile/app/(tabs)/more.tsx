@@ -514,8 +514,11 @@ export default function MoreScreen() {
   }
 
   async function signOut() {
-    await api.revokeCurrentNotificationDevice().catch(() => undefined);
-    await clearSession();
+    await Promise.all([
+      api.logout().catch(() => undefined),
+      api.revokeCurrentNotificationDevice().catch(() => undefined),
+    ]);
+    await clearSession("Signed out on this device.");
     setCurrentWorkspaceId(null);
     setNotificationRegistration({
       message: null,
@@ -525,6 +528,46 @@ export default function MoreScreen() {
     setUser(null);
     queryClient.clear();
     router.replace("/sign-in");
+  }
+
+  async function switchWorkspace(nextWorkspaceId: string) {
+    if (!nextWorkspaceId || nextWorkspaceId === workspaceId) {
+      return;
+    }
+
+    setCurrentWorkspaceId(nextWorkspaceId);
+    setAdminMessage("Switched workspace. Clearing stale project, run, usage, and provider state for this device.");
+    setNotificationRegistration({
+      message: "Syncing this device with the selected workspace.",
+      status: "syncing",
+      tokenHint: null,
+    });
+    requestNotificationRegistrationSync();
+    await Promise.all([
+      queryClient.removeQueries({
+        predicate: (query) =>
+          [
+            "adminRuntimePosture",
+            "adminWorkspace",
+            "job",
+            "job-events",
+            "jobs",
+            "notificationDeliveries",
+            "notifications",
+            "overview",
+            "project",
+            "project-file",
+            "providerCatalog",
+            "providerKeys",
+            "riskEvents",
+            "usage",
+          ].includes(String(query.queryKey[0] ?? "")),
+      }),
+      queryClient.invalidateQueries({ queryKey: ["me"] }),
+      queryClient.invalidateQueries({ queryKey: ["notificationDevices"] }),
+      queryClient.invalidateQueries({ queryKey: ["health"] }),
+    ]);
+    router.replace("/(tabs)");
   }
 
   async function disconnectCurrentDevice() {
@@ -623,6 +666,7 @@ export default function MoreScreen() {
         </InlineRow>
         <Heading level={1}>{currentWorkspace?.name ?? "No workspace selected"}</Heading>
         <Muted>{meQuery.data?.user.email ?? "Signed in"}</Muted>
+        {meQuery.data?.session ? <Muted>Session device {meQuery.data.session.deviceId}</Muted> : null}
         <Muted>{getExecutionRuntimeDescription(health)}</Muted>
         <MetricGrid>
           <MetricCard
@@ -769,7 +813,7 @@ export default function MoreScreen() {
             {otherWorkspaces.map((workspace) => (
               <ActionButton
                 key={workspace.id}
-                onPress={() => setCurrentWorkspaceId(workspace.id)}
+                onPress={() => void switchWorkspace(workspace.id)}
                 tone="secondary"
               >
                 Switch to {workspace.name}

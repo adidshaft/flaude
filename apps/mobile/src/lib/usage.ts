@@ -24,6 +24,23 @@ type UsageThresholds = {
   tokensRemaining: number;
 };
 
+type UsageReconciliationLike = {
+  costDriftCents: number;
+  pendingEntries: number;
+  pendingEstimatedCostCents: number;
+  pendingEstimatedTokens: number;
+  settledEntries: number;
+  tokenDrift: number;
+} | null;
+
+type UsageEntryLike = {
+  actualCostCents: number;
+  category: string;
+  estimateCostCents: number;
+  metadata: Record<string, unknown>;
+  status: string;
+};
+
 export function formatCurrencyCents(cents: number) {
   return `$${(Math.max(cents, 0) / 100).toFixed(2)}`;
 }
@@ -70,6 +87,88 @@ export function buildUsageHeadline(summary: UsageSummaryLike, thresholds: UsageT
   }
 
   return `${formatCurrencyCents(thresholds.budgetRemainingCents)} left today · ${thresholds.tokensRemaining.toLocaleString()} tokens left`;
+}
+
+export function describeUsageSettlement(summary: UsageSummaryLike, reconciliation: {
+  costDriftCents?: number;
+  pendingEntries?: number;
+  pendingEstimatedCostCents?: number;
+  pendingEstimatedTokens?: number;
+  settledEntries?: number;
+  tokenDrift?: number;
+} | null) {
+  if (!summary || !reconciliation) {
+    return "Settled cost appears after the first completed job. Pending estimates stay separate until the ledger settles them.";
+  }
+
+  const pendingEntries = reconciliation.pendingEntries ?? 0;
+  const pendingCost = reconciliation.pendingEstimatedCostCents ?? 0;
+  const driftCost = reconciliation.costDriftCents ?? 0;
+  const pendingTokens = reconciliation.pendingEstimatedTokens ?? 0;
+
+  if (pendingEntries <= 0 && pendingCost <= 0 && driftCost <= 0 && pendingTokens <= 0) {
+    return "Ledger is clear. Settled totals match the current finished work.";
+  }
+
+  return `${formatCurrencyCents(summary.settledCostCents)} settled so far · ${formatCurrencyCents(pendingCost)} still pending across ${pendingEntries} unsettled job${pendingEntries === 1 ? "" : "s"}.`;
+}
+
+export function getUsageEntryTruthLabel(entry: {
+  actualCostCents: number;
+  estimateCostCents: number;
+  status: string;
+}) {
+  if (entry.status === "settled") {
+    return `${formatCurrencyCents(entry.actualCostCents)} settled`;
+  }
+
+  return `${formatCurrencyCents(entry.estimateCostCents)} estimated`;
+}
+
+export function buildUsageSettlementSummary(reconciliation: UsageReconciliationLike | null) {
+  if (!reconciliation) {
+    return "Settlement detail appears after the first estimated or settled entry.";
+  }
+
+  if (
+    reconciliation.pendingEntries <= 0 &&
+    reconciliation.pendingEstimatedCostCents <= 0 &&
+    reconciliation.costDriftCents <= 0 &&
+    reconciliation.tokenDrift <= 0
+  ) {
+    return "All visible usage is settled. No pending provider estimates are waiting to reconcile.";
+  }
+
+  const parts = [
+    `${reconciliation.pendingEntries.toLocaleString()} pending entries`,
+    `${formatCurrencyCents(reconciliation.pendingEstimatedCostCents)} still estimated`,
+  ];
+  if (reconciliation.costDriftCents > 0) {
+    parts.push(`${formatCurrencyCents(reconciliation.costDriftCents)} drift`);
+  }
+
+  return parts.join(" · ");
+}
+
+export function getUsageEntryStatusLabel(entry: UsageEntryLike) {
+  if (entry.status === "settled") {
+    return "Settled";
+  }
+
+  if (entry.status === "estimated") {
+    const settlementSource = String(entry.metadata.settlementSource ?? "");
+    return settlementSource === "estimated_fallback" ? "Estimated fallback" : "Pending settlement";
+  }
+
+  return entry.status.replaceAll("_", " ");
+}
+
+export function getUsageEntryAmountLabel(entry: UsageEntryLike) {
+  if (entry.status === "settled") {
+    return `${formatCurrencyCents(entry.actualCostCents)} settled`;
+  }
+
+  return `${formatCurrencyCents(entry.estimateCostCents)} estimated`;
 }
 
 function clampRatio(value: number, total: number) {

@@ -395,7 +395,11 @@ async function refreshSession() {
     try {
       const state = useSessionStore.getState();
       if (!state.refreshToken) {
-        throw new Error("Session refresh is unavailable.");
+        await state.clearSession("Session expired. Sign in again to keep working.");
+        const error = new Error("Session refresh is unavailable.") as RequestError;
+        error.code = "auth_expired";
+        error.status = 401;
+        throw error;
       }
 
       const response = await fetch(buildUrl("/v1/auth/refresh"), {
@@ -410,11 +414,17 @@ async function refreshSession() {
       });
 
       if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as
+          | { error?: { message?: string } }
+          | null;
         if (response.status === 401 || response.status === 403) {
-          await state.clearSession();
+          await state.clearSession(payload?.error?.message ?? "Session expired. Sign in again to keep working.");
         }
 
-        const error = new Error(`Session refresh failed with ${response.status}.`) as RequestError;
+        const error = new Error(
+          payload?.error?.message ?? `Session refresh failed with ${response.status}.`,
+        ) as RequestError;
+        error.code = response.status === 401 || response.status === 403 ? "auth_expired" : undefined;
         error.status = response.status;
         error.retryable = response.status >= 500;
         throw error;
@@ -444,6 +454,7 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
     });
   } catch (error) {
     const requestError = error instanceof Error ? error : new Error("Network request failed.");
+    (requestError as RequestError).code = "network_unavailable";
     (requestError as RequestError).retryable = true;
     throw requestError;
   }
@@ -453,15 +464,26 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
     return request<T>(path, options, false);
   }
 
+  const payload = (await response.json().catch(() => null)) as
+    | { error?: { code?: string; details?: Record<string, unknown>; message?: string } }
+    | null;
+
+  if (response.status === 401 && options.withAuth !== false) {
+    await useSessionStore
+      .getState()
+      .clearSession(payload?.error?.message ?? "Session expired. Sign in again to keep working.");
+  }
+
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as
-      | { error?: { code?: string; details?: Record<string, unknown>; message?: string } }
-      | null;
     const error = new Error(payload?.error?.message ?? `Request failed with ${response.status}`) as RequestError;
     error.code = payload?.error?.code;
     error.details = payload?.error?.details ?? null;
     error.retryable = response.status >= 500 || response.status === 429;
     error.status = response.status;
+
+    if (response.status === 401 && error.code === "auth_expired") {
+      error.message = "Your session expired on this device. Sign in again to keep working.";
+    }
     throw error;
   }
 
@@ -509,6 +531,12 @@ export const api = {
   fetchMe: () =>
     request<{
       currentWorkspaceId: string | null;
+      session: {
+        deviceId: string;
+        expiresAt: string;
+        sessionId: string;
+        stepUpUntil: string | null;
+      };
       user: { email: string; id: string; name: string; role: string };
       workspaces: Array<{ id: string; name: string; status: string }>;
     }>("/v1/me"),
@@ -627,6 +655,10 @@ export const api = {
       body: input,
       method: "POST",
       withAuth: false,
+    }),
+  logout: () =>
+    request<{ ok: boolean }>("/v1/auth/logout", {
+      method: "POST",
     }),
   markNotificationRead: (notificationId: string) =>
     request<{ ok: boolean }>(`/v1/notifications/${notificationId}/read`, {

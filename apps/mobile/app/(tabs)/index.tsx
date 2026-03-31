@@ -12,6 +12,7 @@ import {
   MetricCard,
   MetricGrid,
   Muted,
+  NoticeCard,
   Pill,
   Screen,
   SectionTitle,
@@ -37,13 +38,14 @@ export default function HomeScreen() {
     }
     return api.fetchOverview(workspaceId);
   };
-  const { data } = useQuery({
+  const overviewQuery = useQuery({
     enabled: screenActive && Boolean(workspaceId),
     queryFn: fetchOverview,
     queryKey: ["overview", workspaceId],
     staleTime: 30_000,
   });
 
+  const { data } = overviewQuery;
   const jobSummary = useMemo(() => summarizeJobs(data?.jobs ?? []), [data?.jobs]);
   const usage = useMemo(() => summarizeUsage(data?.usageSummary ?? null), [data?.usageSummary]);
   const workspaceName = data?.workspace.name ?? "Flaude";
@@ -69,12 +71,38 @@ export default function HomeScreen() {
         detail="A calm snapshot of background work, spend posture, and the next safe mobile action."
       />
 
+      {!workspaceId ? (
+        <NoticeCard title="Workspace unavailable" tone="warning">
+          Sign in again or switch to a workspace from More before using chat, runs, or usage.
+        </NoticeCard>
+      ) : null}
+      {overviewQuery.error instanceof Error ? (
+        <NoticeCard
+          action={
+            <ActionButton onPress={() => void overviewQuery.refetch()} size="compact" tone="secondary">
+              Retry home
+            </ActionButton>
+          }
+          title="Home unavailable"
+          tone="danger"
+        >
+          {overviewQuery.error.message}
+        </NoticeCard>
+      ) : null}
+      {!data && overviewQuery.isLoading ? (
+        <NoticeCard title="Loading workspace" tone="primary">
+          Pulling the latest run, usage, project, and inbox summary for this workspace.
+        </NoticeCard>
+      ) : null}
+
       <Card variant="subtle">
         <InlineRow>
           <Pill tone={workspaceStatus === "active" ? "success" : "warning"}>{workspaceStatus}</Pill>
           <Pill tone={jobSummary.activeCount > 0 ? "warning" : "neutral"}>
             {formatCompactNumber(jobSummary.activeCount)} active runs
           </Pill>
+          {data && !screenActive ? <Pill tone="neutral">paused</Pill> : null}
+          {data && !jobSummary.activeCount && notificationCount === 0 ? <Pill tone="neutral">quiet</Pill> : null}
           {notificationCount ? (
             <Pill tone="primary">{formatCompactNumber(notificationCount)} alerts</Pill>
           ) : null}

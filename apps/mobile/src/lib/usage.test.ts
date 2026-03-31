@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   buildUsageHeadline,
+  buildUsageSettlementSummary,
   calculateUsageProgress,
+  describeUsageSettlement,
   formatCurrencyCents,
+  getUsageEntryAmountLabel,
+  getUsageEntryStatusLabel,
+  getUsageEntryTruthLabel,
   getThresholdTone,
   sortBreakdownRows,
 } from "./usage";
@@ -78,5 +83,82 @@ describe("usage helpers", () => {
         },
       ),
     ).toContain("$7.00");
+  });
+
+  it("describes whether usage is fully settled", () => {
+    expect(
+      buildUsageSettlementSummary({
+        costDriftCents: 0,
+        pendingEntries: 0,
+        pendingEstimatedCostCents: 0,
+        pendingEstimatedTokens: 0,
+        settledEntries: 3,
+        tokenDrift: 0,
+      }),
+    ).toContain("All visible usage is settled");
+
+    expect(
+      buildUsageSettlementSummary({
+        costDriftCents: 12,
+        pendingEntries: 2,
+        pendingEstimatedCostCents: 43,
+        pendingEstimatedTokens: 100,
+        settledEntries: 1,
+        tokenDrift: 9,
+      }),
+    ).toContain("2 pending entries");
+  });
+
+  it("describes settled versus pending cost posture together", () => {
+    expect(
+      describeUsageSettlement(
+        {
+          dailyBudgetCents: 1000,
+          dailyTokenLimit: 1000,
+          estimatedCostCents: 500,
+          estimatedTokens: 400,
+          settledCostCents: 300,
+          settledTokens: 200,
+        },
+        {
+          costDriftCents: 12,
+          pendingEntries: 2,
+          pendingEstimatedCostCents: 43,
+          pendingEstimatedTokens: 100,
+          settledEntries: 1,
+          tokenDrift: 9,
+        },
+      ),
+    ).toContain("$0.43 still pending");
+  });
+
+  it("keeps estimated and settled usage labels distinct", () => {
+    expect(
+      getUsageEntryStatusLabel({
+        actualCostCents: 25,
+        category: "chat",
+        estimateCostCents: 30,
+        metadata: { settlementSource: "estimated_fallback" },
+        status: "estimated",
+      }),
+    ).toBe("Estimated fallback");
+
+    expect(
+      getUsageEntryAmountLabel({
+        actualCostCents: 25,
+        category: "chat",
+        estimateCostCents: 30,
+        metadata: {},
+        status: "estimated",
+      }),
+    ).toBe("$0.30 estimated");
+
+    expect(
+      getUsageEntryTruthLabel({
+        actualCostCents: 25,
+        estimateCostCents: 30,
+        status: "settled",
+      }),
+    ).toBe("$0.25 settled");
   });
 });

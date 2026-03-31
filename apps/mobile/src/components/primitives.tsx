@@ -3,6 +3,7 @@ import {
   type DimensionValue,
   FlatList,
   Pressable,
+  RefreshControl,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -190,18 +191,48 @@ export function Screen({ children }: PropsWithChildren) {
   );
 }
 
+export function RefreshableScreen({
+  children,
+  onRefresh,
+  refreshing = false,
+}: PropsWithChildren<{ onRefresh?: () => void; refreshing?: boolean }>) {
+  const { styles, tokens } = useThemeStyles();
+  const insets = useSafeAreaInsets();
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingBottom: Math.max(insets.bottom + tabBarClearance, 128) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          onRefresh ? <RefreshControl onRefresh={onRefresh} refreshing={refreshing} tintColor={tokens.primaryButton} /> : undefined
+        }
+        showsVerticalScrollIndicator={false}
+      >
+        {children}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
 export function ScreenList<ItemT>({
   data,
   keyExtractor,
   ListEmptyComponent,
   ListHeaderComponent,
+  onRefresh,
   renderItem,
+  refreshing = false,
 }: {
   data: readonly ItemT[];
   keyExtractor: (item: ItemT, index: number) => string;
   ListEmptyComponent?: ReactNode;
   ListHeaderComponent?: ReactNode;
+  onRefresh?: () => void;
   renderItem: ({ item, index }: { index: number; item: ItemT }) => ReactNode;
+  refreshing?: boolean;
 }) {
   const { styles } = useThemeStyles();
   const insets = useSafeAreaInsets();
@@ -217,7 +248,9 @@ export function ScreenList<ItemT>({
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={ListEmptyComponent ? <>{ListEmptyComponent}</> : null}
         ListHeaderComponent={ListHeaderComponent ? <>{ListHeaderComponent}</> : null}
+        onRefresh={onRefresh}
         renderItem={({ index, item }) => <>{renderItem({ index, item })}</>}
+        refreshing={refreshing}
         showsVerticalScrollIndicator={false}
       />
     </SafeAreaView>
@@ -242,6 +275,29 @@ export function Card({
     >
       {children}
     </View>
+  );
+}
+
+export function NoticeCard({
+  action,
+  children,
+  tone = "neutral",
+  title,
+}: PropsWithChildren<{
+  action?: ReactNode;
+  tone?: Tone;
+  title: string;
+}>) {
+  const variant: CardVariant = tone === "neutral" ? "subtle" : "muted";
+
+  return (
+    <Card compact variant={variant}>
+      <InlineRow>
+        <Pill tone={tone}>{title}</Pill>
+      </InlineRow>
+      <Muted>{children}</Muted>
+      {action ? action : null}
+    </Card>
   );
 }
 
@@ -421,6 +477,28 @@ export function BottomDock({ children }: PropsWithChildren) {
 export function Muted({ children, mono = false }: PropsWithChildren<{ mono?: boolean }>) {
   const { styles, textStyles } = useThemeStyles();
   return <Text style={[styles.detail, mono ? textStyles.mono : null]}>{children}</Text>;
+}
+
+export function StateNotice({
+  action,
+  detail,
+  tone = "neutral",
+  title,
+}: {
+  action?: ReactNode;
+  detail: ReactNode;
+  title: ReactNode;
+  tone?: Tone;
+}) {
+  return (
+    <Card compact variant="subtle">
+      <InlineRow>
+        <Pill tone={tone}>{title}</Pill>
+      </InlineRow>
+      <Muted>{detail}</Muted>
+      {action}
+    </Card>
+  );
 }
 
 export function MonoText({ children }: PropsWithChildren) {

@@ -11,6 +11,7 @@ import {
   MetricCard,
   MetricGrid,
   Muted,
+  NoticeCard,
   Pill,
   ProgressBar,
   ScreenList,
@@ -18,11 +19,17 @@ import {
 } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime } from "../../src/lib/dashboard";
+import { getFreshnessState, getSurfaceErrorSummary } from "../../src/lib/surface-feedback";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import {
   buildUsageHeadline,
+  buildUsageSettlementSummary,
   calculateUsageProgress,
+  describeUsageSettlement,
   formatCurrencyCents,
+  getUsageEntryAmountLabel,
+  getUsageEntryStatusLabel,
+  getUsageEntryTruthLabel,
   getThresholdTone,
   sortBreakdownRows,
 } from "../../src/lib/usage";
@@ -37,7 +44,7 @@ export default function UsageScreen() {
   const screenActive = useScreenActive("usage");
   const [showReconciliation, setShowReconciliation] = useState(false);
   const [usageView, setUsageView] = useState<UsageView>("breakdown");
-  const { data } = useQuery({
+  const query = useQuery({
     enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchUsage(workspaceId!),
     queryKey: ["usage", workspaceId],
@@ -47,6 +54,7 @@ export default function UsageScreen() {
     },
   });
 
+  const { data } = query;
   const progress = useMemo(() => calculateUsageProgress(data?.summary ?? null), [data?.summary]);
   const breakdown = useMemo(() => sortBreakdownRows(data?.breakdown ?? []), [data?.breakdown]);
   const recentEntries = useMemo(
@@ -54,6 +62,10 @@ export default function UsageScreen() {
     [data?.entries],
   );
   const usageHeadline = buildUsageHeadline(data?.summary ?? null, data?.thresholds ?? null);
+  const settlementSummary = buildUsageSettlementSummary(data?.reconciliation ?? null);
+  const settlementDetail = describeUsageSettlement(data?.summary ?? null, data?.reconciliation ?? null);
+  const freshness = getFreshnessState(query.dataUpdatedAt);
+  const errorSummary = query.error ? getSurfaceErrorSummary(query.error) : null;
   const listData: UsageListItem[] = usageView === "breakdown" ? breakdown : recentEntries.slice(0, 20);
   const hasSettlementAttention =
     (data?.reconciliation.pendingEntries ?? 0) > 0 ||
@@ -67,16 +79,63 @@ export default function UsageScreen() {
       keyExtractor={(item, index) => ("pendingCount" in item ? item.category : item.id ?? String(index))}
       ListEmptyComponent={
         <Card>
-          <Muted>{usageView === "breakdown" ? "No usage categories yet." : "No settled or pending usage entries yet."}</Muted>
+          <Heading level={3}>{usageView === "breakdown" ? "No usage categories yet" : "No usage entries yet"}</Heading>
+          <Muted>
+            {usageView === "breakdown"
+              ? "This workspace has not produced enough settled work to separate spend by category yet."
+              : "Estimated and settled entries will appear here after the first completed run or chat turn."}
+          </Muted>
         </Card>
       }
       ListHeaderComponent={
         <>
           <SectionTitle
             eyebrow="Usage"
-            title="Budget and token burn"
-            detail="Estimated, pending, and settled usage stay visible together so the workspace can stop before costs get ambiguous."
+            title="Spend and settlement"
+            detail="Settled cost, pending estimates, and token posture stay separate so the mobile view reads like billing truth instead of raw ledger rows."
           />
+
+          {data ? (
+            <NoticeCard
+              action={
+                <ActionButton
+                  onPress={() => void query.refetch()}
+                  size="compact"
+                  tone="secondary"
+                >
+                  Refresh usage
+                </ActionButton>
+              }
+              title={
+                query.isFetching
+                  ? "Refreshing"
+                  : query.isError
+                    ? errorSummary?.title ?? "Usage unavailable"
+                    : hasSettlementAttention
+                      ? "Settlement active"
+                      : "Settled snapshot"
+              }
+              tone={
+                query.isError
+                  ? "danger"
+                  : query.isFetching
+                    ? "primary"
+                    : hasSettlementAttention
+                      ? "warning"
+                      : "success"
+              }
+            >
+              {query.isError
+                ? data
+                  ? `${errorSummary?.detail ?? "Usage could not be loaded right now."} Showing the last durable snapshot below.`
+                  : errorSummary?.detail ?? "Usage could not be loaded right now."
+                : settlementSummary}
+            </NoticeCard>
+          ) : query.isLoading ? (
+            <NoticeCard title="Loading usage" tone="primary">
+              Pulling settled and estimated usage for the active workspace.
+            </NoticeCard>
+          ) : null}
 
           <Card>
             <InlineRow>
@@ -86,9 +145,11 @@ export default function UsageScreen() {
               <Pill tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}>
                 Tokens {data?.thresholds?.tokenState ?? "healthy"}
               </Pill>
+              <Pill tone={freshness.tone}>{freshness.label}</Pill>
             </InlineRow>
-            <Heading level={1}>{formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} spent</Heading>
+            <Heading level={1}>{formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} settled</Heading>
             <Muted>{usageHeadline}</Muted>
+            <Muted>{settlementDetail}</Muted>
             
             <View style={{ marginVertical: 8, gap: 16 }}>
               <ProgressBar
@@ -107,22 +168,22 @@ export default function UsageScreen() {
 
             <MetricGrid>
               <MetricCard
-                detail={`${formatCompactNumber(data?.summary?.estimatedTokens ?? 0)} estimated`}
+                detail={`${formatCompactNumber(data?.summary?.estimatedTokens ?? 0)} forecast across settled and pending work`}
                 label="Settled tokens"
                 tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}
                 value={formatCompactNumber(data?.summary?.settledTokens ?? 0)}
               />
               <MetricCard
-                detail={`${formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} pending jobs`}
-                label="Cost drift"
-                tone={(data?.reconciliation.costDriftCents ?? 0) > 0 ? "warning" : "success"}
-                value={formatCurrencyCents(data?.reconciliation.costDriftCents ?? 0)}
+                detail={`${formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} entries still waiting on settlement`}
+                label="Pending estimates"
+                tone={(data?.reconciliation.pendingEstimatedCostCents ?? 0) > 0 ? "warning" : "success"}
+                value={formatCurrencyCents(data?.reconciliation.pendingEstimatedCostCents ?? 0)}
               />
               <MetricCard
                 detail={`${formatCompactNumber(data?.reconciliation.pendingEstimatedTokens ?? 0)} pending tokens`}
-                label="Pending spend"
-                tone={(data?.reconciliation.pendingEstimatedCostCents ?? 0) > 0 ? "warning" : "neutral"}
-                value={formatCurrencyCents(data?.reconciliation.pendingEstimatedCostCents ?? 0)}
+                label="Estimate drift"
+                tone={(data?.reconciliation.costDriftCents ?? 0) > 0 ? "warning" : "success"}
+                value={formatCurrencyCents(data?.reconciliation.costDriftCents ?? 0)}
               />
             </MetricGrid>
           </Card>
@@ -137,7 +198,7 @@ export default function UsageScreen() {
                 {hasSettlementAttention ? "Settlement attention" : "Settlement clear"}
               </Pill>
             </InlineRow>
-            <Muted>Open one lane at a time so the summary stays readable.</Muted>
+            <Muted>{freshness.detail}</Muted>
             <InlineRow>
               <ActionButton onPress={() => setUsageView("breakdown")} size="compact" tone={usageView === "breakdown" ? "primary" : "secondary"}>
                 Category breakdown
@@ -158,7 +219,7 @@ export default function UsageScreen() {
           {showReconciliation ? (
             <Card>
               <HeadingText muted>Settlement detail</HeadingText>
-              <Muted>Pending estimates and settled entries stay separate so retries and late provider settlement remain visible.</Muted>
+              <Muted>{settlementDetail}</Muted>
               <MetricGrid>
                 <MetricCard label="Settled entries" tone="success" value={formatCompactNumber(data?.reconciliation.settledEntries ?? 0)} />
                 <MetricCard label="Pending entries" tone="warning" value={formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} />
@@ -177,7 +238,7 @@ export default function UsageScreen() {
         usageView === "breakdown" && "pendingCount" in item ? (
           <Card dense variant="muted">
             <ListRow
-              detail={`${formatCompactNumber(item.actualTokens)} settled tokens`}
+              detail={`${formatCompactNumber(item.actualTokens)} settled tokens · ${formatCurrencyCents(item.estimateCostCents)} forecast total`}
               leading={
                 <InlineRow>
                   <Pill tone="primary">{item.category}</Pill>
@@ -192,16 +253,17 @@ export default function UsageScreen() {
         ) : "id" in item ? (
           <Card dense variant="muted">
             <ListRow
-              detail={`${item.providerId ?? "internal"} · ${String(item.metadata.settlementSource ?? "pending")} · ${formatRelativeTime(item.createdAt)}`}
+              detail={`${item.providerId ?? "internal"} · ${getUsageEntryStatusLabel(item)} · ${formatRelativeTime(item.createdAt)}`}
               leading={
                 <InlineRow>
                   <Pill tone={item.status === "settled" ? "success" : item.status === "estimated" ? "warning" : "neutral"}>
-                    {item.status}
+                    {getUsageEntryStatusLabel(item)}
                   </Pill>
                   <Pill tone="neutral">{item.category}</Pill>
                 </InlineRow>
               }
-              title={`${formatCurrencyCents(item.actualCostCents)} actual`}
+              title={getUsageEntryTruthLabel(item)}
+              accessory={getUsageEntryAmountLabel(item)}
             />
           </Card>
         ) : null

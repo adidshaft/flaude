@@ -13,6 +13,7 @@ import {
   MetricCard,
   MetricGrid,
   Muted,
+  NoticeCard,
   Pill,
   SectionTitle,
   useThemeStyles,
@@ -257,6 +258,38 @@ export default function ChatScreen() {
             detail="A mobile-safe chat lane with durable sessions, explicit provider posture, and a composer that stays close."
           />
 
+          {!workspaceId ? (
+            <NoticeCard title="Workspace unavailable" tone="warning">
+              Pick a workspace before opening a durable chat lane.
+            </NoticeCard>
+          ) : null}
+          {overviewQuery.error instanceof Error ? (
+            <NoticeCard
+              action={
+                <ActionButton onPress={() => void overviewQuery.refetch()} size="compact" tone="secondary">
+                  Retry workspace
+                </ActionButton>
+              }
+              title="Workspace summary unavailable"
+              tone="danger"
+            >
+              {overviewQuery.error.message}
+            </NoticeCard>
+          ) : null}
+          {providersQuery.error instanceof Error ? (
+            <NoticeCard
+              action={
+                <ActionButton onPress={() => void providersQuery.refetch()} size="compact" tone="secondary">
+                  Retry providers
+                </ActionButton>
+              }
+              title="Provider status unavailable"
+              tone="danger"
+            >
+              {providersQuery.error.message}
+            </NoticeCard>
+          ) : null}
+
           <Card variant="subtle">
             <InlineRow>
               <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
@@ -472,6 +505,26 @@ function ChatTranscript({
         <Heading>Conversation</Heading>
         {streamingText ? <Pill tone="primary">{realtime.status}</Pill> : null}
       </InlineRow>
+      {chatSessionQuery.error instanceof Error ? (
+        <NoticeCard
+          action={
+            <ActionButton onPress={() => void chatSessionQuery.refetch()} size="compact" tone="secondary">
+              Retry transcript
+            </ActionButton>
+          }
+          title="Transcript unavailable"
+          tone="danger"
+        >
+          {chatSessionQuery.error.message}
+        </NoticeCard>
+      ) : null}
+      {realtime.status === "reconnecting" || realtime.status === "offline" ? (
+        <NoticeCard title={realtime.status === "offline" ? "Stream offline" : "Reconnecting"} tone={realtime.status === "offline" ? "danger" : "warning"}>
+          {realtime.status === "offline"
+            ? "The live stream is offline. Reopen the transcript or refresh if the latest assistant turn feels stale."
+            : "The socket dropped. Flaude is reconnecting while the durable transcript stays authoritative."}
+        </NoticeCard>
+      ) : null}
       {!messages.length && !streamingText ? <Muted>No messages yet. Send the first prompt from the phone.</Muted> : null}
       {messages.length > visibleMessages.length ? (
         <Muted>{messages.length - visibleMessages.length} earlier messages are collapsed to keep the composer close.</Muted>

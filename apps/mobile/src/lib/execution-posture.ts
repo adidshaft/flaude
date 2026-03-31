@@ -215,6 +215,8 @@ export function getRunErrorLabel(errorCode: string | null, status: string) {
       return "Egress unsupported";
     case "sandbox_failed":
       return "Sandbox command failed";
+    case "sandbox_interrupted":
+      return "Sandbox interrupted";
     case "cleanup_failed":
       return "Cleanup failed";
     case "stale_state":
