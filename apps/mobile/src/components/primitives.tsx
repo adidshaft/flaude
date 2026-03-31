@@ -2,6 +2,9 @@ import React, { type PropsWithChildren, type ReactNode, useMemo } from "react";
 import {
   type DimensionValue,
   FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   RefreshControl,
   SafeAreaView,
@@ -48,6 +51,62 @@ function createThemeBundle(tokens: ThemeTokens) {
   const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: tokens.background },
     scroll: { gap: 20, paddingHorizontal: 20, paddingTop: 16 },
+    sheetScaffold: { flex: 1, gap: 18, paddingHorizontal: 20, paddingTop: 16 },
+    sheetHero: { gap: 18 },
+    sheetPanel: {
+      backgroundColor: tokens.cardRaised,
+      borderColor: tokens.border,
+      borderRadius: 28,
+      borderWidth: 1,
+      gap: 16,
+      marginTop: "auto",
+      overflow: "hidden",
+      shadowColor: "#000000",
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: tokens.mode === "light" ? 0.08 : 0.24,
+      shadowRadius: 30,
+      elevation: 6,
+    },
+    sheetHandle: {
+      alignSelf: "center",
+      backgroundColor: tokens.border,
+      borderRadius: 999,
+      height: 4,
+      marginTop: 12,
+      width: 42,
+    },
+    sheetContent: { gap: 16, paddingHorizontal: 16, paddingTop: 4 },
+    modalBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: mode === "light" ? "rgba(15, 23, 42, 0.18)" : "rgba(0, 0, 0, 0.52)",
+    },
+    modalScaffold: {
+      flex: 1,
+      justifyContent: "flex-end",
+    },
+    modalCard: {
+      backgroundColor: tokens.cardRaised,
+      borderColor: tokens.border,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderWidth: 1,
+      gap: 16,
+      maxHeight: "82%",
+      overflow: "hidden",
+      shadowColor: "#000000",
+      shadowOffset: { width: 0, height: -8 },
+      shadowOpacity: tokens.mode === "light" ? 0.08 : 0.24,
+      shadowRadius: 30,
+      elevation: 10,
+    },
+    modalHeader: { gap: 8, paddingHorizontal: 18 },
+    modalActions: {
+      borderTopColor: tokens.border,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingTop: 12,
+    },
     card: { backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 20, gap: 12, padding: 16 },
     cardCompact: { gap: 8, padding: 12 },
     cardSubtle: { backgroundColor: tokens.cardSubtle },
@@ -254,6 +313,90 @@ export function ScreenList<ItemT>({
         showsVerticalScrollIndicator={false}
       />
     </SafeAreaView>
+  );
+}
+
+export function SheetScaffold({
+  children,
+  hero,
+}: PropsWithChildren<{ hero: ReactNode }>) {
+  const { styles } = useThemeStyles();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.sheetScaffold}>
+        <View style={styles.sheetHero}>{hero}</View>
+        <View style={styles.sheetPanel}>
+          <View style={styles.sheetHandle} />
+          <ScrollView
+            contentContainerStyle={[
+              styles.sheetContent,
+              { paddingBottom: Math.max(insets.bottom + tabBarClearance, 120) },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {children}
+          </ScrollView>
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+export function BottomCardModal({
+  actions,
+  children,
+  detail,
+  onClose,
+  title,
+  visible,
+}: PropsWithChildren<{
+  actions?: ReactNode;
+  detail?: ReactNode;
+  onClose: () => void;
+  title: ReactNode;
+  visible: boolean;
+}>) {
+  const { styles } = useThemeStyles();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
+      <View style={styles.modalScaffold}>
+        <Pressable onPress={onClose} style={styles.modalBackdrop} />
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <View style={[styles.modalCard, { paddingTop: 12 }]}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.modalHeader}>
+              <Heading level={2}>{title}</Heading>
+              {detail ? <Muted>{detail}</Muted> : null}
+            </View>
+            <ScrollView
+              contentContainerStyle={[
+                styles.sheetContent,
+                { paddingBottom: Math.max(insets.bottom + 12, 24) },
+              ]}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {children}
+            </ScrollView>
+            {actions ? (
+              <View
+                style={[
+                  styles.modalActions,
+                  { paddingBottom: Math.max(insets.bottom + 16, 20) },
+                ]}
+              >
+                {actions}
+              </View>
+            ) : null}
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
   );
 }
 

@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActionButton,
+  BottomCardModal,
   Card,
   Divider,
   Field,
@@ -15,13 +16,14 @@ import {
   NoticeCard,
   Pill,
   ProgressBar,
-  Screen,
   SectionTitle,
+  SheetScaffold,
   TerminalLine,
   TerminalPanel,
 } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
+import { draftStore } from "../../src/lib/drafts";
 import {
   getExecutionPostureLabel,
   getExecutionPostureTone,
@@ -32,22 +34,18 @@ import {
   getRunErrorLabel,
   getRunScreenTitle,
 } from "../../src/lib/execution-posture";
-import { draftStore } from "../../src/lib/drafts";
 import {
   buildJobSummary,
-  getJobNextAction,
-  isTerminalJobStatus,
   getJobAttemptSummary,
   getJobLivenessSummary,
+  getJobNextAction,
   getJobRemoteSummary,
   getJobStatusLabel,
   isJobCancelRequested,
+  isTerminalJobStatus,
   summarizeJobEvent,
 } from "../../src/lib/jobs";
-import {
-  getActiveJobRefetchInterval,
-  getJobsListRefetchInterval,
-} from "../../src/lib/query-policy";
+import { getActiveJobRefetchInterval, getJobsListRefetchInterval } from "../../src/lib/query-policy";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
@@ -55,6 +53,8 @@ import { useSessionStore } from "../../src/state/session";
 const runPresets = ["pwd", "ls", "git status", "pnpm test"] as const;
 const defaultRunCommand = "ls";
 const draftPersistDelayMs = 350;
+
+type RunsPanel = "cli" | "history" | "live";
 
 function getRunProgress(status: string | null) {
   switch (status) {
@@ -82,6 +82,7 @@ export default function RunsScreen() {
   const params = useLocalSearchParams<{ jobId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("runs");
+  const [activePanel, setActivePanel] = useState<RunsPanel | null>(null);
   const [command, setCommand] = useState(defaultRunCommand);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export default function RunsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(false);
-  const [showAllJobs, setShowAllJobs] = useState(false);
+  const [showAllHistory, setShowAllHistory] = useState(false);
   const [showProjectChoices, setShowProjectChoices] = useState(false);
   const realtime = useRealtimeSubscription("job", activeJobId, {
     enabled: screenActive && Boolean(activeJobId),
@@ -147,6 +148,7 @@ export default function RunsScreen() {
   useEffect(() => {
     if (typeof params.jobId === "string" && params.jobId) {
       setActiveJobId(params.jobId);
+      setActivePanel("live");
     }
   }, [params.jobId]);
 
@@ -217,6 +219,8 @@ export default function RunsScreen() {
     ? overviewQuery.data?.projects.find((project) => project.id === activeJob.projectId) ?? null
     : null;
   const targetProject = activeJobProject ?? selectedProject;
+  const activeJobs = (jobsQuery.data?.jobs ?? []).filter((job) => !isTerminalJobStatus(job.status));
+  const historyJobs = (jobsQuery.data?.jobs ?? []).filter((job) => isTerminalJobStatus(job.status));
   const activeJobCancelRequested = isJobCancelRequested(activeJob);
   const activeJobAttemptSummary = getJobAttemptSummary(activeJob);
   const activeJobLivenessSummary = getJobLivenessSummary(activeJob);
@@ -225,7 +229,12 @@ export default function RunsScreen() {
     activeJob?.lastHeartbeatAt && !isTerminalJobStatus(activeJob.status)
       ? `heartbeat ${formatRelativeTime(activeJob.lastHeartbeatAt)}`
       : null;
-  const activeJobMetaSummary = [activeJobAttemptSummary, activeJobHeartbeatSummary, activeJobLivenessSummary, activeJobRemoteSummary]
+  const activeJobMetaSummary = [
+    activeJobAttemptSummary,
+    activeJobHeartbeatSummary,
+    activeJobLivenessSummary,
+    activeJobRemoteSummary,
+  ]
     .filter((value): value is string => Boolean(value))
     .join(" · ");
   const health = healthQuery.data ?? null;
@@ -237,18 +246,15 @@ export default function RunsScreen() {
       : "No run selected";
   const selectedRunSummary = activeJob
     ? `${getJobStatusLabel(activeJob.status, activeJob)} · created ${formatRelativeTime(activeJob.createdAt)}${activeJob.finishedAt ? ` · finished ${formatRelativeTime(activeJob.finishedAt)}` : ""}`
-    : "Pick a recent run or submit a short, auditable command.";
+    : "Open CLI for a direct command, or jump back to chat for natural-language requests.";
   const selectedRunNextAction = selectedJobErrorLabel
     ? `${selectedJobErrorLabel}${activeJob?.errorMessage ? ` · ${activeJob.errorMessage}` : ""}`
     : activeJob?.errorMessage
       ? activeJob.errorMessage
       : getJobNextAction(activeJob);
-  const selectedRunHeading = activeJob ? selectedRunTitle : "Ready for a new run";
+  const selectedRunHeading = activeJob ? selectedRunTitle : "Ready for the next run";
   const selectedRunStateLabel = activeJob ? getJobStatusLabel(activeJob.status, activeJob) : "quiet";
   const selectedRunStateTone = activeJob ? (activeJobCancelRequested ? "warning" : getJobStatusTone(activeJob.status)) : "neutral";
-  const selectedRunTargetDetail = targetProject
-    ? `${targetProject.name} · ${targetProject.type}${targetProject.previewUrl ? " · preview ready" : ""}`
-    : "Choose a project before you run a command.";
 
   const mergedEvents = useMemo(() => {
     const events = [...(jobEventsQuery.data?.events ?? []), ...realtime.events];
@@ -262,22 +268,19 @@ export default function RunsScreen() {
       .sort((left, right) => left.seq - right.seq)
       .slice(-40);
   }, [jobEventsQuery.data?.events, realtime.events]);
-  const jobActivity = useMemo(() => {
-    const jobs = jobsQuery.data?.jobs ?? [];
-    const activeCount = jobs.filter((job) => !isTerminalJobStatus(job.status)).length;
-    const finishedCount = jobs.length - activeCount;
-
-    return {
-      activeCount,
-      finishedCount,
-    };
-  }, [jobsQuery.data?.jobs]);
 
   const visibleEvents = showAllEvents ? mergedEvents : mergedEvents.slice(-4);
-  const visibleJobs = showAllJobs ? jobsQuery.data?.jobs ?? [] : (jobsQuery.data?.jobs ?? []).slice(0, 6);
+  const fullEventTail = showAllEvents ? mergedEvents : mergedEvents.slice(-18);
+  const visibleHistory = showAllHistory ? historyJobs : historyJobs.slice(0, 8);
+  const selectedRunTargetDetail = targetProject
+    ? `${targetProject.name} · ${targetProject.type}${targetProject.previewUrl ? " · preview ready" : " · no preview yet"}`
+    : "Choose a project before you run a command.";
+  const launcherDetail = activeJob
+    ? `${buildJobSummary(activeJob)} · ${getJobStatusLabel(activeJob.status, activeJob)}`
+    : "Nothing is executing right now.";
 
   async function submitRun() {
-    if (submitting || !workspaceId || !selectedProject?.id) {
+    if (submitting || !workspaceId || !selectedProject?.id || !command.trim()) {
       return;
     }
 
@@ -285,7 +288,8 @@ export default function RunsScreen() {
     try {
       const response = await api.runCommand(workspaceId, selectedProject.id, command.trim(), createNonce("run"));
       setActiveJobId(response.job.id);
-      void Promise.all([
+      setActivePanel("live");
+      await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
         queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
       ]);
@@ -313,16 +317,50 @@ export default function RunsScreen() {
   }
 
   return (
-    <Screen>
-      <SectionTitle
-        eyebrow="Runs"
-        title={getRunScreenTitle(health)}
-        detail="Current run first. Keep the live tail light, then open history only when you need the receipts."
-      />
-
+    <SheetScaffold
+      hero={
+        <>
+          <SectionTitle
+            eyebrow="Runs"
+            title={getRunScreenTitle(health)}
+            detail="Chat stays the natural-language lane. Runs keeps the separate CLI, live execution, and history behind one quiet launcher."
+          />
+          <Card variant="subtle">
+            <InlineRow>
+              <Pill tone={selectedRunStateTone}>{selectedRunStateLabel}</Pill>
+              <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
+              <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
+            </InlineRow>
+            <Heading level={2}>{selectedRunHeading}</Heading>
+            <Muted>{selectedRunSummary}</Muted>
+            {activeJobMetaSummary ? <Muted>{activeJobMetaSummary}</Muted> : null}
+            <MetricGrid>
+              <MetricCard
+                detail={`${formatCompactNumber(historyJobs.length)} finished`}
+                label="Live now"
+                tone={activeJobs.length > 0 ? "warning" : "success"}
+                value={formatCompactNumber(activeJobs.length)}
+              />
+              <MetricCard
+                detail={selectedRunTargetDetail}
+                label="Target"
+                tone="neutral"
+                value={targetProject?.name ?? "Pick one"}
+              />
+              <MetricCard
+                detail={getRealtimeStatusDescription(realtime.status)}
+                label="Runtime"
+                tone={getRealtimeStatusTone(realtime.status)}
+                value={getExecutionRuntimeDescription(health)}
+              />
+            </MetricGrid>
+          </Card>
+        </>
+      }
+    >
       {!workspaceId ? (
         <NoticeCard title="Workspace unavailable" tone="warning">
-          Pick a workspace before submitting or reviewing runs.
+          Pick a workspace before opening the separate CLI, live queue, or run history.
         </NoticeCard>
       ) : null}
       {jobsQuery.error instanceof Error ? (
@@ -339,207 +377,268 @@ export default function RunsScreen() {
         </NoticeCard>
       ) : null}
 
-      <Card variant="raised">
+      <Card compact variant="subtle">
+        <Heading>Open a lane</Heading>
+        <Muted>Each lane opens as a bottom card so the tab stays clean, readable, and one-handed.</Muted>
+      </Card>
+
+      <ListRow
+        accessory={<Pill tone="primary">CLI</Pill>}
+        detail={selectedProject ? `Direct terminal for ${selectedProject.name}. Short commands only.` : "Direct terminal for short, explicit sandbox commands."}
+        onPress={() => setActivePanel("cli")}
+        title="Separate terminal"
+      />
+      <ListRow
+        accessory={<Pill tone={activeJobs.length > 0 ? "warning" : "neutral"}>{activeJobs.length > 0 ? `${activeJobs.length} live` : "quiet"}</Pill>}
+        detail={launcherDetail}
+        onPress={() => setActivePanel("live")}
+        title="Live execution"
+      />
+      <ListRow
+        accessory={<Pill tone="neutral">{historyJobs.length} receipts</Pill>}
+        detail={historyJobs.length ? "Finished runs, builds, and deploys stay here." : "History will fill after the first completed job."}
+        onPress={() => setActivePanel("history")}
+        title="History"
+      />
+
+      <Card compact variant="subtle">
         <InlineRow>
-          <Pill tone={selectedRunStateTone}>
-            {selectedRunStateLabel}
-          </Pill>
-          <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
-          <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
-          <Pill tone="neutral">{formatCompactNumber(jobsQuery.data?.jobs.length ?? 0)} recent</Pill>
-        </InlineRow>
-        <Heading level={1}>{selectedRunHeading}</Heading>
-        <Muted>{selectedRunSummary}</Muted>
-        {activeJobMetaSummary ? <Muted>{activeJobMetaSummary}</Muted> : null}
-        <MetricGrid>
-          <MetricCard
-            detail={`${formatCompactNumber(jobActivity.finishedCount)} finished`}
-            label="Open now"
-            tone={jobActivity.activeCount > 0 ? "warning" : "success"}
-            value={formatCompactNumber(jobActivity.activeCount)}
-          />
-          <MetricCard
-            detail={selectedRunTargetDetail}
-            label="Target"
-            tone="neutral"
-            value={targetProject?.name ?? "Select one"}
-          />
-          <MetricCard
-            detail={getRealtimeStatusDescription(realtime.status)}
-            label="Runtime"
-            tone={getRealtimeStatusTone(realtime.status)}
-            value={getExecutionRuntimeDescription(health)}
-          />
-        </MetricGrid>
-        <ProgressBar
-          detail={
-            selectedRunNextAction
-          }
-          label="Next safe move"
-          tone={selectedRunStateTone}
-          value={getRunProgress(activeJob?.status ?? null)}
-        />
-        <InlineRow>
-          {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
-            <ActionButton
-              disabled={canceling}
-              onPress={() => void cancelActiveJob()}
-              tone="danger"
-              size="compact"
-            >
-              {canceling ? "Canceling..." : "Stop run"}
-            </ActionButton>
-          ) : null}
-          {activeJobCancelRequested ? (
-            <Pill tone="warning">cancellation pending</Pill>
-          ) : null}
-          {activeJob && isTerminalJobStatus(activeJob.status) ? (
-            <Pill tone={getJobStatusTone(activeJob.status)}>{getJobStatusLabel(activeJob.status, activeJob)}</Pill>
-          ) : null}
+          <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="secondary">
+            Open chat
+          </ActionButton>
           <ActionButton
-            onPress={() =>
-              activeJob?.id
-                ? void Promise.all([
-                    queryClient.invalidateQueries({ queryKey: ["job", activeJob.id] }),
-                    queryClient.invalidateQueries({ queryKey: ["job-events", activeJob.id] }),
-                    queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
-                  ])
-                : undefined
-            }
-            tone="secondary"
+            onPress={() => {
+              if (!workspaceId) {
+                return;
+              }
+              void draftStore.saveChatDraft(workspaceId, {
+                selectedProviderModel: null,
+                text: activeJob
+                  ? `Inspect the latest execution for "${buildJobSummary(activeJob)}" and tell me what to do next.`
+                  : "Inspect the workspace and tell me what the next terminal step should be.",
+              }).then(() => router.push("/(tabs)/chat"));
+            }}
             size="compact"
+            tone="secondary"
           >
-            Refresh
+            Ask in chat
           </ActionButton>
         </InlineRow>
       </Card>
 
-      <Card>
-        <Heading>Live tail</Heading>
-        <Muted>
-          Keep the terminal light by default. Expand only when you need the full recent tail.
-        </Muted>
-        <Divider />
-        <InlineRow>
-          <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
-          {mergedEvents.length ? <Pill tone="neutral">{mergedEvents.length} lines</Pill> : null}
-          {canceling ? <Muted>Canceling...</Muted> : null}
-        </InlineRow>
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton onPress={() => setActivePanel(null)} tone="secondary">
+              Done
+            </ActionButton>
+            <ActionButton
+              onPress={() => {
+                setActivePanel(null);
+                router.push("/(tabs)/chat");
+              }}
+              tone="secondary"
+            >
+              Open chat
+            </ActionButton>
+          </InlineRow>
+        }
+        detail="The separate CLI lane stays here for direct terminal work. Chat remains the natural-language-first surface."
+        onClose={() => setActivePanel(null)}
+        title="CLI"
+        visible={activePanel === "cli"}
+      >
+        <Card compact variant="subtle">
+          <Heading level={3}>Target project</Heading>
+          <ListRow
+            accessory={<Pill tone={showProjectChoices ? "warning" : "primary"}>{showProjectChoices ? "hide" : "change"}</Pill>}
+            detail={
+              selectedProject
+                ? `${selectedProject.type} · ${selectedProject.previewUrl ? "preview ready" : "no preview yet"}`
+                : "Choose a project before sending a command."
+            }
+            leading={selectedProject ? <Pill tone="neutral">{selectedProject.type}</Pill> : undefined}
+            onPress={() => setShowProjectChoices((current) => !current)}
+            title={selectedProject ? `Targeting ${selectedProject.name}` : "Choose a project"}
+          />
+          {showProjectChoices
+            ? overviewQuery.data?.projects.map((project) => (
+                <ListRow
+                  key={project.id}
+                  accessory={<Pill tone={selectedProjectId === project.id ? "primary" : "neutral"}>{selectedProjectId === project.id ? "selected" : project.type}</Pill>}
+                  detail={project.previewUrl ? "preview ready" : "no preview yet"}
+                  onPress={() => {
+                    setSelectedProjectId(project.id);
+                    setShowProjectChoices(false);
+                  }}
+                  title={project.name}
+                />
+              ))
+            : null}
+          {!overviewQuery.data?.projects.length ? (
+            <NoticeCard title="No projects yet" tone="warning">
+              Create or seed a project before sending commands from the mobile terminal.
+            </NoticeCard>
+          ) : null}
+        </Card>
+
+        <Card>
+          <Heading level={3}>Direct terminal</Heading>
+          <Muted>Use this lane when you want explicit shell control instead of asking through chat.</Muted>
+          {!composerRestored ? <Muted>Restoring the last CLI draft for this workspace.</Muted> : null}
+          <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Command to run in the sandbox" value={command} />
+          <InlineRow>
+            {runPresets.map((preset) => (
+              <ActionButton key={preset} onPress={() => setCommand(preset)} size="compact" tone="secondary">
+                {preset}
+              </ActionButton>
+            ))}
+          </InlineRow>
+          <ActionButton disabled={!composerRestored || submitting || !selectedProject?.id || !command.trim()} onPress={() => void submitRun()}>
+            {submitting ? "Submitting..." : selectedProject?.id ? `Run on ${selectedProject.name}` : "Select a project"}
+          </ActionButton>
+        </Card>
+      </BottomCardModal>
+
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton onPress={() => setActivePanel(null)} tone="secondary">
+              Done
+            </ActionButton>
+            <ActionButton onPress={() => void queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] })} tone="secondary">
+              Refresh
+            </ActionButton>
+          </InlineRow>
+        }
+        detail="Watch the current run, tail recent output, and act on what is still moving."
+        onClose={() => setActivePanel(null)}
+        title="Live execution"
+        visible={activePanel === "live"}
+      >
+        <Card compact variant="subtle">
+          <InlineRow>
+            <Pill tone={selectedRunStateTone}>{selectedRunStateLabel}</Pill>
+            <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
+          </InlineRow>
+          <Heading level={3}>{selectedRunHeading}</Heading>
+          <Muted>{selectedRunNextAction}</Muted>
+          <ProgressBar
+            detail={selectedRunTargetDetail}
+            label="Current posture"
+            tone={selectedRunStateTone}
+            value={getRunProgress(activeJob?.status ?? null)}
+          />
+          {activeJobMetaSummary ? <Muted>{activeJobMetaSummary}</Muted> : null}
+          <InlineRow>
+            {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
+              <ActionButton disabled={canceling} onPress={() => void cancelActiveJob()} tone="danger" size="compact">
+                {canceling ? "Canceling..." : "Stop run"}
+              </ActionButton>
+            ) : null}
+            {activeJobCancelRequested ? <Pill tone="warning">cancel requested</Pill> : null}
+          </InlineRow>
+        </Card>
+
         {realtime.status === "reconnecting" || realtime.status === "offline" ? (
           <NoticeCard title={getRealtimeStatusLabel(realtime.status)} tone={getRealtimeStatusTone(realtime.status)}>
             {getRealtimeStatusDescription(realtime.status)}
           </NoticeCard>
         ) : null}
-        <TerminalPanel>
-          {visibleEvents.map((event) => (
-            <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
-              {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
-            </TerminalLine>
-          ))}
-          {!mergedEvents.length ? (
-            <TerminalLine muted>$ Waiting for run output...</TerminalLine>
-          ) : null}
-        </TerminalPanel>
-        {mergedEvents.length > 4 ? (
-          <ActionButton size="compact" onPress={() => setShowAllEvents((current) => !current)} tone="secondary">
-            {showAllEvents ? "Collapse log tail" : `Show all ${mergedEvents.length} lines`}
-          </ActionButton>
-        ) : null}
-      </Card>
 
-      <Card>
-        <Heading>New run</Heading>
-        <Muted>
-          Keep commands short and auditable. Heavier or destructive work should move into builds, deploys, or a stronger isolated sandbox tier.
-        </Muted>
-        <Divider />
-        <ListRow
-          accessory={
-            <Pill tone={showProjectChoices ? "warning" : "primary"}>
-              {showProjectChoices ? "hide" : "change"}
-            </Pill>
-          }
-          detail={
-            selectedProject
-              ? `${selectedProject.type} · ${selectedProject.previewUrl ? "preview ready" : "no preview yet"}`
-              : "Choose a project before you run a command."
-          }
-          leading={selectedProject ? <Pill tone="neutral">{selectedProject.type}</Pill> : undefined}
-          onPress={() => setShowProjectChoices((current) => !current)}
-          title={selectedProject ? `Targeting ${selectedProject.name}` : "Choose a project"}
-        />
-        {showProjectChoices
-          ? overviewQuery.data?.projects.map((project) => (
-              <ListRow
-                key={project.id}
-                accessory={
-                  <Pill tone={selectedProjectId === project.id ? "primary" : "neutral"}>
-                    {selectedProjectId === project.id ? "selected" : project.type}
-                  </Pill>
-                }
-                detail={project.previewUrl ? "preview ready" : "no preview yet"}
-                onPress={() => {
-                  setSelectedProjectId(project.id);
-                  setShowProjectChoices(false);
-                }}
-                title={project.name}
-              />
-            ))
-          : null}
-        {!overviewQuery.data?.projects.length ? (
-          <NoticeCard title="No projects yet" tone="warning">
-            Create or seed a project before sending commands from mobile.
-          </NoticeCard>
-        ) : null}
-        {!composerRestored ? <Muted>Restoring your last run command for this workspace.</Muted> : null}
-        <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Command to run in the sandbox" value={command} />
-        <InlineRow>
-          {runPresets.map((preset) => (
-            <ActionButton key={preset} onPress={() => setCommand(preset)} size="compact" tone="secondary">
-              {preset}
+        <Card>
+          <Heading level={3}>Live tail</Heading>
+          <TerminalPanel>
+            {fullEventTail.map((event) => (
+              <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
+                {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
+              </TerminalLine>
+            ))}
+            {!fullEventTail.length ? <TerminalLine muted>$ Waiting for run output...</TerminalLine> : null}
+          </TerminalPanel>
+          {mergedEvents.length > 18 ? (
+            <ActionButton size="compact" onPress={() => setShowAllEvents((current) => !current)} tone="secondary">
+              {showAllEvents ? "Show recent tail" : `Show all ${mergedEvents.length} lines`}
             </ActionButton>
-          ))}
-        </InlineRow>
-        <ActionButton disabled={!composerRestored || submitting || !selectedProject?.id || !command.trim()} onPress={() => void submitRun()}>
-          {submitting ? "Submitting..." : selectedProject?.id ? `Run on ${selectedProject.name}` : "Select a project"}
-        </ActionButton>
-      </Card>
+          ) : null}
+        </Card>
 
-      <Card>
-        <Heading>History</Heading>
-        <Muted>Durable run history stays here when you need to switch context, recover work, or explain a failure.</Muted>
-        <Divider />
-        {visibleJobs.map((job) => (
-          <ListRow
-            accessory={
-              <InlineRow>
-                <Pill tone={isJobCancelRequested(job) ? "warning" : getJobStatusTone(job.status)}>
-                  {getJobStatusLabel(job.status, job)}
-                </Pill>
-                <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>
-                  {job.type.replaceAll("_", " ")}
-                </Pill>
-              </InlineRow>
-            }
-            detail={[formatRelativeTime(job.createdAt), getJobAttemptSummary(job), getJobRemoteSummary(job)]
-              .filter((value): value is string => Boolean(value))
-              .join(" · ")}
-            key={job.id}
-            onPress={() => setActiveJobId(job.id)}
-            title={activeJob?.id === job.id ? `${buildJobSummary(job)} · watching` : buildJobSummary(job)}
-          />
-        ))}
-        {(jobsQuery.data?.jobs.length ?? 0) > 6 ? (
-          <ActionButton onPress={() => setShowAllJobs((current) => !current)} tone="secondary">
-            {showAllJobs ? "Show fewer jobs" : `Show all ${jobsQuery.data?.jobs.length ?? 0} jobs`}
-          </ActionButton>
-        ) : null}
-        {!jobsQuery.data?.jobs.length ? (
-          <NoticeCard title="No recent runs" tone="neutral">
-            Durable run history will appear here after the first queued command, build, or deploy.
-          </NoticeCard>
-        ) : null}
-      </Card>
-    </Screen>
+        <Card>
+          <Heading level={3}>Live queue</Heading>
+          {activeJobs.map((job) => (
+            <ListRow
+              key={job.id}
+              accessory={<Pill tone={isJobCancelRequested(job) ? "warning" : getJobStatusTone(job.status)}>{getJobStatusLabel(job.status, job)}</Pill>}
+              detail={[formatRelativeTime(job.createdAt), getJobAttemptSummary(job), getJobLivenessSummary(job), getJobRemoteSummary(job)]
+                .filter((value): value is string => Boolean(value))
+                .join(" · ")}
+              onPress={() => setActiveJobId(job.id)}
+              title={activeJob?.id === job.id ? `${buildJobSummary(job)} · watching` : buildJobSummary(job)}
+            />
+          ))}
+          {!activeJobs.length ? (
+            <NoticeCard title="Live queue is clear" tone="success">
+              Nothing is queued or running right now. Open CLI when you want to start the next command.
+            </NoticeCard>
+          ) : null}
+        </Card>
+      </BottomCardModal>
+
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton onPress={() => setActivePanel(null)} tone="secondary">
+              Done
+            </ActionButton>
+          </InlineRow>
+        }
+        detail="Finished runs, builds, and deploys stay here so the first screen stays focused on what still matters."
+        onClose={() => setActivePanel(null)}
+        title="History"
+        visible={activePanel === "history"}
+      >
+        <Card compact variant="subtle">
+          <InlineRow>
+            <Pill tone="neutral">{historyJobs.length} finished</Pill>
+            <Pill tone={activeJobs.length > 0 ? "warning" : "success"}>{activeJobs.length > 0 ? `${activeJobs.length} still live` : "queue clear"}</Pill>
+          </InlineRow>
+          <Muted>Tap any receipt to reopen it in the live lane.</Muted>
+        </Card>
+
+        <Card>
+          {visibleHistory.map((job) => (
+            <ListRow
+              key={job.id}
+              accessory={
+                <InlineRow>
+                  <Pill tone={getJobStatusTone(job.status)}>{getJobStatusLabel(job.status, job)}</Pill>
+                  <Pill tone={job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"}>
+                    {job.type.replaceAll("_", " ")}
+                  </Pill>
+                </InlineRow>
+              }
+              detail={[formatRelativeTime(job.createdAt), getJobAttemptSummary(job), getJobRemoteSummary(job)]
+                .filter((value): value is string => Boolean(value))
+                .join(" · ")}
+              onPress={() => {
+                setActiveJobId(job.id);
+                setActivePanel("live");
+              }}
+              title={buildJobSummary(job)}
+            />
+          ))}
+          {historyJobs.length > 8 ? (
+            <ActionButton onPress={() => setShowAllHistory((current) => !current)} tone="secondary">
+              {showAllHistory ? "Show fewer finished runs" : `Show all ${historyJobs.length} finished runs`}
+            </ActionButton>
+          ) : null}
+          {!historyJobs.length ? (
+            <NoticeCard title="History is empty" tone="neutral">
+              Finished runs, builds, and deploys will collect here after the first completed job.
+            </NoticeCard>
+          ) : null}
+        </Card>
+      </BottomCardModal>
+    </SheetScaffold>
   );
 }
