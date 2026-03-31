@@ -65,8 +65,11 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - Notification delivery history now distinguishes `receipt_pending` from `delivered`, which is the minimum launch-safe truthfulness bar for backend-driven push status.
 - Notification payloads can now carry exact reopen paths, which makes inbox and push navigation more precise without weakening the safety boundary.
 - Mobile notification routing now suppresses duplicate reopen attempts from the same tap payload and exposes explicit `revoked` and `mismatch` recovery through the current-device retry path.
+- Mobile auth expiry now fails clearly. Terminal auth failure clears the local session, returns the user to sign-in, and keeps the reason visible instead of leaving the app in a fake-authenticated tab shell.
+- Workspace switching now clears stale project, run, usage, and provider state before the next workspace loads. That is a launch requirement because the mobile app acts on workspace-scoped truth, not global anonymous data.
 - API and worker health responses now include database connectivity posture so mobile and operator surfaces can tell local/dev, connector, and private-IP modes apart.
 - The mobile operator surface now exposes lightweight startup timing marks for the current session. That is launch-support evidence, not user-facing product value, and should stay lightweight until a heavier profiler is clearly justified.
+- Project, Usage, and Inbox now carry deliberate loading, empty, retry, and reopen-state treatment on mobile, which reduces the remaining risk of blank or ambiguous operator surfaces under poor connectivity.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
 - Compiled Node runtime verification now includes starting the built API service from `apps/api/dist/index.js`.
 - Mobile clients continue to present a workspace companion surface instead of a generic cloud computer, which is the launch-safe posture for App Review.

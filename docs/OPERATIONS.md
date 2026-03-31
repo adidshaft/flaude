@@ -53,6 +53,14 @@
 4. If receipt lookups are timing out, keep delivery state pending and avoid claiming success in user-facing comms.
 5. If a current device is `revoked` or `mismatch`, use the app retry path or re-register that device before treating the alert lane as healthy again.
 
+### Mobile Auth Or Workspace Context Incident
+
+1. If the app starts returning 401s, confirm whether the access token refreshed successfully or the refresh token is already dead.
+2. A dead refresh token should clear the local session and show a sign-in notice. If the tab shell stays mounted without redirecting, treat that as a client bug.
+3. When reviewing a workspace-switch issue, verify the app returned to the tab root and that workspace-scoped queries were cleared before the new workspace summary loaded.
+4. After a workspace switch, verify current-device notification registration re-syncs against the selected workspace instead of continuing to describe the prior one.
+5. If a device sign-out fails server-side, prefer clearing the local session anyway. The control-plane truth is that the device must re-authenticate before any further operator action.
+
 ### Sandbox Incident
 
 1. Stop new execution jobs.
@@ -109,7 +117,13 @@
 20. Confirm the same notification tap payload does not double-route when delivered through both warm listener and cold-start recovery.
 21. Confirm the More screen’s startup metrics populate with plausible boot and first-focus timings for the current session.
 22. Confirm provider posture is glanceable at the summary level: callable now, credential ready, staged off, and BYOK-only.
-23. Review the current release constraints before any store submission or billing change.
+23. Confirm Project, Usage, and Inbox do not fall into blank states on loading failure, reconnect, or empty data. Each surface should show a deliberate retry or empty-state explanation.
+24. Confirm the Usage screen distinguishes settled totals from pending estimates and drift instead of flattening them into one spend number.
+25. Confirm the Inbox cards reopen the most specific available context and do not imply that review-only notifications have a live reopen path.
+26. Confirm the Project screen derives preview posture from the durable project record and recent project jobs, keeps the signed URL redacted, and routes build/deploy follow-up into Runs.
+27. Confirm an expired session returns to sign-in with an explicit reason instead of silently spinning on API failures.
+28. Confirm switching workspaces clears stale project/chat/run context before the new workspace summary loads.
+29. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 

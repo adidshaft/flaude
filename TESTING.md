@@ -20,6 +20,10 @@ If you follow it in order, you will verify the core local product flow:
 
 This guide assumes you are testing locally on the current branch.
 
+## Branch Reality Check
+
+The branch already supports the MVP flow end to end. The remaining manual burden is not proving greenfield viability; it is checking that mobile truth stays readable and honest under interruption, reconnect, auth expiry, workspace switching, and staged provider/runtime posture.
+
 ## 0. What Is Already Automated
 
 The repo already has automated coverage for the backend portions of the main MVP path, including:
@@ -257,6 +261,72 @@ Expected:
 - returning to Home shows updated recent activity
 - the composer stays visible and usable with the keyboard open
 - provider posture remains readable without expanding dense cards
+
+## Additional Manual Checks For The Current Hardening Pass
+
+Run these after the main walkthrough:
+
+### Project readability and action hierarchy
+
+1. Open a project from Home.
+2. Confirm the Project header shows preview posture without exposing the signed preview URL itself.
+3. Confirm the primary action remains safe on mobile:
+   - `Open preview` only when preview is actually ready
+   - `Build` and `Deploy` use durable job truth, not optimistic local assumptions
+4. Confirm the latest project job summary matches what Runs shows for the same job.
+5. Confirm file browse vs edit remains readable on a small device and unsaved changes stay obvious.
+
+### Usage readability and billing truth
+
+1. Open Usage after at least one chat turn, run, or build.
+2. Confirm settled spend is presented as settled, not as forecast.
+3. Confirm pending estimates, pending token count, and drift remain visibly separate from settled totals.
+4. Toggle between breakdown and ledger views and confirm neither lane wraps or truncates into unreadable backend-shaped copy on a small screen.
+5. If the ledger is empty, confirm the screen explains why instead of showing a blank card list.
+
+### Inbox readability and reopen behavior
+
+1. Open Inbox after at least one job/build/deploy notification exists.
+2. Confirm each card shows whether it is read or unread, what kind of alert it is, and what the next action is.
+3. Confirm `Open run`, `Open chat`, `Open project`, or `Open usage` lands in the correct screen.
+4. Reopen one alert from a push/deep-link path and confirm the inbox explains that it was reopened directly.
+5. If a notification has no reopen route, confirm the UI says it is review-only history rather than implying an action.
+
+### Offline, reconnect, and stale-state behavior
+
+1. Put the device or simulator into an offline posture or stop the API temporarily.
+2. Visit Home, Chat, Runs, Usage, and Inbox.
+3. Confirm each primary surface shows a deliberate unavailable/offline state with a retry affordance instead of a blank region.
+4. Bring the API back and confirm the surfaces recover without duplicate banners or contradictory copy.
+5. On Runs and Chat, confirm reconnect copy makes it clear that durable history remains the source of truth while the socket recovers.
+
+### Auth expiry, sign-out, and workspace switching
+
+1. Invalidate the session by deleting or expiring the refresh token server-side, then trigger a protected request from the app.
+2. Confirm the tab shell returns to sign-in and a visible session notice explains why re-authentication is required.
+3. Sign in again and confirm the session notice clears after a successful login.
+4. Use More to switch workspaces.
+5. Confirm Home/Runs/Usage/Project no longer show stale data from the prior workspace and current-device notification state re-syncs against the newly selected workspace.
+6. Sign out and confirm the local session clears even if the server-side logout or device revoke call fails.
+
+### Build, deploy, and preview honesty
+
+1. Trigger a build from Project.
+2. Confirm the app routes to Runs and the Project screen later reflects the latest build/deploy posture instead of generic static copy.
+3. Trigger a deploy without step-up auth and confirm the failure explains exactly how to refresh the unlock window.
+4. After step-up, trigger deploy again and confirm the resulting job state is readable from both Project and Runs.
+
+### Theme mode and small-screen fit
+
+1. Validate Home, Chat, Runs, Project, Usage, Inbox, and More in Light, Dark, and Cypherpunk.
+2. Confirm the floating tab bar remains readable and does not clip labels on a smaller device.
+3. Confirm body typography stays platform-native and IBM Plex Mono remains confined to code/terminal contexts.
+
+## Independent QA Prompt
+
+Use this in a separate validation thread:
+
+`Validate the current Flaude branch as a production-leaning mobile release candidate. Work from the repo state and running app, not assumptions. Focus on Home, Chat, Runs, Project, Usage, Inbox, and More. Verify small-screen readability, Light/Dark/Cypherpunk theme contrast, floating tab-bar behavior, expired-session redirect behavior, workspace switching without stale context, real-device push registration/retry/revoke truth, build/deploy/preview honesty, usage settled vs pending vs drift wording, inbox reopen-path precision, reconnect/offline behavior on chat/runs, provider rollout and billing honesty in More, startup diagnostics plausibility, and operator/runtime posture clarity. Record exact failures, misleading copy, security/privacy leaks, stale-state moments, or actions that imply more certainty than the backend truth supports. Finish with pass/fail by area, explicit risks, and the exact manual follow-up still required before release.`  
 
 ## 9. Verify Project File Editing
 

@@ -24,6 +24,8 @@ Flaude should not launch without:
 - sandbox path confinement and cleanup manifesting
 - notification registration normalization and duplicate-route suppression
 - startup timing snapshot derivation
+- mobile screen-state classification for loading, offline, retry, and empty states
+- Project/Usage/Inbox presentation helpers for preview truth, settlement copy, and reopen labels
 
 ### Integration
 
@@ -85,11 +87,16 @@ Flaude should not launch without:
 - reconnect after background
 - offline draft restore
 - Home summary scanability on a phone-sized screen
+- Project readability and action hierarchy on a phone-sized screen
 - Runs selected-job hierarchy and expandable terminal tail
-- usage dashboard refresh
+- usage dashboard refresh plus settled/pending/drift readability
+- inbox reopen path clarity and read/unread follow-up behavior
 - notification deep-link reopen
 - notification deep-link reopen without duplicate routing
 - real-device notification registration revoke and retry
+- expired-session redirect and sign-in notice handling
+- workspace switch without stale project/chat/run context
+- build/deploy/preview honesty from the Project surface
 - chat composer with keyboard open on a small screen
 - floating tab bar readability and tap targets across Light, Dark, and Cypherpunk
 - long-session runs readability during reconnect and event append
@@ -109,6 +116,7 @@ Flaude should not launch without:
 - Unit tests also cover mobile notification routing, token/platform normalization helpers, push receipt handling, worker notification delivery loops, and local artifact-store behavior.
 - Mobile unit coverage now explicitly includes rollout-aware provider readiness labels and exact-path notification route resolution.
 - Mobile unit coverage now also includes notification registration normalization, duplicate notification route suppression, next-action run copy, and startup timing diagnostics.
+- Mobile unit coverage now also includes screen-state handling, inbox reopen labels, project preview/action posture, usage settlement copy, and terminal auth-expiry handling in the API client.
 - Unit and integration tests now also cover signed managed-vendor dispatch, sandbox-service execution polling, and replay blocking.
 - Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, workspace suspension, workspace admin inspection/update, and job inspection/cancel through the Fastify API and embedded worker loop.
 - Integration testing now also covers per-provider live rollout posture, including `rollout_disabled` providers that remain visible but non-callable.
@@ -119,3 +127,9 @@ Flaude should not launch without:
 - Test helpers in `apps/api/src/test-helpers.ts` keep server lifecycle, auth headers, and retry-wait logic consistent across API suites.
 - Workspace-wide `typecheck`, `test`, and `build` are currently passing on the branch after the runtime, execution, mobile, and control-plane integration commits landed together.
 - Required release verification should still include the focused package gates: `pnpm --filter @flaude/mobile test`, `pnpm --filter @flaude/mobile typecheck`, `pnpm --filter @flaude/api test`, `pnpm --filter @flaude/runtime test`, and `pnpm build`.
+
+## Independent QA Prompt
+
+Use this prompt for a fresh QA or release-validation thread:
+
+`Validate the current Flaude branch as a production-leaning mobile release candidate. Work from the repo state and running app, not assumptions. Focus on Home, Chat, Runs, Project, Usage, Inbox, and More. Verify small-screen readability, Light/Dark/Cypherpunk theme contrast, floating tab-bar behavior, expired-session redirect behavior, workspace switching without stale context, real-device push registration/retry/revoke truth, build/deploy/preview honesty, usage settled vs pending vs drift wording, inbox reopen-path precision, reconnect/offline behavior on chat/runs, provider rollout and billing honesty in More, startup diagnostics plausibility, and operator/runtime posture clarity. Record exact failures, misleading copy, security/privacy leaks, stale-state moments, or actions that imply more certainty than the backend truth supports. Finish with pass/fail by area, explicit risks, and the exact manual follow-up still required before release.`  

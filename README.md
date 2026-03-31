@@ -74,10 +74,13 @@ What is working now:
 - semantic theme-driven UI with Light, Dark, and Cypherpunk modes, shared primitives, and a custom floating tab bar
 - mobile-safe chat composition and terminal-native run presentation with bottom-safe action spacing
 - calmer Home and Runs surfaces that keep the current focus, next action, and deep detail distinct instead of forcing backend-shaped density
+- Project, Usage, and Inbox mobile surfaces that now carry explicit loading, empty, retry, and settlement/reopen posture instead of blank backend-shaped states
 - provider-aware chat with BYOK-aware catalog behavior
 - staged provider rollout metadata with honest runtime mode, request path, credential source, rollout posture, and live-billing posture
 - durable jobs for run, build, deploy, inspection, and cancel flows
 - internal usage ledger with estimates, settlement metadata, and reconciliation views
+- expired-session handling that clears local auth state, routes back to sign-in cleanly, and keeps the reason visible instead of leaving the app in a silent failure loop
+- workspace switching that clears stale project/run/usage/provider query state and re-syncs current-device notification posture for the newly selected workspace
 - step-up auth, risk events, workspace suspension, and editable operator/admin controls
 - exact-path notification routing, durable delivery history, Expo-based push registration posture, dead-token revocation recovery, and duplicate-tap suppression
 - local or GCS artifact storage behind authenticated preview routes
@@ -91,5 +94,7 @@ What is still intentionally incomplete:
 - native APNs/FCM delivery beyond the current Expo-based beta path
 - invoice-grade billing reconciliation against provider exports
 - production database/queue/storage provisioning in this repo by default
+- true offline mutation queueing for mobile; the current posture is explicit retry/reconnect handling, not background write replay
+- broader cross-device session management beyond the current per-device session, sign-out, and notification-device controls
 
 The implementation now supports a real remote execution-service boundary, but the sandbox service still uses a restricted local-process executor under the hood. That is safer and more honest than worker-local execution, but it is not yet equivalent to a managed microVM sandbox with enforceable outbound allowlists.
