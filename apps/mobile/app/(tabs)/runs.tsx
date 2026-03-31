@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
+import { Text, View } from "react-native";
 import {
   ActionButton,
   Card,
@@ -16,6 +17,7 @@ import {
   ProgressBar,
   Screen,
   SectionTitle,
+  useThemeStyles,
 } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
@@ -44,6 +46,7 @@ import {
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
+import { fontFamilies } from "../../src/theme/typography";
 
 const runPresets = ["pwd", "ls", "git status", "pnpm test"] as const;
 const defaultRunCommand = "ls";
@@ -71,6 +74,7 @@ function getRunProgress(status: string | null) {
 }
 
 export default function RunsScreen() {
+  const { tokens, mode } = useThemeStyles();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ jobId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -350,8 +354,9 @@ export default function RunsScreen() {
             disabled={canceling || !activeJob || isTerminalJobStatus(activeJob.status) || activeJobCancelRequested}
             onPress={() => void cancelActiveJob()}
             tone="danger"
+            size="compact"
           >
-            {canceling ? "Canceling..." : activeJobCancelRequested ? "Cancellation pending" : "Cancel run"}
+            {canceling ? "Canceling..." : activeJobCancelRequested ? "Cancellation pending" : "Stop Run"}
           </ActionButton>
           <ActionButton
             onPress={() =>
@@ -364,8 +369,9 @@ export default function RunsScreen() {
                 : undefined
             }
             tone="secondary"
+            size="compact"
           >
-            Refresh job
+            Refresh
           </ActionButton>
         </InlineRow>
       </Card>
@@ -424,34 +430,30 @@ export default function RunsScreen() {
         </ActionButton>
       </Card>
 
-      <Card>
+      <View style={{ marginTop: 16, marginBottom: 16 }}>
         <InlineRow>
-          <Heading>Event history</Heading>
-          <Pill tone={jobEventsQuery.isFetching ? "warning" : "success"}>{jobEventsQuery.isFetching ? "syncing" : "synced"}</Pill>
+          <Heading level={2}>Terminal Output</Heading>
           <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
+          {canceling ? <Muted>Canceling...</Muted> : null}
         </InlineRow>
-        <Muted>Historical events load from the backend first, then realtime deltas keep the tail current while the app stays open.</Muted>
-        <Divider />
-        {visibleEvents.map((event) => (
-          <ListRow
-            accessory={
-              <InlineRow>
-                <Pill tone={event.eventType === "run.log" ? "neutral" : "primary"}>{event.eventType}</Pill>
-                <Pill tone="neutral">{formatRelativeTime(event.createdAt)}</Pill>
-              </InlineRow>
-            }
-            detail={summarizeJobEvent(event)}
-            key={`${event.entityType}:${event.entityId}:${event.seq}`}
-            title={`Event ${event.seq}`}
-          />
-        ))}
-        {mergedEvents.length > 6 ? (
-          <ActionButton onPress={() => setShowAllEvents((current) => !current)} tone="secondary">
-            {showAllEvents ? "Show fewer events" : `Show all ${mergedEvents.length} events`}
-          </ActionButton>
-        ) : null}
-        {!mergedEvents.length ? <Muted>No event history yet for the selected job.</Muted> : null}
-      </Card>
+        <View style={{ backgroundColor: mode === "cypherpunk" ? tokens.card : "#111111", borderRadius: 12, padding: 12, marginTop: 12, minHeight: 120, borderWidth: mode === "cypherpunk" ? 1 : 0, borderColor: tokens.border }}>
+          {visibleEvents.map((event) => (
+            <Text key={`${event.entityType}:${event.entityId}:${event.seq}`} style={{ color: mode === "cypherpunk" ? tokens.text : "#EAEAEA", fontFamily: tokens.fontMono, fontSize: 13, marginBottom: 4 }}>
+              <Text style={{ color: mode === "cypherpunk" ? tokens.textMuted : "#888888" }}>{formatRelativeTime(event.createdAt).split(' ')[0]}</Text> {summarizeJobEvent(event)}
+            </Text>
+          ))}
+          {!mergedEvents.length ? (
+            <Text style={{ color: mode === "cypherpunk" ? tokens.textMuted : "#888888", fontFamily: tokens.fontMono, fontSize: 13 }}>$ Waiting for run output...</Text>
+          ) : null}
+          {mergedEvents.length > 6 ? (
+            <View style={{ marginTop: 12, alignSelf: 'flex-start' }}>
+              <ActionButton size="compact" onPress={() => setShowAllEvents((current) => !current)} tone="secondary">
+                {showAllEvents ? "Collapse outputs" : `Show all ${mergedEvents.length} outputs`}
+              </ActionButton>
+            </View>
+          ) : null}
+        </View>
+      </View>
 
       <Card>
         <Heading>Recent jobs</Heading>

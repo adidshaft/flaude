@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from "react";
+import React, { type PropsWithChildren, type ReactNode, useMemo } from "react";
 import {
   type DimensionValue,
   FlatList,
@@ -11,11 +11,102 @@ import {
   View,
 } from "react-native";
 import { fontFamilies } from "../theme/typography";
+import { useThemeStore } from "../theme/store";
 
 type CardVariant = "default" | "muted" | "raised" | "subtle";
 type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 
+export function useThemeStyles() {
+  const mode = useThemeStore((s) => s.mode);
+  const tokens = useThemeStore((s) => s.tokens);
+
+  return useMemo(() => {
+    const textStyles = StyleSheet.create({
+      body: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 21 },
+      bodyStrong: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 20 },
+      headingLg: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 22, lineHeight: 26 },
+      headingMd: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 18, lineHeight: 22 },
+      headingSm: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
+      headingSmMuted: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
+      link: { color: tokens.primaryButton, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
+      mono: { color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 13, lineHeight: 18 },
+      monoStrong: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontSize: 13, lineHeight: 18 },
+    });
+
+    const styles = StyleSheet.create({
+      safeArea: { flex: 1, backgroundColor: tokens.background },
+      scroll: { gap: 12, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 30 },
+      card: { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: 16, borderWidth: 1, gap: 9, padding: 13 },
+      cardCompact: { gap: 8, padding: 11 },
+      cardSubtle: { backgroundColor: tokens.cardSubtle, borderColor: tokens.border },
+      cardRaised: { backgroundColor: tokens.card, shadowColor: tokens.border, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 2 },
+      section: { gap: 4 },
+      eyebrow: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.9, textTransform: "uppercase" },
+      title: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 24, lineHeight: 28 },
+      detail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 21 },
+      label: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 13, lineHeight: 16 },
+      input: { backgroundColor: tokens.card, borderColor: tokens.border, color: tokens.text, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 16, minHeight: 48, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 14, borderWidth: 1 },
+      button: { alignItems: "center", backgroundColor: tokens.primaryButton, borderColor: tokens.border, borderWidth: 1, borderRadius: 14, minHeight: 44, paddingHorizontal: 15, paddingVertical: 11 },
+      buttonSecondary: { backgroundColor: tokens.secondaryButton, borderColor: tokens.border },
+      buttonDanger: { backgroundColor: tokens.dangerButton, borderColor: tokens.dangerButton },
+      buttonCompact: { minHeight: 38, paddingHorizontal: 12, paddingVertical: 8 },
+      buttonPressed: { opacity: 0.84 },
+      buttonText: { color: tokens.primaryButtonText, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 15, lineHeight: 18 },
+      buttonTextSecondary: { color: tokens.secondaryButtonText },
+      buttonDisabled: { opacity: 0.4 },
+      pill: { alignSelf: "flex-start", borderColor: tokens.border, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
+      pillText: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 12, lineHeight: 15 },
+      metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+      metricCard: { borderRadius: 14, borderWidth: 1, flexBasis: 120, flexGrow: 1, gap: 4, minWidth: 120, padding: 12 },
+      metricLabel: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.4, textTransform: "uppercase" },
+      metricValue: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 20, lineHeight: 24 },
+      metricDetail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 12, lineHeight: 16 },
+      progressBlock: { gap: 6 },
+      progressHeader: { alignItems: "flex-start", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "space-between" },
+      progressLabel: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 13, lineHeight: 16 },
+      progressDetail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 12, lineHeight: 15 },
+      progressTrack: { backgroundColor: tokens.cardSubtle, borderRadius: 999, height: 10, overflow: "hidden" },
+      progressFill: { borderRadius: 999, height: "100%" },
+      divider: { backgroundColor: tokens.border, height: 1, width: "100%" },
+      inlineRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
+      listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: 14, borderWidth: 1, flexDirection: "row", gap: 10, justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 11 },
+      listRowAccessory: { alignItems: "flex-end", flexShrink: 0, gap: 4, marginLeft: 10 },
+      listRowCopy: { flex: 1, gap: 2 },
+      listRowLeading: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 2 },
+      listRowPressable: { width: "100%" },
+      listRowPressed: { opacity: 0.84 },
+    });
+
+    const pillThemes: Record<Tone, { background: string; border: string; text: string }> = {
+      danger: { background: tokens.pillDangerBg, border: tokens.pillDangerBorder, text: tokens.pillDangerText },
+      neutral: { background: tokens.pillNeutralBg, border: tokens.pillNeutralBorder, text: tokens.pillNeutralText },
+      primary: { background: tokens.pillPrimaryBg, border: tokens.pillPrimaryBorder, text: tokens.pillPrimaryText },
+      success: { background: tokens.pillSuccessBg, border: tokens.pillSuccessBorder, text: tokens.pillSuccessText },
+      warning: { background: tokens.pillWarningBg, border: tokens.pillWarningBorder, text: tokens.pillWarningText },
+    };
+
+    const metricThemes: Record<Tone, { background: string; border: string; label: string }> = {
+      danger: { background: tokens.pillDangerBg, border: tokens.pillDangerBorder, label: tokens.pillDangerText },
+      neutral: { background: tokens.card, border: tokens.border, label: tokens.textMuted },
+      primary: { background: tokens.pillPrimaryBg, border: tokens.pillPrimaryBorder, label: tokens.pillPrimaryText },
+      success: { background: tokens.pillSuccessBg, border: tokens.pillSuccessBorder, label: tokens.pillSuccessText },
+      warning: { background: tokens.pillWarningBg, border: tokens.pillWarningBorder, label: tokens.pillWarningText },
+    };
+
+    const progressThemes: Record<Tone, { fill: string }> = {
+      danger: { fill: tokens.pillDangerBorder },
+      neutral: { fill: tokens.textMuted },
+      primary: { fill: tokens.pillPrimaryBorder },
+      success: { fill: tokens.pillSuccessBorder },
+      warning: { fill: tokens.pillWarningBorder },
+    };
+
+    return { styles, textStyles, tokens, pillThemes, metricThemes, progressThemes, mode };
+  }, [mode, tokens]);
+}
+
 export function Screen({ children }: PropsWithChildren) {
+  const { styles } = useThemeStyles();
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
@@ -42,6 +133,7 @@ export function ScreenList<ItemT>({
   ListHeaderComponent?: ReactNode;
   renderItem: ({ item, index }: { index: number; item: ItemT }) => ReactNode;
 }) {
+  const { styles } = useThemeStyles();
   return (
     <SafeAreaView style={styles.safeArea}>
       <FlatList
@@ -64,6 +156,7 @@ export function Card({
   dense = false,
   variant = "default",
 }: PropsWithChildren<{ compact?: boolean; dense?: boolean; variant?: CardVariant }>) {
+  const { styles } = useThemeStyles();
   return (
     <View
       style={[
@@ -83,6 +176,7 @@ export function SectionTitle({
   title,
   detail,
 }: { detail?: string; eyebrow?: string; title: string }) {
+  const { styles } = useThemeStyles();
   return (
     <View style={styles.section}>
       {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
@@ -93,6 +187,7 @@ export function SectionTitle({
 }
 
 export function Heading({ children, level = 2 }: PropsWithChildren<{ level?: 1 | 2 | 3 }>) {
+  const { textStyles } = useThemeStyles();
   return (
     <Text
       style={
@@ -109,15 +204,18 @@ export function Heading({ children, level = 2 }: PropsWithChildren<{ level?: 1 |
 }
 
 export function HeadingText({ children, muted = false }: PropsWithChildren<{ muted?: boolean }>) {
+  const { textStyles } = useThemeStyles();
   return <Text style={muted ? textStyles.headingSmMuted : textStyles.headingMd}>{children}</Text>;
 }
 
 export function Label({ children }: PropsWithChildren) {
+  const { styles } = useThemeStyles();
   return <Text style={styles.label}>{children}</Text>;
 }
 
 export function Field(props: React.ComponentProps<typeof TextInput>) {
-  return <TextInput placeholderTextColor="#8e7664" style={styles.input} {...props} />;
+  const { styles, tokens } = useThemeStyles();
+  return <TextInput placeholderTextColor={tokens.textMuted} style={styles.input} {...props} />;
 }
 
 export function ActionButton({
@@ -132,6 +230,7 @@ export function ActionButton({
   size?: "compact" | "default";
   tone?: "primary" | "secondary" | "danger";
 }>) {
+  const { styles } = useThemeStyles();
   return (
     <Pressable
       accessibilityState={{ disabled }}
@@ -154,15 +253,17 @@ export function ActionButton({
 }
 
 export function Pill({ children, tone = "neutral" }: PropsWithChildren<{ tone?: Tone }>) {
+  const { styles, pillThemes, tokens } = useThemeStyles();
   const theme = pillThemes[tone];
   return (
     <View style={[styles.pill, { backgroundColor: theme.background, borderColor: theme.border }]}>
-      <Text style={[styles.pillText, { color: theme.text }]}>{children}</Text>
+      <Text style={[styles.pillText, { color: theme.text, fontFamily: tokens.fontStrong }]}>{children}</Text>
     </View>
   );
 }
 
 export function MetricGrid({ children }: PropsWithChildren) {
+  const { styles } = useThemeStyles();
   return <View style={styles.metricGrid}>{children}</View>;
 }
 
@@ -177,6 +278,7 @@ export function MetricCard({
   tone?: Tone;
   value: ReactNode;
 }) {
+  const { styles, metricThemes } = useThemeStyles();
   const theme = metricThemes[tone];
   return (
     <View
@@ -200,6 +302,7 @@ export function ProgressBar({
   tone?: Tone;
   value: number;
 }) {
+  const { styles, progressThemes } = useThemeStyles();
   const theme = progressThemes[tone];
   const width = `${Math.max(0, Math.min(100, value * 100))}%` as DimensionValue;
   return (
@@ -216,18 +319,22 @@ export function ProgressBar({
 }
 
 export function Divider() {
+  const { styles } = useThemeStyles();
   return <View style={styles.divider} />;
 }
 
 export function InlineRow({ children }: PropsWithChildren) {
+  const { styles } = useThemeStyles();
   return <View style={styles.inlineRow}>{children}</View>;
 }
 
 export function Muted({ children, mono = false }: PropsWithChildren<{ mono?: boolean }>) {
+  const { styles, textStyles } = useThemeStyles();
   return <Text style={[styles.detail, mono ? textStyles.mono : null]}>{children}</Text>;
 }
 
 export function MonoText({ children }: PropsWithChildren) {
+  const { textStyles } = useThemeStyles();
   return <Text style={textStyles.mono}>{children}</Text>;
 }
 
@@ -248,6 +355,7 @@ export function ListRow({
   title: ReactNode;
   titleMono?: boolean;
 }) {
+  const { styles, textStyles } = useThemeStyles();
   const endSlot = trailing ?? accessory;
   const resolvedEndSlot =
     typeof endSlot === "string" || typeof endSlot === "number"
@@ -283,316 +391,3 @@ export function ListRow({
 
   return <View style={styles.listRow}>{content}</View>;
 }
-
-export const textStyles = StyleSheet.create({
-  body: {
-    color: "#655b52",
-    fontFamily: fontFamilies.body,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  bodyStrong: {
-    color: "#2b241f",
-    fontFamily: fontFamilies.semibold,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  headingLg: {
-    color: "#1e1915",
-    fontFamily: fontFamilies.bold,
-    fontSize: 22,
-    lineHeight: 26,
-  },
-  headingMd: {
-    color: "#1e1915",
-    fontFamily: fontFamilies.bold,
-    fontSize: 18,
-    lineHeight: 22,
-  },
-  headingSm: {
-    color: "#28211d",
-    fontFamily: fontFamilies.semibold,
-    fontSize: 16,
-    lineHeight: 20,
-  },
-  headingSmMuted: {
-    color: "#4c4038",
-    fontFamily: fontFamilies.semibold,
-    fontSize: 16,
-    lineHeight: 20,
-  },
-  link: {
-    color: "#a14a2b",
-    fontFamily: fontFamilies.semibold,
-    fontSize: 16,
-    lineHeight: 20,
-  },
-  mono: {
-    color: "#5a524b",
-    fontFamily: fontFamilies.mono,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  monoStrong: {
-    color: "#302924",
-    fontFamily: fontFamilies.monoStrong,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-});
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#f7f3ee",
-  },
-  scroll: {
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 30,
-  },
-  card: {
-    backgroundColor: "#fffefb",
-    borderColor: "#eadfd4",
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 9,
-    padding: 13,
-  },
-  cardCompact: {
-    gap: 8,
-    padding: 11,
-  },
-  cardSubtle: {
-    backgroundColor: "#fbf7f2",
-    borderColor: "#eee3d9",
-  },
-  cardRaised: {
-    backgroundColor: "#fffaf4",
-    borderColor: "#e8d5c6",
-  },
-  section: {
-    gap: 4,
-  },
-  eyebrow: {
-    color: "#8d5a41",
-    fontFamily: fontFamilies.semibold,
-    fontSize: 11,
-    letterSpacing: 0.9,
-    textTransform: "uppercase",
-  },
-  title: {
-    color: "#1e1915",
-    fontFamily: fontFamilies.bold,
-    fontSize: 24,
-    lineHeight: 28,
-  },
-  detail: {
-    color: "#645a52",
-    fontFamily: fontFamilies.body,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  label: {
-    color: "#473b33",
-    fontFamily: fontFamilies.semibold,
-    fontSize: 13,
-    lineHeight: 16,
-  },
-  input: {
-    backgroundColor: "#fffefc",
-    borderColor: "#dcc7b8",
-    borderRadius: 14,
-    borderWidth: 1,
-    color: "#201714",
-    fontFamily: fontFamilies.body,
-    fontSize: 16,
-    minHeight: 48,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
-  button: {
-    alignItems: "center",
-    backgroundColor: "#a45535",
-    borderColor: "#9b4d30",
-    borderWidth: 1,
-    borderRadius: 14,
-    minHeight: 44,
-    paddingHorizontal: 15,
-    paddingVertical: 11,
-  },
-  buttonSecondary: {
-    backgroundColor: "#f3ece5",
-    borderColor: "#e2d5ca",
-  },
-  buttonDanger: {
-    backgroundColor: "#8c2f2f",
-  },
-  buttonCompact: {
-    minHeight: 38,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  buttonPressed: {
-    opacity: 0.84,
-  },
-  buttonText: {
-    color: "#fff9f4",
-    fontFamily: fontFamilies.bold,
-    fontSize: 15,
-    lineHeight: 18,
-  },
-  buttonTextSecondary: {
-    color: "#4d4037",
-  },
-  buttonDisabled: {
-    opacity: 0.45,
-  },
-  pill: {
-    alignSelf: "flex-start",
-    borderColor: "#e1d1c5",
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  pillText: {
-    fontFamily: fontFamilies.semibold,
-    fontSize: 12,
-    lineHeight: 15,
-  },
-  metricGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  metricCard: {
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexBasis: 120,
-    flexGrow: 1,
-    gap: 4,
-    minWidth: 120,
-    padding: 12,
-  },
-  metricLabel: {
-    fontFamily: fontFamilies.semibold,
-    fontSize: 11,
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
-  },
-  metricValue: {
-    color: "#1f1a17",
-    fontFamily: fontFamilies.bold,
-    fontSize: 20,
-    lineHeight: 24,
-  },
-  metricDetail: {
-    color: "#655b52",
-    fontFamily: fontFamilies.body,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  progressBlock: {
-    gap: 6,
-  },
-  progressHeader: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    justifyContent: "space-between",
-  },
-  progressLabel: {
-    color: "#473b33",
-    fontFamily: fontFamilies.semibold,
-    fontSize: 13,
-    lineHeight: 16,
-  },
-  progressDetail: {
-    color: "#655b52",
-    fontFamily: fontFamilies.body,
-    fontSize: 12,
-    lineHeight: 15,
-  },
-  progressTrack: {
-    backgroundColor: "#efe3d7",
-    borderRadius: 999,
-    height: 10,
-    overflow: "hidden",
-  },
-  progressFill: {
-    borderRadius: 999,
-    height: "100%",
-  },
-  divider: {
-    backgroundColor: "#ebddd1",
-    height: StyleSheet.hairlineWidth,
-    width: "100%",
-  },
-  inlineRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  listRow: {
-    alignItems: "center",
-    backgroundColor: "#fcf8f4",
-    borderColor: "#eee2d8",
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 10,
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-  },
-  listRowAccessory: {
-    alignItems: "flex-end",
-    flexShrink: 0,
-    gap: 4,
-    marginLeft: 10,
-  },
-  listRowCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  listRowLeading: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-    marginBottom: 2,
-  },
-  listRowPressable: {
-    width: "100%",
-  },
-  listRowPressed: {
-    opacity: 0.84,
-  },
-});
-
-const pillThemes: Record<Tone, { background: string; border: string; text: string }> = {
-  danger: { background: "#f7e4e4", border: "#e0b8b8", text: "#8c2f2f" },
-  neutral: { background: "#efe0d2", border: "#dac8ba", text: "#7f4e33" },
-  primary: { background: "#f3dfd4", border: "#ddb9a2", text: "#b0522f" },
-  success: { background: "#e5f1e7", border: "#bdd9c2", text: "#2e6b3b" },
-  warning: { background: "#f7edda", border: "#e2cc97", text: "#8a6527" },
-};
-
-const metricThemes: Record<Tone, { background: string; border: string; label: string }> = {
-  danger: { background: "#fff5f5", border: "#e9cccc", label: "#8c2f2f" },
-  neutral: { background: "#fffdfb", border: "#ead8ca", label: "#7f4e33" },
-  primary: { background: "#fff8f4", border: "#e8c6b3", label: "#b0522f" },
-  success: { background: "#f6fbf7", border: "#cfe4d4", label: "#2e6b3b" },
-  warning: { background: "#fffaf0", border: "#ead9aa", label: "#8a6527" },
-};
-
-const progressThemes: Record<Tone, { fill: string }> = {
-  danger: { fill: "#b14646" },
-  neutral: { fill: "#9b7a60" },
-  primary: { fill: "#b0522f" },
-  success: { fill: "#2e6b3b" },
-  warning: { fill: "#a97a1c" },
-};

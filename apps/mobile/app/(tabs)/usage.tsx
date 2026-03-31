@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { View } from "react-native";
 import {
   ActionButton,
   Card,
+  Heading,
   HeadingText,
   InlineRow,
   ListRow,
@@ -82,7 +84,7 @@ export default function UsageScreen() {
             detail="Estimated, pending, and settled usage stay visible together so the workspace can stop before costs get ambiguous."
           />
 
-          <Card variant="raised">
+          <Card>
             <InlineRow>
               <Pill tone={getThresholdTone(data?.thresholds?.budgetState ?? "healthy")}>
                 Budget {data?.thresholds?.budgetState ?? "healthy"}
@@ -91,40 +93,44 @@ export default function UsageScreen() {
                 Tokens {data?.thresholds?.tokenState ?? "healthy"}
               </Pill>
             </InlineRow>
-            <HeadingText>{formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} settled today</HeadingText>
+            <Heading level={1}>{formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} spent</Heading>
             <Muted>{usageHeadline}</Muted>
+            
+            <View style={{ marginVertical: 8, gap: 16 }}>
+              <ProgressBar
+                detail={`${formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} of ${formatCurrencyCents(data?.summary?.dailyBudgetCents ?? 0)} budget used`}
+                label="Daily Budget"
+                tone={getThresholdTone(data?.thresholds?.budgetState ?? "healthy")}
+                value={progress.budgetRatio}
+              />
+              <ProgressBar
+                detail={`${formatCompactNumber(data?.summary?.settledTokens ?? 0)} of ${formatCompactNumber(data?.summary?.dailyTokenLimit ?? 0)} tokens used`}
+                label="Daily Tokens"
+                tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}
+                value={progress.tokenRatio}
+              />
+            </View>
+
             <MetricGrid>
               <MetricCard
-                detail={`${formatCompactNumber(data?.summary?.estimatedTokens ?? 0)} estimated tokens`}
+                detail={`${formatCompactNumber(data?.summary?.estimatedTokens ?? 0)} estimated`}
                 label="Settled tokens"
                 tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}
                 value={formatCompactNumber(data?.summary?.settledTokens ?? 0)}
               />
               <MetricCard
-                detail={`${formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} pending entries`}
+                detail={`${formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} pending jobs`}
                 label="Cost drift"
                 tone={(data?.reconciliation.costDriftCents ?? 0) > 0 ? "warning" : "success"}
                 value={formatCurrencyCents(data?.reconciliation.costDriftCents ?? 0)}
               />
               <MetricCard
-                detail={`${formatCompactNumber(data?.reconciliation.pendingEstimatedTokens ?? 0)} pending tokens`}
+                detail={`${formatCompactNumber(data?.reconciliation.pendingEstimatedTokens ?? 0)} pending tok`}
                 label="Pending spend"
-                tone={(data?.reconciliation.pendingEstimatedCostCents ?? 0) > 0 ? "primary" : "neutral"}
+                tone={(data?.reconciliation.pendingEstimatedCostCents ?? 0) > 0 ? "warning" : "neutral"}
                 value={formatCurrencyCents(data?.reconciliation.pendingEstimatedCostCents ?? 0)}
               />
             </MetricGrid>
-            <ProgressBar
-              detail={`${formatCurrencyCents(data?.summary?.settledCostCents ?? 0)} of ${formatCurrencyCents(data?.summary?.dailyBudgetCents ?? 0)} settled`}
-              label="Budget"
-              tone={getThresholdTone(data?.thresholds?.budgetState ?? "healthy")}
-              value={progress.budgetRatio}
-            />
-            <ProgressBar
-              detail={`${formatCompactNumber(data?.summary?.settledTokens ?? 0)} of ${formatCompactNumber(data?.summary?.dailyTokenLimit ?? 0)} settled`}
-              label="Tokens"
-              tone={getThresholdTone(data?.thresholds?.tokenState ?? "healthy")}
-              value={progress.tokenRatio}
-            />
           </Card>
 
           <Card>

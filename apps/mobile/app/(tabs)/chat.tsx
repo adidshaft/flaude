@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import {
@@ -15,7 +15,9 @@ import {
   Pill,
   Screen,
   SectionTitle,
+  useThemeStyles,
 } from "../../src/components/primitives";
+import { useThemeStore } from "../../src/theme/store";
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney } from "../../src/lib/dashboard";
 import { draftStore } from "../../src/lib/drafts";
@@ -32,7 +34,6 @@ import {
 } from "../../src/lib/provider-readiness";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
-import { fontFamilies } from "../../src/theme/typography";
 import { useSessionStore } from "../../src/state/session";
 
 const defaultChatDraft = "Design a safe mobile-first coding flow for this workspace.";
@@ -40,6 +41,7 @@ const draftPersistDelayMs = 350;
 
 export default function ChatScreen() {
   const queryClient = useQueryClient();
+  const { tokens } = useThemeStyles();
   const params = useLocalSearchParams<{ chatSessionId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive();
@@ -233,113 +235,124 @@ export default function ChatScreen() {
   }
 
   return (
-    <Screen>
-      <SectionTitle
-        eyebrow="Chat"
-        title="Model-aware mobile composer"
-        detail="Pick the provider intentionally, keep budget context visible, and let the durable chat session survive app suspension."
-      />
+    <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
+      <KeyboardAvoidingView 
+        style={{ flex: 1 }} 
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 32 }}>
+          <SectionTitle
+            eyebrow="Workspace"
+            title="Chat"
+            detail="Model-aware mobile composer with durable sessions."
+          />
 
-      <Card variant="subtle">
-        <InlineRow>
-          <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
-            {providersQuery.isLoading
-              ? "Checking providers"
-              : providersQuery.isError
-                ? "Provider sync failed"
-                : getRuntimeModeLabel(providersQuery.data?.runtimeMode ?? "mock")}
-          </Pill>
-          {selectedCatalogEntry ? (
-            <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
-              {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
-            </Pill>
-          ) : null}
-        </InlineRow>
-        <Heading level={1}>{selectedCatalogEntry?.label ?? "Choose a provider and model"}</Heading>
-        <Muted>
-          {selectedCatalogEntry
-            ? `${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderCostLabel(selectedCatalogEntry.costTier)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)}`
-            : "Select a ready provider before you send the first turn."}
-        </Muted>
-        <ListRow
-          accessory={
-            <Pill tone={showProviderChoices ? "warning" : "primary"}>
-              {showProviderChoices ? "hide" : "change"}
-            </Pill>
-          }
-          detail={
-            selectedCatalogEntry
-              ? getProviderActionLabel(selectedCatalogEntry.readiness)
-              : "Choose a provider before you send the first turn."
-          }
-          onPress={() => setShowProviderChoices((current) => !current)}
-          title={
-            selectedCatalogEntry
-              ? `Using ${getProviderPickerLabel(selectedCatalogEntry)}`
-              : "Choose a provider and model"
-          }
-        />
-        {showProviderChoices
-          ? sortedModels.map((provider) => (
-              <ListRow
-                key={provider.modelId}
-                accessory={
-                  <Pill
-                    tone={
-                      selectedProviderModel === `${provider.providerId}::${provider.modelId}`
-                        ? provider.readiness.available
-                          ? "primary"
-                          : "danger"
-                        : getProviderStatusTone(provider.status)
+          <Card variant="subtle">
+            <InlineRow>
+              <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
+                {providersQuery.isLoading
+                  ? "Checking providers"
+                  : providersQuery.isError
+                    ? "Provider sync failed"
+                    : getRuntimeModeLabel(providersQuery.data?.runtimeMode ?? "mock")}
+              </Pill>
+              {selectedCatalogEntry ? (
+                <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry!.readiness)}>
+                  {getProviderAvailabilityLabel(selectedCatalogEntry!.readiness)}
+                </Pill>
+              ) : null}
+              <ActionButton onPress={useThemeStore.getState().toggleTheme} size="compact" tone="secondary">
+                Mode: {tokens.mode}
+              </ActionButton>
+            </InlineRow>
+            
+            <ListRow
+              accessory={
+                <Pill tone={showProviderChoices ? "warning" : "primary"}>
+                  {showProviderChoices ? "hide" : "switch"}
+                </Pill>
+              }
+              detail={
+                selectedCatalogEntry
+                  ? getProviderActionLabel(selectedCatalogEntry!.readiness)
+                  : "Choose a provider before you send the first turn."
+              }
+              onPress={() => setShowProviderChoices((current) => !current)}
+              title={
+                selectedCatalogEntry
+                  ? `Using ${getProviderPickerLabel(selectedCatalogEntry!)}`
+                  : "Choose a model"
+              }
+            />
+            {showProviderChoices
+              ? sortedModels.map((provider) => (
+                  <ListRow
+                    key={provider.modelId}
+                    accessory={
+                      <Pill
+                        tone={
+                          selectedProviderModel === `${provider.providerId}::${provider.modelId}`
+                            ? provider.readiness.available
+                              ? "primary"
+                              : "danger"
+                            : getProviderStatusTone(provider.status)
+                        }
+                      >
+                        {selectedProviderModel === `${provider.providerId}::${provider.modelId}`
+                          ? "selected"
+                          : provider.status}
+                      </Pill>
                     }
-                  >
-                    {selectedProviderModel === `${provider.providerId}::${provider.modelId}`
-                      ? "selected"
-                      : provider.status}
-                  </Pill>
-                }
-                detail={`${getProviderCredentialSourceLabel(provider.credentialSource)} · ${getProviderActionLabel(provider.readiness)}`}
-                onPress={() => {
-                  setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`);
-                  setShowProviderChoices(false);
-                }}
-                title={getProviderPickerLabel(provider)}
+                    detail={`${getProviderCredentialSourceLabel(provider.credentialSource)} · ${getProviderActionLabel(provider.readiness)}`}
+                    onPress={() => {
+                      setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`);
+                      setShowProviderChoices(false);
+                    }}
+                    title={getProviderPickerLabel(provider)}
+                  />
+                ))
+              : null}
+            <MetricGrid>
+              <MetricCard
+                detail={usageQuery.isLoading ? "Refreshing spend" : `${formatMoney(Math.max(pendingSpendCents, 0))} pending`}
+                label="Budget left"
+                tone={budgetRemainingCents <= 0 ? "danger" : budgetRemainingCents < 500 ? "warning" : "success"}
+                value={formatMoney(Math.max(budgetRemainingCents, 0))}
               />
-            ))
-          : null}
-        {selectedCatalogEntry ? <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted> : null}
-        {providersQuery.isError ? <Muted>Provider readiness could not be refreshed. Retry from controls before sending.</Muted> : null}
-        {!draftRestored ? <Muted>Restoring your last draft for this workspace.</Muted> : null}
-        <MetricGrid>
-          <MetricCard
-            detail={usageQuery.isLoading ? "Refreshing workspace spend" : `${formatMoney(Math.max(pendingSpendCents, 0))} still pending`}
-            label="Budget left"
-            tone={budgetRemainingCents <= 0 ? "danger" : budgetRemainingCents < 500 ? "warning" : "success"}
-            value={formatMoney(Math.max(budgetRemainingCents, 0))}
-          />
-          <MetricCard
-            detail={pendingTokens > 0 ? `${formatCompactNumber(pendingTokens)} pending tokens` : "Includes current estimates"}
-            label="Tokens left"
-            tone={tokensRemaining <= 0 ? "danger" : tokensRemaining < 20_000 ? "warning" : "success"}
-            value={formatCompactNumber(Math.max(tokensRemaining, 0))}
-          />
-        </MetricGrid>
-      </Card>
+              <MetricCard
+                detail={pendingTokens > 0 ? `${formatCompactNumber(pendingTokens)} pending tokens` : "Current estimates"}
+                label="Tokens left"
+                tone={tokensRemaining <= 0 ? "danger" : tokensRemaining < 20_000 ? "warning" : "success"}
+                value={formatCompactNumber(Math.max(tokensRemaining, 0))}
+              />
+            </MetricGrid>
+          </Card>
 
-      <Card>
-        <Heading>Send a turn</Heading>
-        <Field multiline onChangeText={setDraft} value={draft} />
-        {!selectedCatalogEntry ? <Muted>Select a provider before sending.</Muted> : null}
-        {selectedCatalogEntry && !selectedCatalogEntry.readiness.available ? (
-          <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted>
-        ) : null}
-        <ActionButton disabled={!canSubmit} onPress={() => void submit()}>
-          {sending ? "Sending..." : "Send chat turn"}
-        </ActionButton>
-      </Card>
-
-      <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
-    </Screen>
+          <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
+        </ScrollView>
+        <View style={{ padding: 12, backgroundColor: tokens.card, borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.border, gap: 8 }}>
+          <InlineRow>
+            {selectedCatalogEntry ? (
+              <Pill tone={selectedCatalogEntry!.readiness.available ? "primary" : "danger"}>
+                {getProviderPickerLabel(selectedCatalogEntry!)}
+              </Pill>
+            ) : null}
+            {!draftRestored ? <Muted>Restoring draft...</Muted> : null}
+            {selectedCatalogEntry && !selectedCatalogEntry!.readiness.available ? (
+              <Muted>{getProviderActionLabel(selectedCatalogEntry!.readiness)}</Muted>
+            ) : null}
+          </InlineRow>
+          <View style={{flexDirection: 'row', alignItems: 'flex-end', gap: 8}}>
+            <View style={{flex: 1}}>
+              <Field multiline onChangeText={setDraft} value={draft} placeholder="Send a message..." />
+            </View>
+            <ActionButton size="compact" disabled={!canSubmit} onPress={() => void submit()}>
+              {sending ? "..." : "Send"}
+            </ActionButton>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -374,8 +387,41 @@ function ChatTranscript({
     }
   }, [chatSessionId, queryClient, realtime.latest]);
 
+  const { tokens } = useThemeStyles();
   const messages = chatSessionQuery.data?.messages ?? [];
   const visibleMessages = showFullTranscript ? messages : messages.slice(-6);
+
+  const styles = useMemo(() => StyleSheet.create({
+    messageBubble: {
+      borderRadius: 16,
+      gap: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    userBubble: {
+      alignSelf: "flex-end",
+      backgroundColor: tokens.pillPrimaryBg,
+      maxWidth: "92%",
+    },
+    assistantBubble: {
+      alignSelf: "stretch",
+      backgroundColor: tokens.cardSubtle,
+    },
+    messageRole: {
+      color: tokens.textMuted,
+      fontWeight: "600",
+      fontFamily: tokens.fontStrong,
+      fontSize: 12,
+      textTransform: "uppercase",
+    },
+    messageText: {
+      color: tokens.text,
+      fontWeight: "400",
+      fontFamily: tokens.fontProse,
+      fontSize: 15,
+      lineHeight: 21,
+    },
+  }), [tokens]);
 
   return (
     <Card>
@@ -414,33 +460,3 @@ function ChatTranscript({
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  messageBubble: {
-    borderRadius: 16,
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  userBubble: {
-    alignSelf: "flex-end",
-    backgroundColor: "#f4e2d7",
-    maxWidth: "92%",
-  },
-  assistantBubble: {
-    alignSelf: "stretch",
-    backgroundColor: "#f2ebe4",
-  },
-  messageRole: {
-    color: "#8b5a3c",
-    fontFamily: fontFamilies.medium,
-    fontSize: 12,
-    textTransform: "uppercase",
-  },
-  messageText: {
-    color: "#1f1a17",
-    fontFamily: fontFamilies.body,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-});
