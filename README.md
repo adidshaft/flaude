@@ -23,9 +23,10 @@ This repository is a greenfield MVP monorepo built around:
 1. Copy `.env.example` to `.env`.
 2. Install dependencies with `pnpm install`.
 3. Start the API with `pnpm --filter @flaude/api dev`.
-4. Start the worker separately with `pnpm --filter @flaude/worker dev`, or leave `FLAUDE_ENABLE_EMBEDDED_WORKER=true` for a single-process local loop.
-5. Start the sandbox service with `pnpm --filter @flaude/sandbox dev` if you want to exercise the remote command path.
-6. Start the mobile app with `pnpm --filter @flaude/mobile dev`.
+4. Local development defaults to `FLAUDE_ENABLE_EMBEDDED_WORKER=true`, so the API also runs the worker loop against file-backed PGlite.
+5. Start the worker separately with `pnpm --filter @flaude/worker dev` only when you are using a shared PostgreSQL DSN and want split-process parity.
+6. Start the sandbox service with `pnpm --filter @flaude/sandbox dev` if you want to exercise the remote command path.
+7. Start the mobile app with `pnpm --filter @flaude/mobile dev`.
 
 Local development defaults:
 
@@ -33,7 +34,7 @@ Local development defaults:
 - `FLAUDE_ARTIFACT_STORE=local` keeps preview artifacts on local disk.
 - `FLAUDE_PROVIDER_MODE=mock` preserves end-to-end chat/build/deploy flows without external spend.
 
-For a full manual product walkthrough, use [TESTING.md](/Users/amanpandey/projects/flaude/TESTING.md). It includes the split local API/worker/sandbox setup, mobile testing flow, recovery checks, and expected pass criteria.
+For a full manual product walkthrough, use [TESTING.md](/Users/amanpandey/projects/flaude/TESTING.md). It includes the supported local embedded-worker setup, mobile testing flow, and the separate split-worker note for PostgreSQL-backed recovery testing.
 
 ## Production-leaning Dev Path
 

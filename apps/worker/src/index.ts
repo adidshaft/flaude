@@ -31,7 +31,12 @@ const envSchema = z.object({
 });
 
 const env = envSchema.parse(process.env);
-const storageRoot = resolve(env.FLAUDE_STORAGE_ROOT);
+const workspaceRoot = process.env.PWD?.trim() || process.env.INIT_CWD?.trim() || process.cwd();
+const resolveWorkspacePath = (value: string) => resolve(workspaceRoot, value);
+const storageRoot = resolveWorkspacePath(env.FLAUDE_STORAGE_ROOT);
+const dbUrl = env.FLAUDE_DB_URL.includes("://")
+  ? env.FLAUDE_DB_URL
+  : resolveWorkspacePath(env.FLAUDE_DB_URL.replace(/^file:/, ""));
 const artifactStoreConfig: ArtifactStoreConfig =
   env.FLAUDE_ARTIFACT_STORE === "gcs"
     ? {
@@ -49,7 +54,7 @@ if (artifactStoreConfig.mode === "gcs" && !artifactStoreConfig.bucket) {
   throw new Error("FLAUDE_GCS_BUCKET is required when FLAUDE_ARTIFACT_STORE=gcs.");
 }
 
-const store = await FlaudeStore.create(env.FLAUDE_DB_URL);
+const store = await FlaudeStore.create(dbUrl);
 await mkdir(storageRoot, { recursive: true });
 const artifactStore = createArtifactStore(artifactStoreConfig);
 

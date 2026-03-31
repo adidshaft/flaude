@@ -16,15 +16,18 @@ import { useSessionStore } from "../state/session";
 
 export function useNotificationDeepLinks() {
   useEffect(() => {
-    Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldPlaySound: false,
-        shouldShowBanner: true,
-        shouldSetBadge: false,
-        shouldShowAlert: true,
-        shouldShowList: true,
-      }),
-    });
+    try {
+      Notifications.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+          shouldShowBanner: true,
+          shouldShowList: true,
+        }),
+      });
+    } catch {
+      return;
+    }
 
     const routeFromResponse = (response: Notifications.NotificationResponse | null) => {
       const route = resolveNotificationRoute(response?.notification.request.content.data as NotificationData);

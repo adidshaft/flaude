@@ -35,9 +35,20 @@ const envSchema = z.object({
 
 export type AppConfig = ReturnType<typeof loadConfig>;
 
+function getWorkspaceRoot(env: NodeJS.ProcessEnv) {
+  return env.PWD?.trim() || env.INIT_CWD?.trim() || process.cwd();
+}
+
+function resolveWorkspacePath(env: NodeJS.ProcessEnv, value: string) {
+  return resolve(getWorkspaceRoot(env), value);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = envSchema.parse(env);
-  const storageRoot = resolve(parsed.FLAUDE_STORAGE_ROOT);
+  const storageRoot = resolveWorkspacePath(env, parsed.FLAUDE_STORAGE_ROOT);
+  const dbUrl = parsed.FLAUDE_DB_URL.includes("://")
+    ? parsed.FLAUDE_DB_URL
+    : resolveWorkspacePath(env, parsed.FLAUDE_DB_URL.replace(/^file:/, ""));
   const artifactStoreConfig: ArtifactStoreConfig =
     parsed.FLAUDE_ARTIFACT_STORE === "gcs"
       ? {
@@ -58,7 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   return {
     artifactStoreConfig,
     dbConnectivityMode: parsed.FLAUDE_DB_CONNECTIVITY_MODE,
-    dbUrl: parsed.FLAUDE_DB_URL,
+    dbUrl,
     enableEmbeddedWorker: parsed.FLAUDE_ENABLE_EMBEDDED_WORKER === "true",
     executionConfig: {
       adapterKind: parsed.FLAUDE_EXECUTION_ADAPTER_KIND,

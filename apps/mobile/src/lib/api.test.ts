@@ -106,7 +106,6 @@ describe("mobile api delivery history", () => {
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: "Bearer access-token",
-          "Content-Type": "application/json",
         }),
       }),
     );
@@ -350,7 +349,6 @@ describe("mobile api delivery history", () => {
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: "Bearer access-token",
-          "Content-Type": "application/json",
         }),
         method: "DELETE",
       }),
@@ -448,5 +446,27 @@ describe("mobile api delivery history", () => {
       }),
     );
     expect(result.riskEvent.status).toBe("resolved");
+  });
+
+  it("preserves structured API error codes for guarded actions", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        error: {
+          code: "step_up_required",
+          message: "Fresh step-up auth is required for this action.",
+        },
+      }),
+      ok: false,
+      status: 403,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    await expect(api.deploy("workspace_1", "project_1", "deploy_guarded")).rejects.toMatchObject({
+      code: "step_up_required",
+      message: "Fresh step-up auth is required for this action.",
+      status: 403,
+    });
   });
 });

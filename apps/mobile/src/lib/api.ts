@@ -8,6 +8,7 @@ type RequestOptions = {
 };
 
 export type RequestError = Error & {
+  code?: string;
   details?: Record<string, unknown> | null;
   retryable?: boolean;
   status?: number;
@@ -365,9 +366,11 @@ let refreshInFlight: Promise<void> | null = null;
 function buildHeaders(options: RequestOptions) {
   const state = useSessionStore.getState();
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
     ...(options.headers ?? {}),
   };
+  if (options.body !== undefined && !("Content-Type" in headers)) {
+    headers["Content-Type"] = "application/json";
+  }
   if (options.withAuth !== false && state.accessToken) {
     headers.Authorization = `Bearer ${state.accessToken}`;
   }
@@ -448,9 +451,10 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
 
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as
-      | { error?: { details?: Record<string, unknown>; message?: string } }
+      | { error?: { code?: string; details?: Record<string, unknown>; message?: string } }
       | null;
     const error = new Error(payload?.error?.message ?? `Request failed with ${response.status}`) as RequestError;
+    error.code = payload?.error?.code;
     error.details = payload?.error?.details ?? null;
     error.retryable = response.status >= 500 || response.status === 429;
     error.status = response.status;

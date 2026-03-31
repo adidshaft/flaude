@@ -12,12 +12,14 @@ const envSchema = z.object({
 });
 
 const env = envSchema.parse(process.env);
+const workspaceRoot = process.env.PWD?.trim() || process.env.INIT_CWD?.trim() || process.cwd();
+const resolveWorkspacePath = (value: string) => resolve(workspaceRoot, value);
 
 const service = await createSandboxService({
   allowlistEgressSupported: env.FLAUDE_SANDBOX_ALLOWLIST_EGRESS === "true",
   executionConfig: {
     adapterKind: env.FLAUDE_SANDBOX_EXECUTOR_KIND,
-    storageRoot: resolve(env.FLAUDE_STORAGE_ROOT),
+    storageRoot: resolveWorkspacePath(env.FLAUDE_STORAGE_ROOT),
   },
   executorKind: env.FLAUDE_SANDBOX_EXECUTOR_KIND,
   host: env.HOST,

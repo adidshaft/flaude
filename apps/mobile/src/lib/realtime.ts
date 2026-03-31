@@ -24,10 +24,8 @@ export function useRealtimeSubscription(
   entityId: string | null,
   options: RealtimeSubscriptionOptions = {},
 ) {
-  const { accessToken, apiBaseUrl } = useSessionStore((state) => ({
-    accessToken: state.accessToken,
-    apiBaseUrl: state.apiBaseUrl,
-  }));
+  const accessToken = useSessionStore((state) => state.accessToken);
+  const apiBaseUrl = useSessionStore((state) => state.apiBaseUrl);
   const [events, setEvents] = useState<RealtimeEvent[]>([]);
   const [status, setStatus] = useState<RealtimeStatus>("idle");
   const onEventRef = useRef(options.onEvent);

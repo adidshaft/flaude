@@ -249,6 +249,10 @@ export function ListRow({
   titleMono?: boolean;
 }) {
   const endSlot = trailing ?? accessory;
+  const resolvedEndSlot =
+    typeof endSlot === "string" || typeof endSlot === "number"
+      ? <Text style={textStyles.bodyStrong}>{endSlot}</Text>
+      : endSlot;
   const content = (
     <>
       <View style={styles.listRowCopy}>
@@ -258,7 +262,7 @@ export function ListRow({
         </Text>
         {detail ? <Text style={textStyles.body}>{detail}</Text> : null}
       </View>
-      {endSlot ? <View style={styles.listRowAccessory}>{endSlot}</View> : null}
+      {resolvedEndSlot ? <View style={styles.listRowAccessory}>{resolvedEndSlot}</View> : null}
     </>
   );
 

@@ -42,7 +42,7 @@ rm -rf data
 
 ## 3. Start The Services
 
-Open 4 terminals.
+Open 3 terminals for the supported local path.
 
 Terminal 1: sandbox
 
@@ -54,17 +54,7 @@ set +a
 PORT=8080 pnpm --filter @flaude/sandbox dev
 ```
 
-Terminal 2: worker
-
-```bash
-cd /Users/amanpandey/projects/flaude
-set -a
-source .env
-set +a
-PORT=3001 pnpm --filter @flaude/worker dev
-```
-
-Terminal 3: API
+Terminal 2: API
 
 ```bash
 cd /Users/amanpandey/projects/flaude
@@ -74,12 +64,18 @@ set +a
 PORT=3000 pnpm --filter @flaude/api dev
 ```
 
-Terminal 4: mobile app
+Terminal 3: mobile app
 
 ```bash
 cd /Users/amanpandey/projects/flaude
 pnpm --filter @flaude/mobile dev
 ```
+
+Why this is the default:
+
+- local development uses file-backed PGlite
+- the supported local posture is the API plus its embedded worker loop
+- a separate `apps/worker` process is for shared PostgreSQL setups, not the default local PGlite walkthrough
 
 When Expo starts:
 
@@ -93,17 +89,16 @@ In a fifth terminal, run:
 
 ```bash
 curl -s http://127.0.0.1:3000/health | jq
-curl -s http://127.0.0.1:3001/healthz | jq
 curl -s http://127.0.0.1:8080/healthz | jq
 ```
 
 Expected:
 
 - API returns `"ok": true`
-- worker returns `"service": "worker"`
+- API returns `"worker": "embedded"`
 - sandbox returns a healthy JSON response
 
-If the worker or sandbox health checks fail, stop here and fix that first.
+If the API or sandbox health checks fail, stop here and fix that first.
 
 ## 5. Create Your Test Account In The App
 
@@ -269,37 +264,26 @@ Expected:
 
 Important: for a remote sandbox job, immediate `canceling` is the correct behavior. It should not jump straight to terminal `canceled` before the worker confirms termination.
 
-## 12. Verify Worker Recovery
+## 12. Optional: Split-Worker Recovery
 
-This is the most important durability test in the current branch.
+Do not use this section for the default local PGlite walkthrough above.
 
-1. In `Runs and logs`, run:
+This recovery test is only valid when all of the following are true:
 
-```text
-python3 -c "import time; print('start'); time.sleep(20); print('done')"
-```
+- `FLAUDE_DB_URL` points at a shared PostgreSQL DSN
+- the API is started with `FLAUDE_ENABLE_EMBEDDED_WORKER=false`
+- `apps/worker` is running as a separate process against that same shared database
 
-2. Wait until the job is clearly `running`
-3. In the worker terminal, press `Ctrl+C`
-4. Wait 3 to 5 seconds
-5. Start the worker again:
+If you are using the default local `.env`, skip this section.
 
-```bash
-cd /Users/amanpandey/projects/flaude
-set -a
-source .env
-set +a
-PORT=3001 pnpm --filter @flaude/worker dev
-```
+When you do have the split PostgreSQL setup, recovery is verified by:
 
-Expected:
-
-- the run does not disappear
-- the job eventually completes instead of getting stuck forever
-- the selected run card or recent job row shows `recovered attempt 2`
-- the run still finishes truthfully with final status
-
-If this fails, the recovery path is broken.
+1. Starting a long-running command from `Runs and logs`
+2. Waiting until the job is clearly `running`
+3. Stopping the separate worker process
+4. Waiting 3 to 5 seconds
+5. Starting the separate worker again
+6. Confirming the run survives and later shows `recovered attempt 2`
 
 ## 13. Verify Build And Preview
 
