@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { router } from "expo-router";
-import { ActivityIndicator, Text } from "react-native";
-import { ActionButton, Card, Field, HeadingText, InlineRow, Label, MonoText, Muted, Pill, Screen, SectionTitle } from "../src/components/primitives";
+import { ActivityIndicator, Text, View } from "react-native";
+import { ActionButton, Field, MonoText, Muted, Screen } from "../src/components/primitives";
 import { api } from "../src/lib/api";
 import { useSessionStore } from "../src/state/session";
 
@@ -44,49 +44,73 @@ export default function SignInScreen() {
 
   return (
     <Screen>
-      <SectionTitle
-        eyebrow="Flaude"
-        title="Cloud coding from your phone"
-        detail="Choose models, run cloud-side jobs, track spend, and keep the dangerous parts fenced in."
-      />
+      <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 48, justifyContent: "space-between" }}>
+        {/* Top: Minimal Welcome */}
+        <View style={{ gap: 8 }}>
+          <Text
+            style={{
+              color: "#FFFFFF",
+              fontSize: 48,
+              fontWeight: "800",
+              letterSpacing: -1,
+              lineHeight: 52,
+            }}
+          >
+            Welcome to{"\n"}Flaude
+          </Text>
+        </View>
 
-      <Card>
-        <InlineRow>
-          <Pill>{mode === "login" ? "Sign in" : "Register"}</Pill>
-          <Pill tone={showAdvanced ? "warning" : "neutral"}>{showAdvanced ? "Advanced visible" : "Advanced hidden"}</Pill>
-        </InlineRow>
-        <HeadingText>Access your workspace</HeadingText>
-        <Muted>Keep the primary sign-in flow light. Connection details and device identity are still available when you need them.</Muted>
-        <Label>Email</Label>
-        <Field autoCapitalize="none" keyboardType="email-address" onChangeText={setEmail} value={email} />
-        {mode === "register" ? (
-          <>
-            <Label>Name</Label>
-            <Field onChangeText={setName} value={name} />
-          </>
-        ) : null}
-        <Label>Password</Label>
-        <Field onChangeText={setPassword} secureTextEntry value={password} />
-        {error ? <Text style={{ color: "#8c2f2f" }}>{error}</Text> : null}
-        <ActionButton onPress={() => void submit()}>
-          {pending ? "Working..." : mode === "login" ? "Sign In" : "Create Account"}
-        </ActionButton>
-        <ActionButton onPress={() => setMode(mode === "login" ? "register" : "login")} tone="secondary">
-          {mode === "login" ? "Need an account?" : "Already have an account?"}
-        </ActionButton>
-        <ActionButton onPress={() => setShowAdvanced((current) => !current)} size="compact" tone="secondary">
-          {showAdvanced ? "Hide connection settings" : "Show connection settings"}
-        </ActionButton>
-        {showAdvanced ? (
-          <Card dense variant="muted">
-            <Label>API base URL</Label>
-            <Field autoCapitalize="none" onChangeText={setApiBaseUrl} value={apiBaseUrl} />
-            <Label>Device</Label>
-            <MonoText>{deviceId}</MonoText>
-          </Card>
-        ) : null}
-        {pending ? <ActivityIndicator color="#b0522f" /> : null}
-      </Card>
+        {/* Bottom: Minimal Form and Actions */}
+        <View style={{ gap: 16, paddingBottom: 48 }}>
+          {error ? <Text style={{ color: "#FF4141", fontWeight: "600" }}>{error}</Text> : null}
+          
+          <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-end" }}>
+            <View style={{ flex: 1, gap: 12 }}>
+              <Field 
+                autoCapitalize="none" 
+                keyboardType="email-address" 
+                onChangeText={setEmail} 
+                value={email} 
+                placeholder="Email address"
+                style={{ backgroundColor: "transparent", borderBottomWidth: 1, borderColor: "#333", borderRadius: 0, paddingHorizontal: 0, color: "#FFF" }}
+              />
+              <Field 
+                onChangeText={setPassword} 
+                secureTextEntry 
+                value={password} 
+                placeholder="Password"
+                style={{ backgroundColor: "transparent", borderBottomWidth: 1, borderColor: "#333", borderRadius: 0, paddingHorizontal: 0, color: "#FFF" }}
+              />
+            </View>
+
+            <View style={{ paddingBottom: 6 }}>
+              <ActionButton onPress={() => void submit()} tone="primary">
+                {pending ? "..." : "Start"}
+              </ActionButton>
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 24 }}>
+             <Muted>
+               <Text onPress={() => setMode(mode === "login" ? "register" : "login")}>
+                 {mode === "login" ? "Create Account" : "Sign In instead"}
+               </Text>
+             </Muted>
+             <Muted>
+               <Text onPress={() => setShowAdvanced((current) => !current)}>
+                 {showAdvanced ? "Hide settings" : "Connection details"}
+               </Text>
+             </Muted>
+          </View>
+
+          {showAdvanced ? (
+            <View style={{ gap: 12, marginTop: 12}}>
+              <Muted mono>{deviceId}</Muted>
+              <Field autoCapitalize="none" onChangeText={setApiBaseUrl} value={apiBaseUrl} style={{ backgroundColor: "#111", color: "#FFF", borderColor: "#333", borderWidth: 1 }} />
+            </View>
+          ) : null}
+        </View>
+      </View>
     </Screen>
   );
 }

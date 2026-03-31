@@ -1,22 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
+import { Text, View } from "react-native";
 import { useMemo, useState } from "react";
-import {
-  ActionButton,
-  Card,
-  Divider,
-  Heading,
-  HeadingText,
-  InlineRow,
-  ListRow,
-  MetricCard,
-  MetricGrid,
-  Muted,
-  Pill,
-  ProgressBar,
-  Screen,
-  SectionTitle,
-} from "../../src/components/primitives";
+import { ActionButton, Muted, Screen } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
 import {
   formatCompactNumber,
@@ -106,180 +92,55 @@ export default function HomeScreen() {
 
   return (
     <Screen>
-      <SectionTitle
-        eyebrow="Workspace"
-        title={data?.workspace.name ?? "No workspace selected"}
-        detail="A quiet mobile control room for chat, jobs, usage, and safety."
-      />
-
-      <Card variant="subtle">
-        <InlineRow>
-          <Pill tone={data?.workspace.status === "active" ? "success" : "warning"}>
-            {data?.workspace.status ?? "loading"}
-          </Pill>
-          <Pill tone={usage.budgetState}>
-            {usage.budgetState === "danger" ? "Budget blocked" : `Budget ${usage.budgetState}`}
-          </Pill>
-          <Pill tone={usage.tokenState}>
-            {usage.tokenState === "danger" ? "Token blocked" : `Tokens ${usage.tokenState}`}
-          </Pill>
-        </InlineRow>
-        <Heading level={1}>
-          {formatCompactNumber(jobSummary.activeCount)} active jobs, {formatCompactNumber(projectCount)} projects
-        </Heading>
-        <Muted>
-          {notificationCount} notifications ·{" "}
-          {formatRelativeTime(data?.jobs[0]?.createdAt ?? new Date().toISOString())}
-        </Muted>
-        <MetricGrid>
-          <MetricCard
-            detail={`${formatMoney(usage.settledCostCents)} settled so far`}
-            label="Forecast spend"
-            tone={usage.budgetState}
-            value={formatMoney(usage.forecastCostCents)}
-          />
-          <MetricCard
-            detail={`${formatCompactNumber(usage.tokenRemaining)} tokens left`}
-            label="Forecast tokens"
-            tone={usage.tokenState}
-            value={formatCompactNumber(usage.forecastTokens)}
-          />
-          <MetricCard
-            detail={`${formatCompactNumber(jobSummary.completedCount)} complete, ${formatCompactNumber(jobSummary.failedCount)} failed`}
-            label="Recent jobs"
-            tone={jobSummary.failedCount > 0 ? "warning" : "success"}
-            value={formatCompactNumber(data?.jobs.length ?? 0)}
-          />
-        </MetricGrid>
-        <ProgressBar
-          detail={`${formatMoney(usage.forecastCostCents)} of ${formatMoney(data?.usageSummary?.dailyBudgetCents ?? 0)} forecast`}
-          label="Budget"
-          tone={usage.budgetState}
-          value={usage.budgetUsageRatio}
-        />
-      </Card>
-
-      <Card compact>
-        <Heading>Quick actions</Heading>
-        <Muted>Open the next surface directly instead of navigating through every panel.</Muted>
-        <Divider />
-        {quickTabs.map((tab) => (
-          <ListRow
-            key={tab.href}
-            accessory={<Pill tone="primary">open</Pill>}
-            detail={tab.detail}
-            onPress={() => router.push(tab.href)}
-            title={tab.label}
-          />
-        ))}
-      </Card>
-
-      <Card>
-        <InlineRow>
-          <HeadingText>{laneSummary.title}</HeadingText>
-          <Pill tone="neutral">
-            {detailLane === "projects"
-              ? `${projectCount} total`
-              : detailLane === "jobs"
-                ? `${jobSummary.sorted.length} recent`
-                : `${notificationCount} unread + recent`}
-          </Pill>
-        </InlineRow>
-        <Muted>{laneSummary.detail}</Muted>
-        <InlineRow>
-          <ActionButton
-            onPress={() => setDetailLane("projects")}
-            size="compact"
-            tone={detailLane === "projects" ? "primary" : "secondary"}
+      <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 48, justifyContent: "space-between" }}>
+        {/* Top: Minimal Brand & Status */}
+        <View style={{ gap: 12 }}>
+          <Text
+            style={{
+              color: "#FFFFFF",
+              fontSize: 48,
+              fontWeight: "800",
+              letterSpacing: -1,
+              lineHeight: 52,
+            }}
           >
-            Projects
-          </ActionButton>
-          <ActionButton
-            onPress={() => setDetailLane("jobs")}
-            size="compact"
-            tone={detailLane === "jobs" ? "primary" : "secondary"}
-          >
-            Activity
-          </ActionButton>
-          <ActionButton
-            onPress={() => setDetailLane("notifications")}
-            size="compact"
-            tone={detailLane === "notifications" ? "primary" : "secondary"}
-          >
-            Notifications
-          </ActionButton>
-        </InlineRow>
-        <Divider />
+            {data?.workspace.name ?? "Flaude"}
+          </Text>
+          <Muted>Ready.</Muted>
+        </View>
 
-        {detailLane === "projects"
-          ? visibleProjects.map((project) => (
-              <ListRow
-                key={project.id}
-                accessory={
-                  <Pill tone={project.previewUrl ? "success" : "neutral"}>
-                    {project.previewUrl ? "preview" : project.type}
-                  </Pill>
-                }
-                detail={project.previewUrl ? `${project.type} · preview live` : project.type}
-                onPress={() => router.push(`/project/${project.id}`)}
-                title={project.name}
-              />
-            ))
-          : null}
+        {/* Center: Essential Metrics (No Cards) */}
+        <View style={{ gap: 24, paddingVertical: 40 }}>
+          <View style={{ gap: 4 }}>
+             <Muted>Compute balance</Muted>
+             <Text style={{ color: "#FFFFFF", fontSize: 24, fontWeight: "600", fontFamily: "System" }}>
+                {formatMoney(Math.max(0, (data?.usageSummary?.dailyBudgetCents ?? 0) - usage.forecastCostCents))} remaining
+             </Text>
+          </View>
+          <View style={{ gap: 4 }}>
+             <Muted>Active systems</Muted>
+             <Text style={{ color: "#FFFFFF", fontSize: 24, fontWeight: "600", fontFamily: "System" }}>
+                {jobSummary.activeCount} runs, {projectCount} scopes
+             </Text>
+          </View>
+        </View>
 
-        {detailLane === "jobs"
-          ? visibleJobs.map((job) => (
-              <ListRow
-                key={job.id}
-                accessory={
-                  <InlineRow>
-                    <Pill tone={jobSummary.latestJob?.id === job.id ? "primary" : "neutral"}>
-                      {job.status}
-                    </Pill>
-                    <Pill
-                      tone={
-                        job.type === "deploy" ? "success" : job.type === "build" ? "warning" : "neutral"
-                      }
-                    >
-                      {job.type}
-                    </Pill>
-                  </InlineRow>
-                }
-                detail={formatRelativeTime(job.createdAt)}
-                onPress={() => router.push({ pathname: "/(tabs)/runs", params: { jobId: job.id } })}
-                title={job.command ?? "No command attached"}
-              />
-            ))
-          : null}
-
-        {detailLane === "notifications"
-          ? visibleNotifications.map((notification) => (
-              <ListRow
-                key={notification.id}
-                detail={notification.body}
-                onPress={() => router.push("/(tabs)/inbox")}
-                title={notification.title}
-              />
-            ))
-          : null}
-
-        {((detailLane === "projects" && !visibleProjects.length) ||
-          (detailLane === "jobs" && !visibleJobs.length) ||
-          (detailLane === "notifications" && !visibleNotifications.length)) ? (
-          <Muted>{laneSummary.empty}</Muted>
-        ) : null}
-        {laneSummary.hint ? <Muted>{laneSummary.hint}</Muted> : null}
-        {detailLane === "notifications" ? (
-          <ActionButton onPress={() => router.push("/(tabs)/inbox")} size="compact" tone="secondary">
-            Open inbox
+        {/* Bottom: Massive Contextual Entry Point */}
+        <View style={{ gap: 16, paddingBottom: 16 }}>
+          <ActionButton onPress={() => router.push("/(tabs)/chat")} tone="primary">
+             Start Session
           </ActionButton>
-        ) : null}
-        {detailLane === "jobs" ? (
-          <ActionButton onPress={() => router.push("/(tabs)/runs")} size="compact" tone="secondary">
-            Open runs
-          </ActionButton>
-        ) : null}
-      </Card>
+
+          <View style={{ flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 4 }}>
+             <Muted>
+                <Text onPress={() => router.push("/(tabs)/runs")}>View logs {jobSummary.activeCount > 0 ? `(${jobSummary.activeCount})` : ''}</Text>
+             </Muted>
+             <Muted>
+                <Text onPress={() => router.push("/(tabs)/more")}>Settings</Text>
+             </Muted>
+          </View>
+        </View>
+      </View>
     </Screen>
   );
 }
