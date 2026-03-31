@@ -218,20 +218,23 @@ Back in the app, go to Home and pull-to-refresh by leaving the screen and return
 On the Home tab, verify:
 
 1. The workspace name is visible
-2. The budget and token pills render
-3. `Testing Site` appears in Projects
-4. The quick actions list shows:
-   - `Chat workspace`
-   - `Runs and logs`
-   - `Usage and budget`
-   - `Controls and settings`
-5. The lower detail lane lets you switch between `Projects`, `Activity`, and `Notifications` instead of rendering every list at once
+2. The top summary reads as “what matters now” instead of a dense dashboard dump
+3. `Testing Site` appears in the workspace scope row
+4. The primary actions stay obvious:
+   - `Continue in chat`
+   - `Watch runs`
+   - `Check usage`
+5. The `Now` card clearly distinguishes:
+   - current run or quiet state
+   - latest alert or quiet inbox
+   - workspace scope/projects
 
 Expected:
 
 - the screen loads without empty-state errors
 - project count is at least `1`
-- the screen stays scannable without a long stack of heavy cards
+- the screen feels calmer than the previous branch state
+- deeper context is available, but the first screenful stays summary-first and one-hand readable
 
 ## 8. Verify Chat
 
@@ -286,11 +289,11 @@ Go to `Runs and logs`.
 
 Expected:
 
+- the selected run card makes the state obvious at a glance
 - the selected job moves through `queued` -> `running` -> `succeeded`
-- Event history shows `job.started`
-- Event history shows at least one `run.log`
-- Event history ends with `job.completed`
-- terminal/log text stays readable without heavy card chrome or clipped rows
+- the `Next move` copy changes honestly with status
+- `Latest log lines` stays readable without taking over the full screen
+- expanding the log tail shows the deeper recent output without duplicating the main run summary
 
 ## 11. Verify Cancel Flow
 
@@ -399,6 +402,7 @@ Expected:
 - tapping `Mark read` removes the unread action after refresh
 - notifications with related job, chat, or project context show `Open related context`
 - that action reopens the most relevant screen instead of always dropping you back into Inbox
+- reopening from an inbox notification does not stack duplicate copies of the same destination route
 
 ## 17. Verify Controls And Step-Up
 
@@ -411,6 +415,7 @@ Verify:
 - current workspace is visible
 - health/runtime summary is present
 - artifact store, execution posture, and database posture render
+- the `Startup calm` card shows a real boot-ready duration and first-focus timings once you have visited Home/Runs in this session
 
 ### Security section
 
@@ -428,7 +433,9 @@ Expected:
 - the step-up action succeeds
 - runtime posture data loads
 - risk events and rollout posture render without auth errors
-- providers outside the staged live allowlist show an explicit staged or rollout-disabled posture instead of pretending to be ready
+- providers outside the staged live allowlist show an explicit staged posture instead of pretending to be broken or ready
+- callable providers, credential-ready providers, and BYOK-only providers are glanceable without opening every card
+- billing posture reads honestly as mock-only, staged off, workspace BYOK live, or platform-managed live
 
 ### Optional admin mutation
 
@@ -468,12 +475,28 @@ Verify:
 
 1. The current device shows an honest registration state such as `registered`, `syncing`, `permission denied`, `unavailable`, `failed`, `revoked`, or `mismatch`.
 2. If this local environment cannot register an Expo token, the UI explains why instead of claiming success.
-3. If you disconnect the current device from the app controls, the device status updates to a revoked posture after refresh.
+3. Tapping `Retry registration` does not require a sign-out cycle and updates the current device row after refresh.
+4. If you disconnect the current device from the app controls, the device status updates to a revoked posture after refresh.
+
+### Real device notification pass
+
+Use a real iPhone or Android device for this section. Simulator-only confidence is not enough.
+
+1. In the sign-in screen, point the app to `http://<YOUR-LAN-IP>:3000`.
+2. Sign in on the real phone and open `More -> Notifications`.
+3. Confirm whether the device reaches `registered` or an explicit environment-limited state such as `unavailable` or `permission denied`.
+4. If registration is successful, create a run, build, or deploy that emits a notification.
+5. Tap the delivered notification once while the app is foregrounded, once from background, and once after fully killing and reopening the app.
+6. Confirm each tap lands in the most specific related route and does not double-route or reopen the same destination twice.
+7. Use `Disconnect this device`, then `Retry registration`, and confirm the state recovers to a new active row if Expo returns a usable token.
 
 Expected:
 
 - registration messaging is explicit
 - no silent-success or fake-ready notification state appears
+- notification taps do not double-route
+- revoked or mismatched device state recovers cleanly through the retry path
+- no signed preview tokens, access tokens, or provider secrets appear in the visible notification routing or delivery copy
 
 ## 20. Optional BYOK Test
 
@@ -534,6 +557,8 @@ Treat the build as working if all of the following are true:
 - inbox shows notifications
 - inbox or push navigation reopens the right related context
 - controls load truthful runtime posture and allow step-up
+- provider rollout posture is glanceable and honest without implying fake parity
+- startup calm metrics are visible and plausible for the current session
 - theme modes keep readable contrast and the floating tab bar remains usable
 - automated checks pass
 
@@ -546,11 +571,53 @@ Even with the current automated coverage, these still need a human pass:
 - sign-in and onboarding UI behavior
 - Home, Chat, Project, Runs, Usage, Inbox, and More rendering
 - the real cancel interaction in the app
+- Home scanability and the selected-run hierarchy on a phone-sized screen
+- startup calmness on cold launch plus first tab switches
 - split-worker recovery when you are using the optional PostgreSQL plus separate-worker setup
 - opening preview and deploy URLs from the app
 - theme-mode readability and floating-tab usability
+- provider rollout/operator understanding in More
 - optional BYOK form behavior
-- optional push registration behavior in local Expo environments
+- real-device push registration, revoke, retry, and tap-reopen behavior in Expo environments
+
+## 22B. Independent QA Prompt
+
+Use this prompt in a fresh validation thread:
+
+```text
+You are independently validating the current Flaude branch on a real mobile device plus local backend services.
+
+Repo: /Users/amanpandey/projects/flaude
+
+Run and verify:
+- pnpm --filter @flaude/mobile test
+- pnpm --filter @flaude/mobile typecheck
+- pnpm --filter @flaude/api test
+- pnpm --filter @flaude/runtime test
+- pnpm build
+
+Then perform a manual mobile pass that checks:
+- Home is summary-first, calm, and clearly shows what matters now
+- Runs makes the selected run state, next action, and latest log tail obvious without backend-shaped density
+- Notification registration state is explicit and trustworthy
+- Real-device notification taps reopen the right route in foreground, background, and cold-start without double-routing
+- Disconnecting and re-registering the current device recovers cleanly
+- Startup calm diagnostics appear in More and feel plausible for the current session
+- Provider rollout posture is glanceable and honest:
+  - mock vs live runtime
+  - rollout-enabled providers
+  - credential-ready providers
+  - callable-now providers
+  - BYOK-only vs platform-managed posture
+  - mock-only or staged-off providers are not presented as broken or equivalent
+
+Report:
+- what passed
+- what failed
+- any UI honesty gaps
+- any remaining launch risks
+- exact repro steps for each issue
+```
 
 ## 23. Troubleshooting
 

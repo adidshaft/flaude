@@ -22,6 +22,8 @@ Flaude should not launch without:
 - quota calculations
 - command classification
 - sandbox path confinement and cleanup manifesting
+- notification registration normalization and duplicate-route suppression
+- startup timing snapshot derivation
 
 ### Integration
 
@@ -82,11 +84,17 @@ Flaude should not launch without:
 - onboarding
 - reconnect after background
 - offline draft restore
+- Home summary scanability on a phone-sized screen
+- Runs selected-job hierarchy and expandable terminal tail
 - usage dashboard refresh
 - notification deep-link reopen
+- notification deep-link reopen without duplicate routing
+- real-device notification registration revoke and retry
 - chat composer with keyboard open on a small screen
 - floating tab bar readability and tap targets across Light, Dark, and Cypherpunk
 - long-session runs readability during reconnect and event append
+- startup cold-launch calmness plus first tab-switch diagnostics
+- provider rollout/operator understanding in More
 
 ## Release Evidence
 
@@ -100,6 +108,7 @@ Flaude should not launch without:
 - Unit tests cover security helpers and runtime budgeting.
 - Unit tests also cover mobile notification routing, token/platform normalization helpers, push receipt handling, worker notification delivery loops, and local artifact-store behavior.
 - Mobile unit coverage now explicitly includes rollout-aware provider readiness labels and exact-path notification route resolution.
+- Mobile unit coverage now also includes notification registration normalization, duplicate notification route suppression, next-action run copy, and startup timing diagnostics.
 - Unit and integration tests now also cover signed managed-vendor dispatch, sandbox-service execution polling, and replay blocking.
 - Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, workspace suspension, workspace admin inspection/update, and job inspection/cancel through the Fastify API and embedded worker loop.
 - Integration testing now also covers per-provider live rollout posture, including `rollout_disabled` providers that remain visible but non-callable.
@@ -109,3 +118,4 @@ Flaude should not launch without:
 - GCP deployment scripts now provision VPC networking, private service networking, Cloud SQL posture, and smoke checks for the API/worker/sandbox private path.
 - Test helpers in `apps/api/src/test-helpers.ts` keep server lifecycle, auth headers, and retry-wait logic consistent across API suites.
 - Workspace-wide `typecheck`, `test`, and `build` are currently passing on the branch after the runtime, execution, mobile, and control-plane integration commits landed together.
+- Required release verification should still include the focused package gates: `pnpm --filter @flaude/mobile test`, `pnpm --filter @flaude/mobile typecheck`, `pnpm --filter @flaude/api test`, `pnpm --filter @flaude/runtime test`, and `pnpm build`.

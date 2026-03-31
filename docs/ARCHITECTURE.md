@@ -67,10 +67,12 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - Artifact storage now supports both local disk and Google Cloud Storage. Execution still uses local scratch space for short-lived workspaces, but completed previews and deploy artifacts can be promoted into shared object storage so API and worker do not need the same filesystem.
 - Usage reporting now exposes estimated versus settled cost, reconciliation drift, category breakdowns, and live thresholds so mobile surfaces can show budget posture instead of a single opaque total.
 - Notification-device records are persisted per user and device, with revocation support, workspace scoping, Expo-token registration, and receipt-aware delivery tracking.
-- Notification payloads now use a canonical route contract. When the backend can provide an exact `path`, the mobile client reopens that exact context; otherwise it falls back through typed entity and screen routing.
+- Notification payloads now use a canonical route contract. When the backend can provide an exact `path`, the mobile client reopens that exact context; otherwise it falls back through typed entity and screen routing. Mobile routing also strips sensitive query params and suppresses duplicate reopen attempts so foreground/background/cold-start taps do not stack the same route twice.
 - The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
 - The mobile shell uses a semantic theme-token system with Light, Dark, and Cypherpunk modes, shared primitives, and a custom floating tab bar. High-frequency actions are padded against the tab bar and keyboard through shared bottom-safe layout primitives instead of screen-local spacing hacks.
-- The runs surface now uses terminal-specific primitives and lighter chrome so long sessions remain readable without drifting away from the shared Quiet Power UI baseline.
+- The runs surface now keeps one explicit selected-run lane, a lightweight terminal tail, and durable recent-job recovery so long sessions remain readable without drifting away from the shared Quiet Power UI baseline.
+- The Home surface is summary-first rather than backend-shaped. “What matters now” is rendered separately from deeper project, inbox, and run context so the first screenful stays calm on a phone.
+- Mobile startup and tab behavior now record lightweight timing marks in-process. The root layout waits for both session hydration and font readiness before declaring the app ready, and More exposes the current-session boot and first-focus timings so performance decisions can use evidence instead of intuition.
 - Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the current sandbox-service executor later.
 - Run jobs now carry an explicit execution policy from API to worker to manifest, including egress mode and allowed-host metadata. The local runner only accepts `deny_all`; any allowlist request fails closed until a managed adapter can enforce it.
 - The execution package now dispatches by adapter kind. `managed_vendor` must be wired explicitly; otherwise the run fails closed instead of falling back to the local process runner.
@@ -115,6 +117,7 @@ Job cancellation is intentionally two-stage for sandbox work. `POST /v1/jobs/:id
 - `GET /v1/devices/notifications` and `POST /v1/devices/notifications` establish the device registry needed for push delivery and deep-link recovery.
 - `GET /v1/notification-deliveries` exposes durable delivery history, including `receipt_pending` state so the phone does not claim success before the provider confirms delivery.
 - Notification-device state in the mobile client is explicit about `permission_denied`, `unavailable`, `syncing`, `registered`, `failed`, `revoked`, and workspace `mismatch` cases so the app does not imply silent success.
+- The mobile client also exposes an explicit retry path for current-device notification registration so dead-token revocation or backend/device mismatch can recover without a full sign-out cycle.
 - `GET /health`, worker `/healthz`, and sandbox `/healthz` expose runtime posture metadata so operators can distinguish worker configuration from sandbox-service readiness. The health payload now also reports database connectivity mode, driver, and remote/local posture so the UI can tell `connector` from `private_ip` instead of inferring from deploy logs.
 
 ### Provider Runtime
@@ -127,6 +130,8 @@ Job cancellation is intentionally two-stage for sandbox work. `POST /v1/jobs/:id
 - Settled usage reconciliation after completion
 
 When `FLAUDE_PROVIDER_MODE=live`, the provider catalog still fails closed. A provider can be visible but intentionally not callable when it is outside `FLAUDE_LIVE_PROVIDER_ALLOWLIST`; that posture surfaces as `rolloutEnabled=false` and `reasonCode=rollout_disabled` rather than being flattened into a generic disabled state.
+
+The mobile operator surface renders that provider posture as multiple separate truths instead of one synthetic readiness flag: runtime mode, rollout posture, credential posture, request path, callable-now state, and billing posture. That prevents staged providers, BYOK-only providers, and mock-only providers from being interpreted as equivalent.
 
 ## Mobile Strategy
 

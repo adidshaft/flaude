@@ -15,6 +15,8 @@
 - token estimate vs settled delta
 - provider request id and settlement source
 - provider rollout allowlist, rollout-enabled count, and `rollout_disabled` reasons
+- callable-provider count, credential-ready count, and BYOK-only count from the provider catalog
+- provider billing posture (`mock`, `staged off`, `workspace_byok`, `environment_managed`) on operator surfaces
 - policy-block counts
 - sandbox timeout and kill counts
 - sandbox handoff failures between worker and sandbox service
@@ -23,10 +25,12 @@
 - notification delivery history visibility
 - dead-device revocation counts after provider `DeviceNotRegistered` responses
 - notification registration states for the current device (`permission_denied`, `unavailable`, `syncing`, `registered`, `failed`, `revoked`, `mismatch`)
+- duplicate notification reopen suppression behavior when the same tap payload arrives twice
 - execution manifest path and artifact manifest path
 - sandbox adapter kind and execution policy on each run manifest
 - API `/health` and worker `/healthz` runtime posture metadata
 - database connectivity mode, driver, and remote/local posture from `/health`
+- mobile startup readiness and first-focus timings for Home and Runs during manual release checks
 - workspace cleanup failures and retained run roots
 - worker health endpoint and minimum-instance status
 - sandbox health endpoint, replay-block count, and internal-only ingress posture
@@ -47,6 +51,7 @@
 2. Differentiate send rejection from receipt lag; only `delivered` means the provider confirmed the notification.
 3. Revoke dead device tokens on `DeviceNotRegistered` responses and watch for churn spikes.
 4. If receipt lookups are timing out, keep delivery state pending and avoid claiming success in user-facing comms.
+5. If a current device is `revoked` or `mismatch`, use the app retry path or re-register that device before treating the alert lane as healthy again.
 
 ### Sandbox Incident
 
@@ -101,7 +106,10 @@
 17. Confirm reclaimed remote jobs emit a recovery-flavored `job.updated` event rather than a second `job.started` event.
 18. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
 19. Confirm notification taps reopen the most specific available route. Exact `path` payloads should win; entity and screen fallback only apply when exact routing is absent.
-20. Review the current release constraints before any store submission or billing change.
+20. Confirm the same notification tap payload does not double-route when delivered through both warm listener and cold-start recovery.
+21. Confirm the More screen’s startup metrics populate with plausible boot and first-focus timings for the current session.
+22. Confirm provider posture is glanceable at the summary level: callable now, credential ready, staged off, and BYOK-only.
+23. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 
@@ -217,8 +225,10 @@ Environment contract:
 - Shared API test setup lives in `apps/api/src/test-helpers.ts`.
 - Mobile notification routing and registration helpers live in `apps/mobile/src/lib/notifications.ts`, `apps/mobile/src/lib/notification-device.ts`, and their tests.
 - Mobile notification route resolution also lives in `apps/mobile/src/lib/notification-routing.ts`, including exact `path` handling and typed fallback routing.
+- Mobile notification registration normalization and retry-state truth also live in `apps/mobile/src/lib/notification-registration.ts`.
 - Mobile notification delivery history UI and API client coverage live in `apps/mobile/app/(tabs)/more.tsx` and `apps/mobile/src/lib/api.test.ts`.
 - Provider rollout gating and readiness-copy coverage live in `packages/runtime/src/index.test.ts`, `apps/api/src/server.launch.test.ts`, and `apps/mobile/src/lib/provider-readiness.test.ts`.
+- Mobile startup timing and first-focus diagnostics live in `apps/mobile/src/lib/startup-metrics.ts` and `apps/mobile/src/lib/startup-metrics.test.ts`.
 - Worker notification delivery and receipt-polling coverage live in `apps/worker/src/notification-loop.ts` and `apps/worker/src/notification-loop.test.ts`.
 - Mobile dashboard helpers for jobs and usage live in `apps/mobile/src/lib/dashboard.ts`, `apps/mobile/src/lib/jobs.ts`, and `apps/mobile/src/lib/usage.ts` with corresponding tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.

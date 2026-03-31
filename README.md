@@ -73,15 +73,17 @@ What is working now:
 - mobile shell for workspace, chat, runs, usage, inbox, project detail, and operator settings
 - semantic theme-driven UI with Light, Dark, and Cypherpunk modes, shared primitives, and a custom floating tab bar
 - mobile-safe chat composition and terminal-native run presentation with bottom-safe action spacing
+- calmer Home and Runs surfaces that keep the current focus, next action, and deep detail distinct instead of forcing backend-shaped density
 - provider-aware chat with BYOK-aware catalog behavior
-- staged provider rollout metadata with honest runtime mode, request path, credential source, and rollout posture
+- staged provider rollout metadata with honest runtime mode, request path, credential source, rollout posture, and live-billing posture
 - durable jobs for run, build, deploy, inspection, and cancel flows
 - internal usage ledger with estimates, settlement metadata, and reconciliation views
 - step-up auth, risk events, workspace suspension, and editable operator/admin controls
-- exact-path notification routing, durable delivery history, and Expo-based push registration posture
+- exact-path notification routing, durable delivery history, Expo-based push registration posture, dead-token revocation recovery, and duplicate-tap suppression
 - local or GCS artifact storage behind authenticated preview routes
 - Cloud Run deployment scaffold for API, worker, and sandbox
 - signed remote sandbox handoff plus runtime posture visibility in mobile and health endpoints
+- lightweight mobile startup diagnostics that record boot readiness and first-focus timing for primary tabs without adding a heavy profiler dependency
 
 What is still intentionally incomplete:
 

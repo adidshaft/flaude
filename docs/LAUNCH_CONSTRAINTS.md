@@ -64,7 +64,9 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - Provider catalog responses now also expose staged rollout posture so operators can distinguish `rollout_disabled` from missing credentials or mock-only behavior.
 - Notification delivery history now distinguishes `receipt_pending` from `delivered`, which is the minimum launch-safe truthfulness bar for backend-driven push status.
 - Notification payloads can now carry exact reopen paths, which makes inbox and push navigation more precise without weakening the safety boundary.
+- Mobile notification routing now suppresses duplicate reopen attempts from the same tap payload and exposes explicit `revoked` and `mismatch` recovery through the current-device retry path.
 - API and worker health responses now include database connectivity posture so mobile and operator surfaces can tell local/dev, connector, and private-IP modes apart.
+- The mobile operator surface now exposes lightweight startup timing marks for the current session. That is launch-support evidence, not user-facing product value, and should stay lightweight until a heavier profiler is clearly justified.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
 - Compiled Node runtime verification now includes starting the built API service from `apps/api/dist/index.js`.
 - Mobile clients continue to present a workspace companion surface instead of a generic cloud computer, which is the launch-safe posture for App Review.
