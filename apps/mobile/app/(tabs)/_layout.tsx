@@ -5,8 +5,14 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-import { Feather } from "@expo/vector-icons";
 import { useThemeStore } from "../../src/theme/store";
+
+const tabMarkers: Record<string, string> = {
+  chat: "C",
+  index: "H",
+  more: "M",
+  runs: "R",
+};
 
 function FloatingTabBar({ state, descriptors, navigation }: any) {
   const tokens = useThemeStore((s) => s.tokens);
@@ -78,11 +84,7 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
             });
           };
 
-          let iconName: keyof typeof Feather.glyphMap = "circle";
-          if (route.name === "index") iconName = "home";
-          if (route.name === "chat") iconName = "message-square";
-          if (route.name === "runs") iconName = "activity";
-          if (route.name === "more") iconName = "grid";
+          const marker = tabMarkers[route.name] ?? "•";
 
           return (
             <Pressable
@@ -106,11 +108,18 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
                 minHeight: 44,
               }}
             >
-              <Feather
-                name={iconName}
-                size={20}
-                color={isFocused ? tokens.navActiveText : tokens.navInactiveText}
-              />
+              <Text
+                style={{
+                  color: isFocused ? tokens.navActiveText : tokens.navInactiveText,
+                  fontFamily: tokens.fontStrong,
+                  fontSize: 14,
+                  fontWeight: "700",
+                  minWidth: 14,
+                  textAlign: "center",
+                }}
+              >
+                {marker}
+              </Text>
               {isFocused ? (
                 <Text
                   style={{

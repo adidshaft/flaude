@@ -21,7 +21,7 @@ const queryClient = new QueryClient({
 export default function RootLayout() {
   const hasHydrated = useSessionStore((state) => state.hasHydrated);
   const bootstrap = useSessionStore((state) => state.bootstrap);
-  const [fontsLoaded] = useFonts(fontAssets);
+  useFonts(fontAssets);
 
   useEffect(() => {
     void bootstrap();
@@ -51,7 +51,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <NotificationLifecycle fontsLoaded={fontsLoaded} />
+      <NotificationLifecycle />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="sign-in" />
@@ -62,9 +62,9 @@ export default function RootLayout() {
   );
 }
 
-function NotificationLifecycle({ fontsLoaded }: { fontsLoaded: boolean }) {
+function NotificationLifecycle() {
   useNotificationDeepLinks();
-  useNotificationRegistration({ enabled: fontsLoaded });
+  useNotificationRegistration();
   return null;
 }
 
