@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { Text, View } from "react-native";
 import { useMemo, useState } from "react";
-import { ActionButton, Muted, Screen } from "../../src/components/primitives";
+import { ActionButton, Muted, Screen, useThemeStyles } from "../../src/components/primitives";
 import { api } from "../../src/lib/api";
 import {
   formatCompactNumber,
@@ -38,6 +38,7 @@ const quickTabs = [
 ] as const;
 
 export default function HomeScreen() {
+  const { tokens } = useThemeStyles();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive();
   const [detailLane, setDetailLane] = useState<"jobs" | "notifications" | "projects">("projects");
@@ -97,7 +98,7 @@ export default function HomeScreen() {
         <View style={{ gap: 12 }}>
           <Text
             style={{
-              color: "#FFFFFF",
+              color: tokens.text,
               fontSize: 48,
               fontWeight: "800",
               letterSpacing: -1,
@@ -113,13 +114,13 @@ export default function HomeScreen() {
         <View style={{ gap: 24, paddingVertical: 40 }}>
           <View style={{ gap: 4 }}>
              <Muted>Compute balance</Muted>
-             <Text style={{ color: "#FFFFFF", fontSize: 24, fontWeight: "600", fontFamily: "System" }}>
+             <Text style={{ color: tokens.text, fontSize: 24, fontWeight: "600", fontFamily: "System" }}>
                 {formatMoney(Math.max(0, (data?.usageSummary?.dailyBudgetCents ?? 0) - usage.forecastCostCents))} remaining
              </Text>
           </View>
           <View style={{ gap: 4 }}>
              <Muted>Active systems</Muted>
-             <Text style={{ color: "#FFFFFF", fontSize: 24, fontWeight: "600", fontFamily: "System" }}>
+             <Text style={{ color: tokens.text, fontSize: 24, fontWeight: "600", fontFamily: "System" }}>
                 {jobSummary.activeCount} runs, {projectCount} scopes
              </Text>
           </View>
