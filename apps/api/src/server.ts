@@ -102,6 +102,27 @@ export async function buildServer(configInput?: AppConfig) {
       .sign(jwtSecret);
   }
 
+  async function signArtifactPreviewToken(
+    artifactId: string,
+    user: User,
+    session: SessionLike,
+    workspaceId: string,
+  ) {
+    return new SignJWT({
+      art: artifactId,
+      did: session.deviceId,
+      role: user.role,
+      sid: session.id,
+      typ: "artifact_preview",
+      wid: workspaceId,
+    })
+      .setProtectedHeader({ alg: "HS256" })
+      .setSubject(user.id)
+      .setIssuedAt()
+      .setExpirationTime("2m")
+      .sign(jwtSecret);
+  }
+
   async function issueTokens(user: User, deviceId: string, ip?: string | null, userAgent?: string | null) {
     const refreshToken = `refresh_${randomUUID()}_${randomUUID()}`;
     const session = await store.createSession({
@@ -175,6 +196,52 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     request.authContext = { session, user };
+    return request.authContext;
+  }
+
+  async function authenticateArtifactAccess(
+    request: FastifyRequest,
+    artifactId: string,
+    workspaceId: string,
+  ) {
+    const header = request.headers.authorization;
+    const authorizationToken = header?.startsWith("Bearer ") ? header.slice(7) : null;
+    const previewToken =
+      request.query && typeof request.query === "object" && "previewToken" in request.query
+        ? String(request.query.previewToken)
+        : null;
+    const token = authorizationToken ?? previewToken;
+
+    if (!token) {
+      throwApiError(request, 401, "auth_missing", "Artifact access token is required.");
+    }
+
+    const verified = await jwtVerify(token, jwtSecret).catch(() => null);
+    if (!verified?.payload?.sub || typeof verified.payload.sid !== "string") {
+      throwApiError(request, 401, "auth_invalid", "Artifact access token is invalid or expired.");
+    }
+
+    if (previewToken) {
+      if (verified.payload.typ !== "artifact_preview") {
+        throwApiError(request, 401, "artifact_token_invalid", "Artifact preview token is invalid.");
+      }
+      if (verified.payload.art !== artifactId || verified.payload.wid !== workspaceId) {
+        throwApiError(request, 403, "artifact_forbidden", "Artifact preview token does not match this artifact.");
+      }
+    }
+
+    const session = await store.getSessionById(verified.payload.sid);
+    if (!session || session.revokedAt || Date.parse(session.expiresAt) <= Date.now()) {
+      throwApiError(request, 401, "auth_expired", "Session is no longer active.");
+    }
+
+    const user = await store.getUserById(verified.payload.sub);
+    if (!user) {
+      throwApiError(request, 401, "auth_invalid", "Session user does not exist.");
+    }
+
+    request.authContext = { session, user };
+    await store.touchSession(session.id, request.ip, request.headers["user-agent"] ?? null);
     return request.authContext;
   }
 
@@ -1766,12 +1833,28 @@ export async function buildServer(configInput?: AppConfig) {
     return { ok: true };
   });
 
-  app.get("/v1/artifacts/:id/content", async (request, reply) => {
-    await authenticateFromAnyToken(request);
+  app.post("/v1/artifacts/:id/access", async (request) => {
     const artifact = await store.getArtifact(getRouteParam(request, "id"));
     if (!artifact) {
       throwApiError(request, 404, "artifact_not_found", "Artifact does not exist.");
     }
+
+    const auth = await authenticate(request);
+    await requireWorkspace(request, artifact.workspaceId);
+    const previewToken = await signArtifactPreviewToken(artifact.id, auth.user, auth.session, artifact.workspaceId);
+
+    return {
+      expiresAt: new Date(Date.now() + 2 * 60 * 1000).toISOString(),
+      previewToken,
+    };
+  });
+
+  app.get("/v1/artifacts/:id/content", async (request, reply) => {
+    const artifact = await store.getArtifact(getRouteParam(request, "id"));
+    if (!artifact) {
+      throwApiError(request, 404, "artifact_not_found", "Artifact does not exist.");
+    }
+    await authenticateArtifactAccess(request, artifact.id, artifact.workspaceId);
     await requireWorkspace(request, artifact.workspaceId);
     const content = await artifactStore.read(artifact.path);
     reply.header("Cache-Control", "no-store");

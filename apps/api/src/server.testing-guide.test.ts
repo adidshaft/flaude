@@ -31,10 +31,18 @@ async function waitForJobStatus(
   return (jobResponse.json() as { job: { id: string; status: string } }).job;
 }
 
-async function fetchArtifactContent(app: TestServer, previewUrl: string, accessToken: string) {
+async function fetchArtifactContent(app: TestServer, artifactId: string, previewUrl: string, accessToken: string) {
+  const accessResponse = await app.inject({
+    headers: authHeader(accessToken),
+    method: "POST",
+    url: `/v1/artifacts/${artifactId}/access`,
+  });
+  expect(accessResponse.statusCode).toBe(200);
+  const accessBody = accessResponse.json() as { previewToken: string };
+
   const artifactResponse = await app.inject({
     method: "GET",
-    url: `${previewUrl}?accessToken=${encodeURIComponent(accessToken)}`,
+    url: `${previewUrl}?previewToken=${encodeURIComponent(accessBody.previewToken)}`,
   });
   expect(artifactResponse.statusCode).toBe(200);
   expect(artifactResponse.headers["content-type"]).toContain("text/html");
@@ -319,6 +327,7 @@ describe("Flaude testing guide backend coverage", () => {
     );
     const buildPreviewContent = await fetchArtifactContent(
       app,
+      builtProjectBody.artifacts[0]!.id,
       builtProjectBody.project.previewUrl!,
       accessToken,
     );
@@ -362,6 +371,7 @@ describe("Flaude testing guide backend coverage", () => {
     );
     const deployPreviewContent = await fetchArtifactContent(
       app,
+      deployedProjectBody.artifacts[0]!.id,
       deployedProjectBody.project.previewUrl!,
       accessToken,
     );

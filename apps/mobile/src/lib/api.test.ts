@@ -556,4 +556,31 @@ describe("mobile api delivery history", () => {
     );
     expect(result.ok).toBe(true);
   });
+
+  it("mints a scoped preview URL for artifact access", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        expiresAt: "2026-04-01T00:02:00.000Z",
+        previewToken: "preview-token-1",
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.fetchArtifactPreviewUrl("/v1/artifacts/artifact_1/content");
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/artifacts/artifact_1/access",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+        method: "POST",
+      }),
+    );
+    expect(result.url).toBe("https://api.example/v1/artifacts/artifact_1/content?previewToken=preview-token-1");
+  });
 });

@@ -386,6 +386,11 @@ function buildUrl(path: string) {
   return `${base}${path}`;
 }
 
+function extractArtifactId(relativePath: string) {
+  const match = relativePath.match(/\/v1\/artifacts\/([^/]+)\/content(?:$|\?)/);
+  return match?.[1] ?? null;
+}
+
 async function refreshSession() {
   if (refreshInFlight) {
     return refreshInFlight;
@@ -519,6 +524,21 @@ export const api = {
       headers: { "Idempotency-Key": idempotencyKey },
       method: "POST",
     }),
+  fetchArtifactPreviewUrl: async (relativePath: string) => {
+    const artifactId = extractArtifactId(relativePath);
+    if (!artifactId) {
+      throw new Error("Preview artifact is unavailable.");
+    }
+
+    const response = await request<{ expiresAt: string; previewToken: string }>(`/v1/artifacts/${artifactId}/access`, {
+      method: "POST",
+    });
+
+    return {
+      expiresAt: response.expiresAt,
+      url: `${buildUrl(relativePath)}?previewToken=${encodeURIComponent(response.previewToken)}`,
+    };
+  },
   fetchChatSession: (chatSessionId: string) =>
     request<{
       chatSession: { id: string; modelId: string; providerId: string; title: string };
@@ -771,12 +791,4 @@ export const api = {
 
 export function createNonce(prefix: string) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
-export function buildArtifactUrl(relativePath: string) {
-  const state = useSessionStore.getState();
-  if (!state.accessToken) {
-    return null;
-  }
-  return `${buildUrl(relativePath)}?accessToken=${encodeURIComponent(state.accessToken)}`;
 }

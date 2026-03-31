@@ -610,13 +610,27 @@ describe("Flaude launch safeguards", () => {
     expect(projectBody.project.previewUrl).toContain("/v1/artifacts/");
     expect(projectBody.artifacts.length).toBeGreaterThan(0);
 
+    const previewAccessResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      url: `/v1/artifacts/${projectBody.artifacts[0].id}/access`,
+    });
+    expect(previewAccessResponse.statusCode).toBe(200);
+    const previewAccessBody = previewAccessResponse.json() as { previewToken: string };
+
     const artifactResponse = await app.inject({
       method: "GET",
-      url: `/v1/artifacts/${projectBody.artifacts[0].id}/content?accessToken=${registerBody.tokens.accessToken}`,
+      url: `/v1/artifacts/${projectBody.artifacts[0].id}/content?previewToken=${previewAccessBody.previewToken}`,
     });
     expect(artifactResponse.statusCode).toBe(200);
     expect(artifactResponse.headers["content-type"]).toContain("text/html");
     expect(artifactResponse.body).toContain("Flaude");
+
+    const legacyQueryArtifactResponse = await app.inject({
+      method: "GET",
+      url: `/v1/artifacts/${projectBody.artifacts[0].id}/content?accessToken=${registerBody.tokens.accessToken}`,
+    });
+    expect(legacyQueryArtifactResponse.statusCode).toBe(401);
 
     const notificationsResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),

@@ -16,7 +16,7 @@ import {
   Screen,
   SectionTitle,
 } from "../../src/components/primitives";
-import { api, buildArtifactUrl, createNonce, type RequestError } from "../../src/lib/api";
+import { api, createNonce, type RequestError } from "../../src/lib/api";
 import { formatRelativeTime } from "../../src/lib/dashboard";
 import { getProjectActionLabel, getProjectPreviewState, getProjectRelatedJobs } from "../../src/lib/project-detail";
 import { getFreshnessState, getSurfaceErrorSummary } from "../../src/lib/surface-feedback";
@@ -36,7 +36,7 @@ export default function ProjectDetailScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("project");
-  const [busyAction, setBusyAction] = useState<"build" | "deploy" | "save" | null>(null);
+  const [busyAction, setBusyAction] = useState<"build" | "deploy" | "preview" | "save" | null>(null);
   const [lane, setLane] = useState<"editor" | "files">("files");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -114,7 +114,7 @@ export default function ProjectDetailScreen() {
     selectedFile !== null &&
     fileQuery.data?.file.content !== undefined &&
     draftContent !== fileQuery.data.file.content;
-  const previewUrl = projectQuery.data?.project.previewUrl ? buildArtifactUrl(projectQuery.data.project.previewUrl) : null;
+  const previewPath = projectQuery.data?.project.previewUrl ?? null;
   const relatedJobs = getProjectRelatedJobs(params.id, jobsQuery.data?.jobs ?? []);
   const previewSummary = getProjectPreviewState(projectQuery.data?.project ?? null, relatedJobs);
   const latestProjectJob = relatedJobs[0] ?? null;
@@ -184,8 +184,26 @@ export default function ProjectDetailScreen() {
           </InlineRow>
         ) : null}
         {statusMessage ? <Muted>{statusMessage}</Muted> : null}
-        <ActionButton disabled={Boolean(busyAction) || !previewUrl} onPress={() => (previewUrl ? void Linking.openURL(previewUrl) : undefined)}>
-          Open preview
+        <ActionButton
+          disabled={Boolean(busyAction) || !previewPath}
+          onPress={() =>
+            previewPath
+              ? void (async () => {
+                  setBusyAction("preview");
+                  try {
+                    const preview = await api.fetchArtifactPreviewUrl(previewPath);
+                    setStatusMessage("Opening a short-lived preview link for this project.");
+                    await Linking.openURL(preview.url);
+                  } catch (error) {
+                    setStatusMessage(getProjectActionMessage(error));
+                  } finally {
+                    setBusyAction(null);
+                  }
+                })()
+              : undefined
+          }
+        >
+          {busyAction === "preview" ? "Opening..." : "Open preview"}
         </ActionButton>
         <InlineRow>
           <ActionButton

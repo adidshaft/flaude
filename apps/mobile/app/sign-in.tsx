@@ -5,6 +5,10 @@ import { ActionButton, Field, Muted, Screen } from "../src/components/primitives
 import { api } from "../src/lib/api";
 import { useSessionStore } from "../src/state/session";
 
+const DEFAULT_EMAIL = __DEV__ ? "demo@flaude.app" : "";
+const DEFAULT_NAME = __DEV__ ? "Flaude Builder" : "";
+const DEFAULT_PASSWORD = __DEV__ ? "mobile-first" : "";
+
 export default function SignInScreen() {
   const deviceId = useSessionStore((state) => state.deviceId);
   const setApiBaseUrl = useSessionStore((state) => state.setApiBaseUrl);
@@ -15,9 +19,9 @@ export default function SignInScreen() {
   const apiBaseUrl = useSessionStore((state) => state.apiBaseUrl);
 
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("demo@flaude.app");
-  const [name, setName] = useState("Flaude Builder");
-  const [password, setPassword] = useState("mobile-first");
+  const [email, setEmail] = useState(DEFAULT_EMAIL);
+  const [name, setName] = useState(DEFAULT_NAME);
+  const [password, setPassword] = useState(DEFAULT_PASSWORD);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -70,6 +74,14 @@ export default function SignInScreen() {
           
           <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-end" }}>
             <View style={{ flex: 1, gap: 12 }}>
+              {mode === "register" ? (
+                <Field
+                  onChangeText={setName}
+                  value={name}
+                  placeholder="Your name"
+                  style={{ backgroundColor: "transparent", borderBottomWidth: 1, borderColor: "#333", borderRadius: 0, paddingHorizontal: 0, color: "#FFF" }}
+                />
+              ) : null}
               <Field 
                 autoCapitalize="none" 
                 keyboardType="email-address" 
