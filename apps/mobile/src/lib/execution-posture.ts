@@ -168,19 +168,21 @@ export function getExecutionPostureTone(
 
 export function getExecutionRuntimeDescription(health?: ApiHealth | null) {
   if (!health) {
-    return "Checking whether Flaude will execute commands through a separate sandbox service or a local fallback runner.";
+    return "Checking whether Flaude will use the remote sandbox service or a local fallback runner.";
   }
 
   if (health.execution.adapterKind === "managed_vendor" && health.execution.remoteServiceConfigured) {
-    const egress = health.execution.allowlistEgressSupported ? "allowlist egress available" : "deny-all only";
-    return `Commands route through the remote sandbox service. Current executor: ${health.execution.executorKind.replaceAll("_", " ")} · ${egress} · worker ${health.worker}.`;
+    const egress = health.execution.allowlistEgressSupported
+      ? "approved outbound access is available when the policy allows it."
+      : "Outbound access stays blocked by default in this setup.";
+    return `Commands run through the remote sandbox service. ${egress}`;
   }
 
   if (health.execution.adapterKind === "managed_vendor") {
-    return "Managed sandbox mode is selected, but the remote service is not fully configured. Runs will fail closed instead of silently falling back.";
+    return "Managed sandbox mode is selected, but the remote service is not fully configured yet. Runs will fail closed instead of silently falling back.";
   }
 
-  return "Commands stay on the control-plane host today. That keeps the MVP functional, but it is not equivalent to isolated remote sandboxing.";
+  return "Commands are using the local fallback runner in this setup. That keeps the app usable, but it is not the same as isolated remote sandboxing.";
 }
 
 export function getRunScreenTitle(health?: ApiHealth | null) {

@@ -1,6 +1,11 @@
 # Flaude Testing Guide
 
-This is the step-by-step manual test guide for the current Flaude branch. If you follow it in order, you will verify the core local product flow:
+This is the step-by-step local test guide for the current Flaude branch. It now reflects both:
+
+- automated regression coverage that already exists in-repo
+- manual checks that still need a simulator, emulator, or real device
+
+If you follow it in order, you will verify the core local product flow:
 
 - auth and onboarding
 - workspace overview
@@ -14,6 +19,29 @@ This is the step-by-step manual test guide for the current Flaude branch. If you
 - inbox and operator controls
 
 This guide assumes you are testing locally on the current branch.
+
+## 0. What Is Already Automated
+
+The repo already has automated coverage for the backend portions of the main MVP path, including:
+
+- register and login
+- workspace overview loading
+- project creation through the API
+- project file edit persistence
+- a successful run with lifecycle events and logs
+- build output matching edited project content
+- deploy output matching edited project content
+- usage ledger and category updates
+- inbox notification listing and mark-read
+- cancel semantics, launch safeguards, runtime posture, and artifact access
+
+Primary coverage lives in:
+
+- `apps/api/src/server.testing-guide.test.ts`
+- `apps/api/src/server.test.ts`
+- `apps/api/src/server.launch.test.ts`
+
+Treat the rest of this document as the manual and UI-oriented checklist.
 
 ## 1. Prerequisites
 
@@ -39,6 +67,22 @@ rm -rf data
 ```
 
 `rm -rf data` gives you a clean local database and artifact store, which makes the rest of this guide deterministic.
+
+## 2A. Run Safe Automated Checks First
+
+From the repo root, run:
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Expected:
+
+- all commands pass before you start the manual app pass
+
+If any of these fail, fix them first. The rest of this guide assumes the repo is already in a green automated state.
 
 ## 3. Start The Services
 
@@ -129,7 +173,7 @@ Expected:
 
 ## 6. Seed A Website Project
 
-Project creation is not fully first-class in the mobile shell yet, so use this one-time API setup step.
+Project creation is still not fully first-class in the mobile shell, so use this one-time API setup step.
 
 In a terminal:
 
@@ -455,17 +499,28 @@ From the repo root:
 pnpm typecheck
 pnpm test
 pnpm build
-pnpm test:deploy
 ```
 
 Expected:
 
 - all commands pass
 
+`pnpm test:deploy` is still environment-dependent. Only run it when your local machine is configured for the deploy and provider-rollout scripts:
+
+```bash
+pnpm test:deploy
+```
+
+Expected when configured:
+
+- deploy image checks pass
+- provider rollout checks pass
+
 ## 22. Pass Criteria
 
 Treat the build as working if all of the following are true:
 
+- `pnpm typecheck`, `pnpm test`, and `pnpm build` pass
 - you can register and sign in from the app
 - Home loads a workspace and at least one project
 - chat sends and receives a response
@@ -481,6 +536,21 @@ Treat the build as working if all of the following are true:
 - controls load truthful runtime posture and allow step-up
 - theme modes keep readable contrast and the floating tab bar remains usable
 - automated checks pass
+
+## 22A. Manual-Only Focus
+
+Even with the current automated coverage, these still need a human pass:
+
+- service startup and health across real terminals
+- Expo launch on simulator, emulator, or phone
+- sign-in and onboarding UI behavior
+- Home, Chat, Project, Runs, Usage, Inbox, and More rendering
+- the real cancel interaction in the app
+- split-worker recovery when you are using the optional PostgreSQL plus separate-worker setup
+- opening preview and deploy URLs from the app
+- theme-mode readability and floating-tab usability
+- optional BYOK form behavior
+- optional push registration behavior in local Expo environments
 
 ## 23. Troubleshooting
 
