@@ -77,7 +77,7 @@ function FloatingTabBar({ state, navigation }: any) {
                 alignItems: "center",
                 backgroundColor: isFocused ? tokens.navActiveBg : "transparent",
                 borderRadius: 99,
-                flex: 1,
+                flex: isFocused ? 2 : 1,
                 flexDirection: "row",
                 height: 48,
                 justifyContent: "center",
@@ -89,18 +89,20 @@ function FloatingTabBar({ state, navigation }: any) {
                 name={meta.icon}
                 size={18}
               />
-              <Text
-                numberOfLines={1}
-                style={{
-                  color: isFocused ? tokens.navActiveText : tokens.navInactiveText,
-                  fontFamily: tokens.fontStrong,
-                  fontSize: 13,
-                  fontWeight: isFocused ? "700" : "600",
-                  marginLeft: 6,
-                }}
-              >
-                {meta.label}
-              </Text>
+              {isFocused ? (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: tokens.navActiveText,
+                    fontFamily: tokens.fontStrong,
+                    fontSize: 13,
+                    fontWeight: "700",
+                    marginLeft: 6,
+                  }}
+                >
+                  {meta.label}
+                </Text>
+              ) : null}
             </Pressable>
           );
         })}
