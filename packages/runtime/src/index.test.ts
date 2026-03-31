@@ -121,10 +121,24 @@ describe("runtime helpers", () => {
       workspaceByokAvailable: true,
     });
     expect(getProviderReadiness("gemini", { googleApiKey: "env-gemini-key" })).toMatchObject({
+      available: false,
+      liveCallable: false,
+      reasonCode: "rollout_disabled",
+      requestPath: "disabled",
+      rolloutEnabled: false,
+      runtimeMode: "live",
+    });
+    expect(
+      getProviderReadiness("openai", {
+        liveProviderAllowlist: ["openai"],
+        openaiApiKey: "env-openai-key",
+      }),
+    ).toMatchObject({
       available: true,
       liveCallable: true,
       reasonCode: "environment_ready",
       requestPath: "live",
+      rolloutEnabled: true,
       runtimeMode: "live",
     });
     expect(getProviderReadiness("mock", { forceMock: true })).toMatchObject({

@@ -23,6 +23,9 @@ export function getProviderAvailabilityTone(readiness: ApiProviderReadiness): To
   if (readiness.available && readiness.liveCallable) {
     return "success";
   }
+  if (readiness.reasonCode === "rollout_disabled") {
+    return "neutral";
+  }
   if (readiness.requestPath === "mock") {
     return "primary";
   }
@@ -42,6 +45,8 @@ export function getProviderAvailabilityLabel(readiness: ApiProviderReadiness) {
     case "workspace_byok_ready":
     case "environment_ready":
       return "Ready now";
+    case "rollout_disabled":
+      return "Staged off";
     case "missing_credentials":
       return "Needs key";
     case "workspace_key_configured_but_mock_mode":
@@ -63,6 +68,8 @@ export function getProviderActionLabel(readiness: ApiProviderReadiness) {
       return "Platform-managed credentials are available for live requests.";
     case "missing_credentials":
       return "Add a workspace key or platform-managed key before sending a live turn.";
+    case "rollout_disabled":
+      return "Credentials may exist, but staged rollout keeps this provider disabled until operators enable it.";
     case "workspace_key_configured_but_mock_mode":
       return "A workspace key exists, but this environment still routes to mock responses.";
     case "environment_key_configured_but_mock_mode":
@@ -132,4 +139,8 @@ export function getProviderCostLabel(costTier: ApiProviderCatalogEntry["costTier
 
 export function getProviderPickerLabel(provider: ApiProviderCatalogEntry) {
   return `${getProviderDisplayName(provider.providerId)} · ${getProviderAvailabilityLabel(provider.readiness)}`;
+}
+
+export function getProviderRolloutLabel(readiness: ApiProviderReadiness) {
+  return readiness.rolloutEnabled ? "Rollout enabled" : "Staged rollout";
 }

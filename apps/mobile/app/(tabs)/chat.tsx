@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import {
   ActionButton,
+  BottomDock,
   Card,
   Field,
   Heading,
@@ -29,6 +30,7 @@ import {
   getProviderCredentialSourceLabel,
   getProviderPickerLabel,
   getProviderRequestPathLabel,
+  getProviderRolloutLabel,
   getProviderStatusTone,
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
@@ -42,6 +44,7 @@ const draftPersistDelayMs = 350;
 export default function ChatScreen() {
   const queryClient = useQueryClient();
   const { tokens } = useThemeStyles();
+  const toggleTheme = useThemeStore((state) => state.toggleTheme);
   const params = useLocalSearchParams<{ chatSessionId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive();
@@ -261,7 +264,7 @@ export default function ChatScreen() {
                   {getProviderAvailabilityLabel(selectedCatalogEntry!.readiness)}
                 </Pill>
               ) : null}
-              <ActionButton onPress={useThemeStore.getState().toggleTheme} size="compact" tone="secondary">
+              <ActionButton onPress={toggleTheme} size="compact" tone="secondary">
                 Mode: {tokens.mode}
               </ActionButton>
             </InlineRow>
@@ -303,7 +306,7 @@ export default function ChatScreen() {
                           : provider.status}
                       </Pill>
                     }
-                    detail={`${getProviderCredentialSourceLabel(provider.credentialSource)} · ${getProviderActionLabel(provider.readiness)}`}
+                    detail={`${getProviderCredentialSourceLabel(provider.credentialSource)} · ${getProviderRolloutLabel(provider.readiness)} · ${getProviderCostLabel(provider.costTier)}`}
                     onPress={() => {
                       setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`);
                       setShowProviderChoices(false);
@@ -326,11 +329,27 @@ export default function ChatScreen() {
                 value={formatCompactNumber(Math.max(tokensRemaining, 0))}
               />
             </MetricGrid>
+            {selectedCatalogEntry ? (
+              <ListRow
+                detail={`${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)} · ${getProviderCostLabel(selectedCatalogEntry.costTier)}`}
+                leading={
+                  <InlineRow>
+                    <Pill tone={selectedCatalogEntry.readiness.rolloutEnabled ? "success" : "neutral"}>
+                      {getProviderRolloutLabel(selectedCatalogEntry.readiness)}
+                    </Pill>
+                    <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
+                      {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
+                    </Pill>
+                  </InlineRow>
+                }
+                title={selectedCatalogEntry.label}
+              />
+            ) : null}
           </Card>
 
           <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
         </ScrollView>
-        <View style={{ padding: 12, backgroundColor: tokens.card, borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.border, gap: 8 }}>
+        <BottomDock>
           <InlineRow>
             {selectedCatalogEntry ? (
               <Pill tone={selectedCatalogEntry!.readiness.available ? "primary" : "danger"}>
@@ -342,15 +361,15 @@ export default function ChatScreen() {
               <Muted>{getProviderActionLabel(selectedCatalogEntry!.readiness)}</Muted>
             ) : null}
           </InlineRow>
-          <View style={{flexDirection: 'row', alignItems: 'flex-end', gap: 8}}>
-            <View style={{flex: 1}}>
+          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+            <View style={{ flex: 1 }}>
               <Field multiline onChangeText={setDraft} value={draft} placeholder="Send a message..." />
             </View>
             <ActionButton size="compact" disabled={!canSubmit} onPress={() => void submit()}>
               {sending ? "..." : "Send"}
             </ActionButton>
           </View>
-        </View>
+        </BottomDock>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

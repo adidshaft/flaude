@@ -1,6 +1,6 @@
 # Flaude Testing Guide
 
-This is the step-by-step manual test guide for the current Flaude MVP. If you follow it in order, you will verify the core local product flow:
+This is the step-by-step manual test guide for the current Flaude branch. If you follow it in order, you will verify the core local product flow:
 
 - auth and onboarding
 - workspace overview
@@ -206,6 +206,8 @@ Expected:
 - the message sends successfully
 - an assistant reply appears
 - returning to Home shows updated recent activity
+- the composer stays visible and usable with the keyboard open
+- provider posture remains readable without expanding dense cards
 
 ## 9. Verify Project File Editing
 
@@ -240,6 +242,7 @@ Expected:
 - Event history shows `job.started`
 - Event history shows at least one `run.log`
 - Event history ends with `job.completed`
+- terminal/log text stays readable without heavy card chrome or clipped rows
 
 ## 11. Verify Cancel Flow
 
@@ -334,6 +337,7 @@ Expected:
 - usage is not blank
 - settled and estimated values are both visible
 - the UI does not collapse everything into one opaque total
+- budget posture is visible near the top of the screen without excessive scrolling
 
 ## 16. Verify Inbox
 
@@ -344,6 +348,8 @@ Expected:
 - you see notifications for project creation, build completion, deploy completion, or job results
 - unread notifications have a `Mark read` button
 - tapping `Mark read` removes the unread action after refresh
+- notifications with related job, chat, or project context show `Open related context`
+- that action reopens the most relevant screen instead of always dropping you back into Inbox
 
 ## 17. Verify Controls And Step-Up
 
@@ -373,6 +379,7 @@ Expected:
 - the step-up action succeeds
 - runtime posture data loads
 - risk events and rollout posture render without auth errors
+- providers outside the staged live allowlist show an explicit staged or rollout-disabled posture instead of pretending to be ready
 
 ### Optional admin mutation
 
@@ -388,7 +395,38 @@ Expected:
 - both saves succeed
 - Home and Usage continue to load afterward
 
-## 18. Optional BYOK Test
+## 18. Verify Theme Modes And Navigation Weight
+
+From `Controls and settings`, switch between Light, Dark, and Cypherpunk.
+
+Verify:
+
+1. The floating tab bar stays readable and tappable in every mode.
+2. Status pills, destructive states, and budget/risk information remain legible.
+3. Chat, Runs, Usage, Inbox, and More all keep the same semantic color meaning across modes.
+
+Expected:
+
+- no mode becomes unreadable
+- the app feels light and mobile-native rather than card-heavy
+- terminal views keep strong contrast without overpowering the rest of the UI
+
+## 19. Verify Notification Registration Truth
+
+Open `Controls and settings` and expand `Notifications`.
+
+Verify:
+
+1. The current device shows an honest registration state such as `registered`, `syncing`, `permission denied`, `unavailable`, `failed`, `revoked`, or `mismatch`.
+2. If this local environment cannot register an Expo token, the UI explains why instead of claiming success.
+3. If you disconnect the current device from the app controls, the device status updates to a revoked posture after refresh.
+
+Expected:
+
+- registration messaging is explicit
+- no silent-success or fake-ready notification state appears
+
+## 20. Optional BYOK Test
 
 Do this only if you explicitly want to test credential storage UX.
 
@@ -404,7 +442,7 @@ Expected in mock mode:
 
 Then revoke the key and confirm it disappears from the list.
 
-## 19. Automated Regression Checks
+## 21. Automated Regression Checks
 
 From the repo root:
 
@@ -419,7 +457,7 @@ Expected:
 
 - all commands pass
 
-## 20. Pass Criteria
+## 22. Pass Criteria
 
 Treat the build as working if all of the following are true:
 
@@ -434,10 +472,12 @@ Treat the build as working if all of the following are true:
 - preview content matches the saved file
 - usage dashboard shows meaningful non-zero data
 - inbox shows notifications
+- inbox or push navigation reopens the right related context
 - controls load truthful runtime posture and allow step-up
+- theme modes keep readable contrast and the floating tab bar remains usable
 - automated checks pass
 
-## 21. Troubleshooting
+## 23. Troubleshooting
 
 ### The phone cannot reach the API
 

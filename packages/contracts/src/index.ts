@@ -22,6 +22,7 @@ export const providerReadinessReasonSchema = z.enum([
   "forced_mock_mode",
   "workspace_key_configured_but_mock_mode",
   "environment_key_configured_but_mock_mode",
+  "rollout_disabled",
   "workspace_byok_ready",
   "environment_ready",
   "missing_credentials",
@@ -167,6 +168,7 @@ export const providerReadinessSchema = z.object({
   runtimeMode: runtimeModeSchema,
   credentialSource: providerCredentialSourceSchema,
   configured: z.boolean(),
+  rolloutEnabled: z.boolean(),
   environmentManagedAvailable: z.boolean(),
   workspaceByokAvailable: z.boolean(),
   available: z.boolean(),
@@ -284,6 +286,19 @@ export const usageLedgerEntrySchema = z.object({
   createdAt: z.string(),
 });
 export type UsageLedgerEntry = z.infer<typeof usageLedgerEntrySchema>;
+
+export const notificationRoutePayloadSchema = z.object({
+  path: z.string().optional(),
+  screen: z.enum(["usage", "inbox", "runs", "chat", "project", "more"]).optional(),
+  workspaceId: z.string().optional(),
+  entityType: z.enum(["job", "workspace", "chat_session", "notification"]).optional(),
+  entityId: z.string().optional(),
+  jobId: z.string().optional(),
+  chatSessionId: z.string().optional(),
+  projectId: z.string().optional(),
+  notificationId: z.string().optional(),
+});
+export type NotificationRoutePayload = z.infer<typeof notificationRoutePayloadSchema>;
 
 export const notificationSchema = z.object({
   id: z.string(),

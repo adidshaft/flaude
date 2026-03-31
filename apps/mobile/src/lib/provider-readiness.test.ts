@@ -5,6 +5,7 @@ import {
   getProviderCredentialSourceLabel,
   getProviderPickerLabel,
   getProviderRequestPathLabel,
+  getProviderRolloutLabel,
   getRuntimeModeLabel,
 } from "./provider-readiness";
 import type { ApiProviderCatalogEntry } from "./api";
@@ -19,6 +20,7 @@ describe("provider readiness helpers", () => {
         environmentManagedAvailable: false,
         liveCallable: false,
         providerId: "openai",
+        rolloutEnabled: true,
         reasonCode: "missing_credentials",
         requestPath: "disabled",
         runtimeMode: "live",
@@ -35,6 +37,7 @@ describe("provider readiness helpers", () => {
         environmentManagedAvailable: false,
         liveCallable: false,
         providerId: "openai",
+        rolloutEnabled: true,
         reasonCode: "workspace_key_configured_but_mock_mode",
         requestPath: "disabled",
         runtimeMode: "mock",
@@ -48,6 +51,22 @@ describe("provider readiness helpers", () => {
     expect(getRuntimeModeLabel("mock")).toBe("Mock-only runtime");
     expect(getProviderRequestPathLabel("live")).toBe("Live path");
     expect(getProviderCredentialSourceLabel("workspace_byok")).toBe("Workspace key");
+    expect(
+      getProviderRolloutLabel({
+        available: false,
+        configured: true,
+        credentialSource: "environment_managed",
+        environmentManagedAvailable: true,
+        liveCallable: false,
+        providerId: "anthropic",
+        rolloutEnabled: false,
+        reasonCode: "rollout_disabled",
+        requestPath: "disabled",
+        runtimeMode: "live",
+        summary: "Staged off.",
+        workspaceByokAvailable: false,
+      }),
+    ).toBe("Staged rollout");
   });
 
   it("builds action-oriented guidance for the picker", () => {
@@ -59,6 +78,7 @@ describe("provider readiness helpers", () => {
         environmentManagedAvailable: true,
         liveCallable: true,
         providerId: "anthropic",
+        rolloutEnabled: true,
         reasonCode: "environment_ready",
         requestPath: "live",
         runtimeMode: "live",
@@ -91,6 +111,7 @@ describe("provider readiness helpers", () => {
         environmentManagedAvailable: false,
         liveCallable: false,
         providerId: "openai",
+        rolloutEnabled: true,
         reasonCode: "missing_credentials",
         requestPath: "disabled",
         runtimeMode: "live",

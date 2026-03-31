@@ -832,11 +832,11 @@ describe("Flaude launch safeguards", () => {
           },
           {
             providerId: "anthropic",
-            reasonCode: "missing_credentials",
+            reasonCode: "rollout_disabled",
           },
           {
             providerId: "gemini",
-            reasonCode: "missing_credentials",
+            reasonCode: "rollout_disabled",
           },
         ],
         warnings: [

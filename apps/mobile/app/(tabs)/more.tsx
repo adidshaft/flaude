@@ -48,6 +48,7 @@ import {
   getProviderAvailabilityTone,
   getProviderCredentialSourceLabel,
   getProviderRequestPathLabel,
+  getProviderRolloutLabel,
   getProviderStatusTone,
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
@@ -104,6 +105,25 @@ function labelForAttemptOutcome(status: string) {
   return normalized.replaceAll("_", " ");
 }
 
+function toneForRegistrationStatus(
+  status: string,
+): "danger" | "neutral" | "primary" | "success" | "warning" {
+  switch (status) {
+    case "registered":
+      return "success";
+    case "syncing":
+      return "primary";
+    case "revoked":
+      return "warning";
+    case "mismatch":
+    case "failed":
+    case "permission_denied":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
 function describeDeliveryStatus(status: string) {
   const normalized = status.toLowerCase();
   if (normalized === "receipt_pending") {
@@ -131,6 +151,7 @@ export default function MoreScreen() {
   const clearSession = useSessionStore((state) => state.clearSession);
   const notificationRegistration = useSessionStore((state) => state.notificationRegistration);
   const setCurrentWorkspaceId = useSessionStore((state) => state.setCurrentWorkspaceId);
+  const deviceId = useSessionStore((state) => state.deviceId);
   const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
   const setUser = useSessionStore((state) => state.setUser);
 
@@ -278,6 +299,7 @@ export default function MoreScreen() {
     (provider) => provider.readiness.available,
   ).length;
   const notificationDevices = notificationDevicesQuery.data?.devices ?? [];
+  const currentDeviceRecord = notificationDevices.find((device) => device.deviceId === deviceId) ?? null;
   const notificationDeliveries = notificationDeliveriesQuery.data ?? null;
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
@@ -293,6 +315,18 @@ export default function MoreScreen() {
       : "Runtime rollout posture appears here when admin access is available.";
   const selectedRiskEvent =
     riskEvents.find((event) => event.id === selectedRiskEventId) ?? riskEvents[0] ?? null;
+  const effectiveNotificationStatus =
+    currentDeviceRecord?.revokedAt
+      ? "revoked"
+      : notificationRegistration.status === "registered" && !currentDeviceRecord
+        ? "mismatch"
+        : notificationRegistration.status;
+  const effectiveNotificationMessage =
+    currentDeviceRecord?.revokedAt
+      ? "This device token was revoked by the backend. Re-register from a fresh session."
+      : notificationRegistration.status === "registered" && !currentDeviceRecord
+        ? "This phone believes it is registered, but the backend no longer has an active device row for it."
+        : notificationRegistration.message;
 
   useEffect(() => {
     if (!riskEvents.length) {
@@ -450,7 +484,7 @@ export default function MoreScreen() {
     await api.revokeCurrentNotificationDevice();
     setNotificationRegistration({
       message: "Notification registration for this device was removed.",
-      status: "idle",
+      status: "revoked",
       tokenHint: null,
     });
     await queryClient.invalidateQueries({ queryKey: ["notificationDevices"] });
@@ -771,6 +805,9 @@ export default function MoreScreen() {
                   <Pill tone={getProviderStatusTone(provider.status)}>
                     {getProviderAvailabilityLabel(provider.readiness)}
                   </Pill>
+                  <Pill tone={provider.readiness.rolloutEnabled ? "success" : "neutral"}>
+                    {getProviderRolloutLabel(provider.readiness)}
+                  </Pill>
                   <Pill tone={getProviderAvailabilityTone(provider.readiness)}>
                     {getProviderRequestPathLabel(provider.readiness.requestPath)}
                   </Pill>
@@ -852,13 +889,13 @@ export default function MoreScreen() {
             </Muted>
             <Divider />
             <InlineRow>
-              <Pill tone={notificationRegistration.status === "registered" ? "success" : "warning"}>
-                {notificationRegistration.status}
+              <Pill tone={toneForRegistrationStatus(effectiveNotificationStatus)}>
+                {effectiveNotificationStatus}
               </Pill>
               <Pill tone="neutral">{notificationRegistration.tokenHint ?? "no token hint"}</Pill>
             </InlineRow>
-            {notificationRegistration.message ? (
-              <Muted>{notificationRegistration.message}</Muted>
+            {effectiveNotificationMessage ? (
+              <Muted>{effectiveNotificationMessage}</Muted>
             ) : null}
             {notificationRegistration.updatedAt ? (
               <Muted>Updated {formatRelativeTime(notificationRegistration.updatedAt)}</Muted>

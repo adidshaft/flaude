@@ -27,6 +27,18 @@ describe("notification routing", () => {
       href: "/(tabs)/inbox?notificationId=notification_1",
     });
   });
+
+  it("prefers exact paths and supports project and inbox fallbacks", () => {
+    expect(resolveNotificationRoute({ jobId: "job_123", path: "/(tabs)/runs?jobId=job_999" })).toEqual({
+      href: "/(tabs)/runs?jobId=job_999",
+    });
+    expect(resolveNotificationRoute({ projectId: "project_123" })).toEqual({
+      href: "/project/project_123",
+    });
+    expect(resolveNotificationRoute({ notificationId: "notification_42" })).toEqual({
+      href: "/(tabs)/inbox?notificationId=notification_42",
+    });
+  });
 });
 
 describe("notification helpers", () => {

@@ -10,13 +10,6 @@ import { useThemeStore } from "../../src/theme/store";
 
 function FloatingTabBar({ state, descriptors, navigation }: any) {
   const tokens = useThemeStore((s) => s.tokens);
-  const mode = useThemeStore((s) => s.mode);
-  
-  const capsuleBg = mode === "light" ? "#111111" : mode === "dark" ? "#FAFAFA" : "#000000";
-  const activePillBg = mode === "light" ? "#333333" : mode === "dark" ? "#EAEAEA" : "#003B00";
-  const activeText = mode === "light" ? "#FFFFFF" : mode === "dark" ? "#111111" : "#00FF41";
-  const inactiveIcon = mode === "light" ? "#888888" : mode === "dark" ? "#888888" : "#008F11";
-  const capsuleBorder = mode === "cypherpunk" ? "#00FF41" : "transparent";
 
   return (
     <View
@@ -33,7 +26,7 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
         pointerEvents="auto"
         style={{
           flexDirection: "row",
-          backgroundColor: capsuleBg,
+          backgroundColor: tokens.navBackground,
           borderRadius: 99,
           paddingHorizontal: 8,
           paddingVertical: 8,
@@ -42,8 +35,8 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
           shadowOffset: { width: 0, height: 8 },
           shadowOpacity: 0.15,
           shadowRadius: 16,
-          borderWidth: mode === "cypherpunk" ? 1 : 0,
-          borderColor: capsuleBorder,
+          borderWidth: 1,
+          borderColor: tokens.navBorder,
           alignItems: "center",
           justifyContent: "center",
         }}
@@ -98,24 +91,30 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
               accessibilityState={isFocused ? { selected: true } : {}}
               accessibilityLabel={options.tabBarAccessibilityLabel}
               testID={options.tabBarTestID}
+              hitSlop={8}
               onPress={onPress}
               onLongPress={onLongPress}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: isFocused ? activePillBg : "transparent",
+                backgroundColor: isFocused ? tokens.navActiveBg : "transparent",
                 paddingHorizontal: isFocused ? 18 : 12,
                 paddingVertical: 10,
                 borderRadius: 99,
                 marginLeft: index === 0 ? 0 : 4,
+                minHeight: 44,
               }}
             >
-              <Feather name={iconName} size={20} color={isFocused ? activeText : inactiveIcon} />
+              <Feather
+                name={iconName}
+                size={20}
+                color={isFocused ? tokens.navActiveText : tokens.navInactiveText}
+              />
               {isFocused ? (
                 <Text
                   style={{
-                    color: activeText,
+                    color: tokens.navActiveText,
                     fontWeight: "600",
                     fontFamily: tokens.fontStrong,
                     fontSize: 14,

@@ -2,7 +2,7 @@
 
 ## Reality Check
 
-The repository started empty. The implementation is therefore greenfield, with architecture optimized for delivery speed, explicit trust boundaries, and launch-safe scope. Production assumptions use Postgres, Redis-equivalent job delivery, and object storage for artifacts. Local development uses file-backed adapters where necessary, but preserves the same control-plane and execution-plane boundaries.
+The repository already supports the Flaude MVP end to end. The current architecture work is therefore refinement and hardening work on top of a functioning baseline, not greenfield exploration. Production assumptions use Postgres, Redis-equivalent job delivery, and object storage for artifacts. Local development uses file-backed adapters where necessary, but preserves the same control-plane and execution-plane boundaries.
 
 ## Topology
 
@@ -67,7 +67,10 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - Artifact storage now supports both local disk and Google Cloud Storage. Execution still uses local scratch space for short-lived workspaces, but completed previews and deploy artifacts can be promoted into shared object storage so API and worker do not need the same filesystem.
 - Usage reporting now exposes estimated versus settled cost, reconciliation drift, category breakdowns, and live thresholds so mobile surfaces can show budget posture instead of a single opaque total.
 - Notification-device records are persisted per user and device, with revocation support, workspace scoping, Expo-token registration, and receipt-aware delivery tracking.
+- Notification payloads now use a canonical route contract. When the backend can provide an exact `path`, the mobile client reopens that exact context; otherwise it falls back through typed entity and screen routing.
 - The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
+- The mobile shell uses a semantic theme-token system with Light, Dark, and Cypherpunk modes, shared primitives, and a custom floating tab bar. High-frequency actions are padded against the tab bar and keyboard through shared bottom-safe layout primitives instead of screen-local spacing hacks.
+- The runs surface now uses terminal-specific primitives and lighter chrome so long sessions remain readable without drifting away from the shared Quiet Power UI baseline.
 - Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the current sandbox-service executor later.
 - Run jobs now carry an explicit execution policy from API to worker to manifest, including egress mode and allowed-host metadata. The local runner only accepts `deny_all`; any allowlist request fails closed until a managed adapter can enforce it.
 - The execution package now dispatches by adapter kind. `managed_vendor` must be wired explicitly; otherwise the run fails closed instead of falling back to the local process runner.
@@ -111,21 +114,25 @@ Job cancellation is intentionally two-stage for sandbox work. `POST /v1/jobs/:id
 - `GET /v1/admin/workspaces/:id` and `PATCH /v1/admin/workspaces/:id` support workspace-level operator review, cap changes, and suspend/reactivate flows.
 - `GET /v1/devices/notifications` and `POST /v1/devices/notifications` establish the device registry needed for push delivery and deep-link recovery.
 - `GET /v1/notification-deliveries` exposes durable delivery history, including `receipt_pending` state so the phone does not claim success before the provider confirms delivery.
+- Notification-device state in the mobile client is explicit about `permission_denied`, `unavailable`, `syncing`, `registered`, `failed`, `revoked`, and workspace `mismatch` cases so the app does not imply silent success.
 - `GET /health`, worker `/healthz`, and sandbox `/healthz` expose runtime posture metadata so operators can distinguish worker configuration from sandbox-service readiness. The health payload now also reports database connectivity mode, driver, and remote/local posture so the UI can tell `connector` from `private_ip` instead of inferring from deploy logs.
 
 ### Provider Runtime
 
 - Capability discovery per model/provider
+- Staged per-provider rollout gating on top of global `mock` versus `live` mode
 - Explicit context budgeting
 - Memory scopes with TTLs and freshness validation
 - Estimated token usage before submission
 - Settled usage reconciliation after completion
 
+When `FLAUDE_PROVIDER_MODE=live`, the provider catalog still fails closed. A provider can be visible but intentionally not callable when it is outside `FLAUDE_LIVE_PROVIDER_ALLOWLIST`; that posture surfaces as `rolloutEnabled=false` and `reasonCode=rollout_disabled` rather than being flattened into a generic disabled state.
+
 ## Mobile Strategy
 
 - Backend is the source of truth.
 - Client keeps a durable local projection for drafts and reconnect hints.
-- Deep links and notifications reopen the exact task context.
+- Deep links and notifications reopen the exact task context when the backend provides `path`, then invalidate related queries before routing so the reopened screen fetches durable truth immediately.
 - All mutations use idempotency keys.
 
 ## Safety Model
@@ -157,5 +164,6 @@ Recommended production stack:
 - The branch now includes a separate sandbox service boundary. In the current private rollout, the service is deployed as an internal Cloud Run service behind the worker VPC path. The executor is still a restricted local-process runner, so the trust boundary is better than worker-local execution but still not a full managed microVM sandbox.
 - The Cloud SQL posture is now explicit. `DB_CONNECTIVITY_MODE=connector` keeps the old socket/Cloud SQL connector path; `DB_CONNECTIVITY_MODE=private_ip` switches the worker and API onto VPC-routed Postgres with a private service connection and should be treated as the safer internal-launch target.
 - The branch now includes an explicit notification worker module with receipt polling and dead-token revocation, but push status should still be treated as advisory until provider receipts are durably recorded.
+- The current beta push path is Expo-only. Native APNs/FCM abstraction remains deferred.
 
 Local development keeps these interfaces but falls back to file-backed adapters and a restricted process sandbox.

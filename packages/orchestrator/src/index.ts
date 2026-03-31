@@ -232,6 +232,7 @@ export async function processNextJob(config: OrchestratorConfig) {
       kind: "job",
       entityType: "job",
       entityId: job.id,
+      payload: buildJobNotificationPayload(job),
     });
 
     return true;
@@ -300,7 +301,10 @@ export async function processNextJob(config: OrchestratorConfig) {
       kind: code === "policy_blocked" ? "policy" : "job",
       entityType: "job",
       entityId: job.id,
-      payload: { code },
+      payload: {
+        ...buildJobNotificationPayload(job),
+        code,
+      },
     });
 
     return true;
@@ -705,6 +709,31 @@ function getErrorCode(error: unknown) {
     return error.code;
   }
   return "job_failed";
+}
+
+function buildJobNotificationPayload(
+  job: Awaited<ReturnType<FlaudeStore["getJob"]>> extends infer T ? NonNullable<T> : never,
+) {
+  if (job.type === "chat_turn" && job.chatSessionId) {
+    return {
+      chatSessionId: job.chatSessionId,
+      entityId: job.chatSessionId,
+      entityType: "chat_session",
+      path: `/(tabs)/chat?chatSessionId=${encodeURIComponent(job.chatSessionId)}`,
+      screen: "chat",
+      workspaceId: job.workspaceId,
+    };
+  }
+
+  return {
+    entityId: job.id,
+    entityType: "job",
+    jobId: job.id,
+    path: `/(tabs)/runs?jobId=${encodeURIComponent(job.id)}`,
+    projectId: job.projectId ?? undefined,
+    screen: "runs",
+    workspaceId: job.workspaceId,
+  };
 }
 
 function getJobControlPayload(payload: Record<string, unknown>): NormalizedJobControlPayload {

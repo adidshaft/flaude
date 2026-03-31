@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { ArtifactStoreConfig } from "@flaude/storage";
+import { providerIdSchema, type ProviderId } from "@flaude/contracts";
 import { z } from "zod";
 
 const envSchema = z.object({
@@ -18,6 +19,7 @@ const envSchema = z.object({
   FLAUDE_OPENAI_API_KEY: z.string().optional(),
   FLAUDE_ANTHROPIC_API_KEY: z.string().optional(),
   FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
+  FLAUDE_LIVE_PROVIDER_ALLOWLIST: z.string().optional(),
   FLAUDE_ENABLE_EMBEDDED_WORKER: z.enum(["true", "false"]).default("true"),
   FLAUDE_API_USE_VPC_CONNECTOR: z.enum(["true", "false"]).default("false"),
   FLAUDE_API_VPC_EGRESS: z.enum(["private-ranges-only", "all-traffic", "none"]).default("none"),
@@ -41,6 +43,23 @@ function getWorkspaceRoot(env: NodeJS.ProcessEnv) {
 
 function resolveWorkspacePath(env: NodeJS.ProcessEnv, value: string) {
   return resolve(getWorkspaceRoot(env), value);
+}
+
+function parseLiveProviderAllowlist(value?: string): ProviderId[] | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+
+  const normalized = value
+    .split(",")
+    .map((providerId) => providerId.trim())
+    .filter(Boolean);
+
+  if (normalized.length === 0) {
+    return [];
+  }
+
+  return normalized.map((providerId) => providerIdSchema.parse(providerId));
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -93,6 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       anthropicApiKey: parsed.FLAUDE_ANTHROPIC_API_KEY,
       forceMock: parsed.FLAUDE_PROVIDER_MODE === "mock",
       googleApiKey: parsed.FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY,
+      liveProviderAllowlist: parseLiveProviderAllowlist(parsed.FLAUDE_LIVE_PROVIDER_ALLOWLIST),
       openaiApiKey: parsed.FLAUDE_OPENAI_API_KEY,
     },
     deploymentPosture: {

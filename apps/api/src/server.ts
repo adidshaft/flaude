@@ -365,6 +365,7 @@ export async function buildServer(configInput?: AppConfig) {
           : null,
       }),
     );
+    const rolloutEnabledProviders = providers.filter((provider) => provider.rolloutEnabled);
 
     const blockers: Array<{
       code:
@@ -404,10 +405,15 @@ export async function buildServer(configInput?: AppConfig) {
       });
     }
 
-    if (!providers.some((provider) => provider.environmentManagedAvailable || provider.workspaceByokAvailable)) {
+    if (
+      !rolloutEnabledProviders.some(
+        (provider) => provider.environmentManagedAvailable || provider.workspaceByokAvailable,
+      )
+    ) {
       blockers.push({
         code: "no_live_provider_credentials",
-        summary: "No workspace BYOK or platform-managed provider credentials are available for this workspace.",
+        summary:
+          "No rollout-enabled provider has a workspace BYOK or platform-managed credential available for this workspace.",
       });
     }
 
@@ -473,6 +479,7 @@ export async function buildServer(configInput?: AppConfig) {
         liveCallable: provider.liveCallable,
         providerId: provider.providerId,
         reasonCode: provider.reasonCode,
+        rolloutEnabled: provider.rolloutEnabled,
         summary: provider.summary,
         workspaceByokAvailable: provider.workspaceByokAvailable,
       })),
@@ -886,6 +893,12 @@ export async function buildServer(configInput?: AppConfig) {
           kind: "job",
           entityType: "workspace",
           entityId: project.workspaceId,
+          payload: {
+            path: `/project/${encodeURIComponent(project.id)}`,
+            projectId: project.id,
+            screen: "project",
+            workspaceId: project.workspaceId,
+          },
         });
 
         return { project };
@@ -1468,8 +1481,11 @@ export async function buildServer(configInput?: AppConfig) {
       entityType: "workspace",
       entityId: removed.workspaceId,
       payload: {
+        path: "/(tabs)/more",
         providerId: removed.providerId,
         providerKeyId: removed.id,
+        screen: "more",
+        workspaceId: removed.workspaceId,
       },
     });
 
@@ -1556,8 +1572,11 @@ export async function buildServer(configInput?: AppConfig) {
       entityId: riskEvent.workspaceId,
       payload: {
         acknowledgedAt: updated.acknowledgedAt,
+        path: "/(tabs)/more",
         riskEventId: updated.id,
+        screen: "more",
         status: updated.status,
+        workspaceId: riskEvent.workspaceId,
       },
     });
 
@@ -1598,9 +1617,12 @@ export async function buildServer(configInput?: AppConfig) {
       entityType: "workspace",
       entityId: riskEvent.workspaceId,
       payload: {
+        path: "/(tabs)/more",
         resolvedAt: updated.resolvedAt,
         riskEventId: updated.id,
+        screen: "more",
         status: updated.status,
+        workspaceId: riskEvent.workspaceId,
       },
     });
 
@@ -1718,7 +1740,10 @@ export async function buildServer(configInput?: AppConfig) {
       payload: {
         dailyBudgetCents: workspace.dailyBudgetCents,
         dailyTokenLimit: workspace.dailyTokenLimit,
+        path: "/(tabs)/more",
+        screen: "more",
         status: workspace.status,
+        workspaceId,
       },
     });
 

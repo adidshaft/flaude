@@ -166,10 +166,12 @@ export type ApiAdminRuntimePosture = {
       environmentManagedAvailable: boolean;
       liveCallable: boolean;
       providerId: "openai" | "anthropic" | "gemini";
+      rolloutEnabled: boolean;
       reasonCode:
         | "forced_mock_mode"
         | "workspace_key_configured_but_mock_mode"
         | "environment_key_configured_but_mock_mode"
+        | "rollout_disabled"
         | "workspace_byok_ready"
         | "environment_ready"
         | "missing_credentials";
@@ -232,11 +234,13 @@ export type ApiProviderReadiness = {
   environmentManagedAvailable: boolean;
   liveCallable: boolean;
   providerId: "mock" | "openai" | "anthropic" | "gemini";
+  rolloutEnabled: boolean;
   reasonCode:
     | "mock_provider"
     | "forced_mock_mode"
     | "workspace_key_configured_but_mock_mode"
     | "environment_key_configured_but_mock_mode"
+    | "rollout_disabled"
     | "workspace_byok_ready"
     | "environment_ready"
     | "missing_credentials";
@@ -521,6 +525,7 @@ export const api = {
         entityType: string;
         id: string;
         kind: string;
+        payload: Record<string, unknown>;
         readAt: string | null;
         title: string;
       }>;

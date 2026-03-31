@@ -16,6 +16,7 @@ export type RuntimeProviderConfig = {
   anthropicApiKey?: string;
   googleApiKey?: string;
   forceMock?: boolean;
+  liveProviderAllowlist?: ProviderId[];
 };
 
 export type ProviderCredentialSelection = {
@@ -156,6 +157,8 @@ const COST_RATES_PER_1K_TOKENS_CENTS: Record<string, number> = {
   "google/gemini-2.5-pro": 5,
 };
 
+const DEFAULT_LIVE_PROVIDER_ALLOWLIST: ProviderId[] = ["openai"];
+
 export function resolveProviderCredential(
   providerId: ProviderId,
   config: RuntimeProviderConfig,
@@ -246,6 +249,7 @@ export function getProviderReadiness(
   const workspaceByokAvailable = Boolean(normalizeSecret(input.workspaceProviderKey));
   const environmentManagedAvailable = Boolean(getEnvironmentKey(providerId, config));
   const credential = resolveProviderCredential(providerId, config, input);
+  const rolloutEnabled = isProviderEnabledForLiveRollout(providerId, config);
   const credentialSource: ProviderCredentialSource =
     providerId === "mock"
       ? "mock"
@@ -261,6 +265,7 @@ export function getProviderReadiness(
       runtimeMode,
       credentialSource,
       configured: credential.configured,
+      rolloutEnabled: true,
       environmentManagedAvailable: false,
       workspaceByokAvailable: false,
       available: true,
@@ -283,6 +288,7 @@ export function getProviderReadiness(
       runtimeMode,
       credentialSource,
       configured: credential.configured,
+      rolloutEnabled,
       environmentManagedAvailable,
       workspaceByokAvailable,
       available: false,
@@ -297,12 +303,30 @@ export function getProviderReadiness(
     };
   }
 
+  if (!rolloutEnabled) {
+    return {
+      providerId,
+      runtimeMode,
+      credentialSource,
+      configured: credential.configured,
+      rolloutEnabled,
+      environmentManagedAvailable,
+      workspaceByokAvailable,
+      available: false,
+      liveCallable: false,
+      requestPath: "disabled",
+      reasonCode: "rollout_disabled",
+      summary: "This provider remains visible, but staged rollout keeps live traffic disabled until the operator enables it.",
+    };
+  }
+
   if (workspaceByokAvailable) {
     return {
       providerId,
       runtimeMode,
       credentialSource,
       configured: credential.configured,
+      rolloutEnabled,
       environmentManagedAvailable,
       workspaceByokAvailable,
       available: true,
@@ -319,6 +343,7 @@ export function getProviderReadiness(
       runtimeMode,
       credentialSource,
       configured: credential.configured,
+      rolloutEnabled,
       environmentManagedAvailable,
       workspaceByokAvailable,
       available: true,
@@ -334,6 +359,7 @@ export function getProviderReadiness(
     runtimeMode,
     credentialSource,
     configured: credential.configured,
+    rolloutEnabled,
     environmentManagedAvailable,
     workspaceByokAvailable,
     available: false,
@@ -690,6 +716,23 @@ function getEnvironmentKey(providerId: ProviderId, config: RuntimeProviderConfig
     case "gemini":
       return normalizeSecret(config.googleApiKey);
   }
+}
+
+function getLiveProviderAllowlist(config: RuntimeProviderConfig) {
+  if (config.liveProviderAllowlist) {
+    const configuredAllowlist = config.liveProviderAllowlist.filter(
+      (providerId): providerId is Exclude<ProviderId, "mock"> => providerId !== "mock",
+    );
+    return configuredAllowlist;
+  }
+  return DEFAULT_LIVE_PROVIDER_ALLOWLIST;
+}
+
+function isProviderEnabledForLiveRollout(providerId: ProviderId, config: RuntimeProviderConfig) {
+  if (providerId === "mock") {
+    return true;
+  }
+  return getLiveProviderAllowlist(config).includes(providerId);
 }
 
 function normalizeSecret(value?: string | null) {

@@ -7,6 +7,7 @@ export interface ThemeTokens {
   background: string;
   card: string;
   cardSubtle: string;
+  cardRaised: string;
   border: string;
   text: string;
   textMuted: string;
@@ -37,6 +38,16 @@ export interface ThemeTokens {
   pillWarningBg: string;
   pillWarningBorder: string;
   pillWarningText: string;
+  navBackground: string;
+  navBorder: string;
+  navActiveBg: string;
+  navActiveText: string;
+  navInactiveText: string;
+  terminalBackground: string;
+  terminalBorder: string;
+  terminalText: string;
+  terminalMuted: string;
+  focusRing: string;
 }
 
 const lightTokens: ThemeTokens = {
@@ -44,6 +55,7 @@ const lightTokens: ThemeTokens = {
   background: "#FAFAFA",
   card: "#FFFFFF",
   cardSubtle: "#F4F4F5",
+  cardRaised: "#FFFFFF",
   border: "#EAEAEA",
   text: "#111111",
   textMuted: "#666666",
@@ -62,6 +74,16 @@ const lightTokens: ThemeTokens = {
   pillPrimaryBg: "#EFF6FF", pillPrimaryBorder: "#BFDBFE", pillPrimaryText: "#2563EB",
   pillSuccessBg: "#DCFCE7", pillSuccessBorder: "#86EFAC", pillSuccessText: "#16A34A",
   pillWarningBg: "#FEF3C7", pillWarningBorder: "#FDE68A", pillWarningText: "#D97706",
+  navBackground: "#111111",
+  navBorder: "#2A2A2A",
+  navActiveBg: "#2F2F33",
+  navActiveText: "#FFFFFF",
+  navInactiveText: "#B8B8BC",
+  terminalBackground: "#111111",
+  terminalBorder: "#222222",
+  terminalText: "#F4F4F5",
+  terminalMuted: "#8D8D93",
+  focusRing: "#2563EB",
 };
 
 const darkTokens: ThemeTokens = {
@@ -69,6 +91,7 @@ const darkTokens: ThemeTokens = {
   background: "#09090B",
   card: "#18181B",
   cardSubtle: "#27272A",
+  cardRaised: "#141417",
   border: "#3F3F46",
   text: "#FAFAFA",
   textMuted: "#A1A1AA",
@@ -87,6 +110,16 @@ const darkTokens: ThemeTokens = {
   pillPrimaryBg: "#1E3A8A", pillPrimaryBorder: "#1D4ED8", pillPrimaryText: "#DBEAFE",
   pillSuccessBg: "#14532D", pillSuccessBorder: "#15803D", pillSuccessText: "#DCFCE7",
   pillWarningBg: "#78350F", pillWarningBorder: "#B45309", pillWarningText: "#FEF3C7",
+  navBackground: "#FAFAFA",
+  navBorder: "#D4D4D8",
+  navActiveBg: "#E5E5E8",
+  navActiveText: "#111111",
+  navInactiveText: "#66666D",
+  terminalBackground: "#111214",
+  terminalBorder: "#2F3136",
+  terminalText: "#F4F4F5",
+  terminalMuted: "#A1A1AA",
+  focusRing: "#60A5FA",
 };
 
 const cypherpunkTokens: ThemeTokens = {
@@ -94,6 +127,7 @@ const cypherpunkTokens: ThemeTokens = {
   background: "#000000",
   card: "#020802", // Deep dark green tint
   cardSubtle: "#051105",
+  cardRaised: "#010601",
   border: "#00FF41",
   text: "#00FF41",
   textMuted: "#008F11",
@@ -112,6 +146,16 @@ const cypherpunkTokens: ThemeTokens = {
   pillPrimaryBg: "#051105", pillPrimaryBorder: "#00FF41", pillPrimaryText: "#00FF41",
   pillSuccessBg: "#002200", pillSuccessBorder: "#00FF41", pillSuccessText: "#00FF41",
   pillWarningBg: "#332200", pillWarningBorder: "#FFB000", pillWarningText: "#FFB000",
+  navBackground: "#000000",
+  navBorder: "#00FF41",
+  navActiveBg: "#003B00",
+  navActiveText: "#00FF41",
+  navInactiveText: "#008F11",
+  terminalBackground: "#010701",
+  terminalBorder: "#00FF41",
+  terminalText: "#00FF41",
+  terminalMuted: "#008F11",
+  focusRing: "#00FF41",
 };
 
 interface ThemeState {

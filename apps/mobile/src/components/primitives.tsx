@@ -10,15 +10,18 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { fontFamilies } from "../theme/typography";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useThemeStore } from "../theme/store";
 
 type CardVariant = "default" | "muted" | "raised" | "subtle";
 type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 
+const tabBarClearance = 104;
+const bottomDockPadding = 16;
+
 export function useThemeStyles() {
-  const mode = useThemeStore((s) => s.mode);
-  const tokens = useThemeStore((s) => s.tokens);
+  const tokens = useThemeStore((state) => state.tokens);
+  const mode = tokens.mode;
 
   return useMemo(() => {
     const textStyles = StyleSheet.create({
@@ -35,12 +38,19 @@ export function useThemeStyles() {
 
     const styles = StyleSheet.create({
       safeArea: { flex: 1, backgroundColor: tokens.background },
-      scroll: { gap: 12, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 30 },
-      card: { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: 16, borderWidth: 1, gap: 9, padding: 13 },
+      scroll: { gap: 14, paddingHorizontal: 16, paddingTop: 12 },
+      card: { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: 16, borderWidth: 1, gap: 10, padding: 14 },
       cardCompact: { gap: 8, padding: 11 },
       cardSubtle: { backgroundColor: tokens.cardSubtle, borderColor: tokens.border },
-      cardRaised: { backgroundColor: tokens.card, shadowColor: tokens.border, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 2 },
-      section: { gap: 4 },
+      cardRaised: {
+        backgroundColor: tokens.cardRaised,
+        shadowColor: "#000000",
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: tokens.mode === "light" ? 0.05 : 0.16,
+        shadowRadius: 20,
+        elevation: 3,
+      },
+      section: { gap: 5 },
       eyebrow: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.9, textTransform: "uppercase" },
       title: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 24, lineHeight: 28 },
       detail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 21 },
@@ -75,6 +85,35 @@ export function useThemeStyles() {
       listRowLeading: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 2 },
       listRowPressable: { width: "100%" },
       listRowPressed: { opacity: 0.84 },
+      bottomDock: {
+        backgroundColor: tokens.card,
+        borderTopColor: tokens.border,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        gap: 8,
+        paddingHorizontal: 12,
+        paddingTop: 10,
+      },
+      terminalPanel: {
+        backgroundColor: tokens.terminalBackground,
+        borderColor: tokens.terminalBorder,
+        borderRadius: 14,
+        borderWidth: 1,
+        gap: 6,
+        minHeight: 132,
+        padding: 12,
+      },
+      terminalLine: {
+        color: tokens.terminalText,
+        fontFamily: tokens.fontMono,
+        fontSize: 13,
+        lineHeight: 18,
+      },
+      terminalMeta: {
+        color: tokens.terminalMuted,
+        fontFamily: tokens.fontMono,
+        fontSize: 12,
+        lineHeight: 17,
+      },
     });
 
     const pillThemes: Record<Tone, { background: string; border: string; text: string }> = {
@@ -107,10 +146,14 @@ export function useThemeStyles() {
 
 export function Screen({ children }: PropsWithChildren) {
   const { styles } = useThemeStyles();
+  const insets = useSafeAreaInsets();
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingBottom: Math.max(insets.bottom + tabBarClearance, 128) },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -134,10 +177,14 @@ export function ScreenList<ItemT>({
   renderItem: ({ item, index }: { index: number; item: ItemT }) => ReactNode;
 }) {
   const { styles } = useThemeStyles();
+  const insets = useSafeAreaInsets();
   return (
     <SafeAreaView style={styles.safeArea}>
       <FlatList
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingBottom: Math.max(insets.bottom + tabBarClearance, 128) },
+        ]}
         data={data as ItemT[]}
         keyExtractor={keyExtractor}
         keyboardShouldPersistTaps="handled"
@@ -328,6 +375,21 @@ export function InlineRow({ children }: PropsWithChildren) {
   return <View style={styles.inlineRow}>{children}</View>;
 }
 
+export function BottomDock({ children }: PropsWithChildren) {
+  const { styles } = useThemeStyles();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={[
+        styles.bottomDock,
+        { paddingBottom: Math.max(insets.bottom + bottomDockPadding, 20) },
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
 export function Muted({ children, mono = false }: PropsWithChildren<{ mono?: boolean }>) {
   const { styles, textStyles } = useThemeStyles();
   return <Text style={[styles.detail, mono ? textStyles.mono : null]}>{children}</Text>;
@@ -390,4 +452,17 @@ export function ListRow({
   }
 
   return <View style={styles.listRow}>{content}</View>;
+}
+
+export function TerminalPanel({ children }: PropsWithChildren) {
+  const { styles } = useThemeStyles();
+  return <View style={styles.terminalPanel}>{children}</View>;
+}
+
+export function TerminalLine({
+  children,
+  muted = false,
+}: PropsWithChildren<{ muted?: boolean }>) {
+  const { styles } = useThemeStyles();
+  return <Text style={muted ? styles.terminalMeta : styles.terminalLine}>{children}</Text>;
 }

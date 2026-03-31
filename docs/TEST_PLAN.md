@@ -34,6 +34,7 @@ Flaude should not launch without:
 - usage ledger estimate and settlement
 - usage reconciliation views with breakdown and threshold states
 - notification and deep-link payload generation
+- provider rollout gating and readiness reasons
 - notification-device registration and revocation
 - notification receipt polling and dead-device revocation
 - workspace admin inspection and patch flows
@@ -68,6 +69,7 @@ Flaude should not launch without:
 - remote cancel request where the first `/cancel` dispatch fails and the worker must retry before recording `cancelDispatchedAt`
 - provider outage
 - live provider mode with zero configured provider secrets
+- live provider mode where the provider is credential-ready but intentionally outside `FLAUDE_LIVE_PROVIDER_ALLOWLIST`
 - worker VPC `all-traffic` egress without Cloud NAT while live providers are enabled
 - partial stream recovery
 - run workspace cleanup failure
@@ -82,6 +84,9 @@ Flaude should not launch without:
 - offline draft restore
 - usage dashboard refresh
 - notification deep-link reopen
+- chat composer with keyboard open on a small screen
+- floating tab bar readability and tap targets across Light, Dark, and Cypherpunk
+- long-session runs readability during reconnect and event append
 
 ## Release Evidence
 
@@ -94,8 +99,10 @@ Flaude should not launch without:
 
 - Unit tests cover security helpers and runtime budgeting.
 - Unit tests also cover mobile notification routing, token/platform normalization helpers, push receipt handling, worker notification delivery loops, and local artifact-store behavior.
+- Mobile unit coverage now explicitly includes rollout-aware provider readiness labels and exact-path notification route resolution.
 - Unit and integration tests now also cover signed managed-vendor dispatch, sandbox-service execution polling, and replay blocking.
 - Integration testing covers auth, chat, build, usage reconciliation, notifications, artifact access, step-up gating, deploy controls, workspace-scoped provider catalog behavior, notification-device registration, workspace suspension, workspace admin inspection/update, and job inspection/cancel through the Fastify API and embedded worker loop.
+- Integration testing now also covers per-provider live rollout posture, including `rollout_disabled` providers that remain visible but non-callable.
 - Integration and worker-layer testing now also covers remote execution resume from durable journal state, monotonic journal patching, stale lease-writer rejection, and the `canceling -> canceled` transition for remote sandbox work.
 - Operator rollout coverage now also checks bounded admin risk-event reads and the activation summary returned by `GET /v1/admin/workspaces/:id/runtime-posture`.
 - API and worker health endpoints now report database posture, which is required for verifying the private-IP rollout and surfacing it correctly in the mobile control surface.

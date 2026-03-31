@@ -37,6 +37,7 @@ export async function createTestServer(overrides?: Partial<AppConfig>) {
       anthropicApiKey: undefined,
       forceMock: true,
       googleApiKey: undefined,
+      liveProviderAllowlist: undefined,
       openaiApiKey: undefined,
     },
     deploymentPosture: {

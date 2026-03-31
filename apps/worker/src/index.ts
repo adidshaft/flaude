@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { providerIdSchema, type ProviderId } from "@flaude/contracts";
 import { createArtifactStore, type ArtifactStoreConfig } from "@flaude/storage";
 import { z } from "zod";
 import { FlaudeStore } from "@flaude/db";
@@ -22,6 +23,7 @@ const envSchema = z.object({
   FLAUDE_OPENAI_API_KEY: z.string().optional(),
   FLAUDE_ANTHROPIC_API_KEY: z.string().optional(),
   FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
+  FLAUDE_LIVE_PROVIDER_ALLOWLIST: z.string().optional(),
   FLAUDE_EXECUTION_ADAPTER_KIND: z.enum(["local_process", "managed_vendor"]).default("local_process"),
   FLAUDE_SANDBOX_SERVICE_URL: z.string().url().optional(),
   FLAUDE_SANDBOX_SHARED_SECRET: z.string().min(16).optional(),
@@ -33,6 +35,24 @@ const envSchema = z.object({
 const env = envSchema.parse(process.env);
 const workspaceRoot = process.env.PWD?.trim() || process.env.INIT_CWD?.trim() || process.cwd();
 const resolveWorkspacePath = (value: string) => resolve(workspaceRoot, value);
+
+function parseLiveProviderAllowlist(value?: string): ProviderId[] | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+
+  const normalized = value
+    .split(",")
+    .map((providerId) => providerId.trim())
+    .filter(Boolean);
+
+  if (normalized.length === 0) {
+    return [];
+  }
+
+  return normalized.map((providerId) => providerIdSchema.parse(providerId));
+}
+
 const storageRoot = resolveWorkspacePath(env.FLAUDE_STORAGE_ROOT);
 const dbUrl = env.FLAUDE_DB_URL.includes("://")
   ? env.FLAUDE_DB_URL
@@ -80,6 +100,7 @@ const worker = startWorkerLoop({
     anthropicApiKey: env.FLAUDE_ANTHROPIC_API_KEY,
     forceMock: env.FLAUDE_PROVIDER_MODE === "mock",
     googleApiKey: env.FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY,
+    liveProviderAllowlist: parseLiveProviderAllowlist(env.FLAUDE_LIVE_PROVIDER_ALLOWLIST),
     openaiApiKey: env.FLAUDE_OPENAI_API_KEY,
   },
   store,

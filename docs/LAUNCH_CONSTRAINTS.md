@@ -26,7 +26,9 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - No on-device code execution.
 - High-risk capabilities stay feature-flagged or operator-gated.
 - Notification device registration is launch-safe groundwork; user-facing push success should remain tied to durable provider receipt state, not just send acceptance.
+- The current push path is Expo-only beta infrastructure. It is launch-safe for scoped notification delivery, but it is not yet a native APNs/FCM abstraction layer.
 - Live provider traffic should stay gated by runtime readiness metadata, operator-controlled environment mode, and key presence instead of assuming that a visible model is launch-ready.
+- Managed-provider live traffic should also stay behind the per-provider rollout allowlist. Visibility in the catalog is not the same thing as launch approval.
 - Remote sandbox execution should be presented as a separate trust boundary, but not oversold as fully isolated until the executor behind that service is upgraded beyond the current restricted local-process model.
 - The private-launch target is `DB_CONNECTIVITY_MODE=private_ip` plus `SANDBOX_INGRESS=internal` plus VPC-connected API and worker services. Anything that looks like one of those pieces without the others should be treated as a failed rollout, not a partial success.
 - Cloud SQL connector/socket mode is still supported for development and staged migration, but it should be described as the transitional path, not the release posture.
@@ -59,7 +61,9 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - Cloud Run deployment scaffolding now exists for separate API, worker, and sandbox services, with signed handoff between worker and sandbox and posture metadata exposed in health checks.
 - Current GCP beta posture has moved toward private Cloud SQL and internal sandbox ingress. The remaining launch risk is rollout drift: if the DB is private but the worker is not on the VPC connector, or if the sandbox is internal but the worker is not routing through the VPC, the deploy must fail rather than silently degrade.
 - Provider catalog responses now expose runtime mode, credential source, and readiness reasons so launch-time operator checks can distinguish visible models from live-callable models.
+- Provider catalog responses now also expose staged rollout posture so operators can distinguish `rollout_disabled` from missing credentials or mock-only behavior.
 - Notification delivery history now distinguishes `receipt_pending` from `delivered`, which is the minimum launch-safe truthfulness bar for backend-driven push status.
+- Notification payloads can now carry exact reopen paths, which makes inbox and push navigation more precise without weakening the safety boundary.
 - API and worker health responses now include database connectivity posture so mobile and operator surfaces can tell local/dev, connector, and private-IP modes apart.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
 - Compiled Node runtime verification now includes starting the built API service from `apps/api/dist/index.js`.

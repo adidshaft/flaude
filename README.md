@@ -2,7 +2,7 @@
 
 Flaude is a mobile-first AI workspace for iOS and Android. Users choose providers and models intentionally, chat and code from a phone, run cloud-side terminal sessions, build and preview projects, and monitor usage, limits, and safety controls in real time.
 
-This repository is a greenfield MVP monorepo built around:
+This repository is a production-leaning TypeScript monorepo built around:
 
 - `apps/mobile`: Expo React Native app for the primary user experience.
 - `apps/api`: Fastify control plane for auth, workspaces, chat, budgets, notifications, and policy.
@@ -10,7 +10,7 @@ This repository is a greenfield MVP monorepo built around:
 - `apps/sandbox`: remote execution service for signed worker handoffs.
 - `packages/*`: shared contracts, runtime, security, execution, and database packages.
 
-## MVP Principles
+## Product Principles
 
 - No on-device code execution.
 - Control plane and execution plane are separate trust boundaries.
@@ -33,6 +33,7 @@ Local development defaults:
 - `FLAUDE_DB_URL=./data/flaude-db` uses file-backed PGlite.
 - `FLAUDE_ARTIFACT_STORE=local` keeps preview artifacts on local disk.
 - `FLAUDE_PROVIDER_MODE=mock` preserves end-to-end chat/build/deploy flows without external spend.
+- `FLAUDE_LIVE_PROVIDER_ALLOWLIST` is optional locally. In live mode, the default managed-provider rollout posture is OpenAI-first unless you explicitly override the allowlist.
 
 For a full manual product walkthrough, use [TESTING.md](/Users/amanpandey/projects/flaude/TESTING.md). It includes the supported local embedded-worker setup, mobile testing flow, and the separate split-worker note for PostgreSQL-backed recovery testing.
 
@@ -52,6 +53,8 @@ Image rollout defaults are now prebuilt-first and digest-pinned. Individual depl
 
 Live-provider deploys now fail closed by default. `PROVIDER_MODE=live` requires at least one managed provider secret unless you explicitly opt into `ALLOW_BYOK_ONLY_LIVE_MODE=true`, and the smoke test verifies that the deployed provider catalog matches that posture.
 
+Managed live rollout is now staged per provider. `FLAUDE_LIVE_PROVIDER_ALLOWLIST` accepts a comma-separated list such as `openai` or `openai,anthropic`. Providers that remain visible but are intentionally staged off report `rollout_disabled` instead of pretending to be missing or fully ready.
+
 Live-provider deploys now fail fast unless at least one managed provider secret is configured. If the worker uses VPC all-traffic egress for live providers, Cloud NAT must stay enabled so model calls do not silently fail after a healthy-looking deploy.
 
 The Cloud Run smoke test in [deploy/gcp/smoke-test.sh](/Users/amanpandey/projects/flaude/deploy/gcp/smoke-test.sh) now checks more than `/health`: it verifies runtime posture metadata, confirms API/worker network posture when VPC routing is enabled, asserts deployed image-reference posture, checks sandbox IAM/internals, registers a temporary user, verifies `/v1/me`, submits a safe run, and confirms the provider catalog returns runtime mode plus a healthy mock provider path.
@@ -68,10 +71,14 @@ The Cloud Run smoke test in [deploy/gcp/smoke-test.sh](/Users/amanpandey/project
 What is working now:
 
 - mobile shell for workspace, chat, runs, usage, inbox, project detail, and operator settings
+- semantic theme-driven UI with Light, Dark, and Cypherpunk modes, shared primitives, and a custom floating tab bar
+- mobile-safe chat composition and terminal-native run presentation with bottom-safe action spacing
 - provider-aware chat with BYOK-aware catalog behavior
+- staged provider rollout metadata with honest runtime mode, request path, credential source, and rollout posture
 - durable jobs for run, build, deploy, inspection, and cancel flows
 - internal usage ledger with estimates, settlement metadata, and reconciliation views
 - step-up auth, risk events, workspace suspension, and editable operator/admin controls
+- exact-path notification routing, durable delivery history, and Expo-based push registration posture
 - local or GCS artifact storage behind authenticated preview routes
 - Cloud Run deployment scaffold for API, worker, and sandbox
 - signed remote sandbox handoff plus runtime posture visibility in mobile and health endpoints
@@ -79,7 +86,7 @@ What is working now:
 What is still intentionally incomplete:
 
 - managed microVM-grade sandbox integration with real egress allowlists
-- production push delivery through APNs/FCM
+- native APNs/FCM delivery beyond the current Expo-based beta path
 - invoice-grade billing reconciliation against provider exports
 - production database/queue/storage provisioning in this repo by default
 

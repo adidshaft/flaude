@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
@@ -15,6 +15,9 @@ import { resolveNotificationRoute, type NotificationData } from "./notification-
 import { useSessionStore } from "../state/session";
 
 export function useNotificationDeepLinks() {
+  const queryClient = useQueryClient();
+  const lastHandledSignatureRef = useRef<string | null>(null);
+
   useEffect(() => {
     try {
       Notifications.setNotificationHandler({
@@ -30,10 +33,27 @@ export function useNotificationDeepLinks() {
     }
 
     const routeFromResponse = (response: Notifications.NotificationResponse | null) => {
-      const route = resolveNotificationRoute(response?.notification.request.content.data as NotificationData);
+      const data = response?.notification.request.content.data as NotificationData;
+      const route = resolveNotificationRoute(data);
       if (!route) {
         return;
       }
+
+      const signature =
+        [
+          typeof data?.notificationId === "string" ? data.notificationId : null,
+          typeof data?.path === "string" ? data.path : null,
+          route.href,
+        ]
+          .filter(Boolean)
+          .join("::") || route.href;
+
+      if (lastHandledSignatureRef.current === signature) {
+        return;
+      }
+
+      lastHandledSignatureRef.current = signature;
+      void invalidateNotificationTargets(queryClient, data);
 
       router.push(route.href as never);
     };
@@ -49,7 +69,7 @@ export function useNotificationDeepLinks() {
     return () => {
       responseSubscription.remove();
     };
-  }, []);
+  }, [queryClient]);
 }
 
 export function useNotificationRegistration({ enabled = true }: { enabled?: boolean } = {}) {
@@ -166,4 +186,32 @@ export function useNotificationRegistration({ enabled = true }: { enabled?: bool
       cancelled = true;
     };
   }, [accessToken, currentWorkspaceId, enabled, queryClient, setNotificationRegistration]);
+}
+
+async function invalidateNotificationTargets(queryClient: ReturnType<typeof useQueryClient>, data: NotificationData) {
+  const workspaceId = typeof data?.workspaceId === "string" ? data.workspaceId : null;
+  const jobId =
+    typeof data?.jobId === "string"
+      ? data.jobId
+      : data?.entityType === "job" && typeof data?.entityId === "string"
+        ? data.entityId
+        : null;
+  const chatSessionId =
+    typeof data?.chatSessionId === "string"
+      ? data.chatSessionId
+      : data?.entityType === "chat_session" && typeof data?.entityId === "string"
+        ? data.entityId
+        : null;
+  const projectId = typeof data?.projectId === "string" ? data.projectId : null;
+
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["notifications", workspaceId] }),
+    workspaceId ? queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }) : Promise.resolve(),
+    workspaceId ? queryClient.invalidateQueries({ queryKey: ["usage", workspaceId] }) : Promise.resolve(),
+    jobId ? queryClient.invalidateQueries({ queryKey: ["job", jobId] }) : Promise.resolve(),
+    jobId ? queryClient.invalidateQueries({ queryKey: ["job-events", jobId] }) : Promise.resolve(),
+    workspaceId ? queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }) : Promise.resolve(),
+    chatSessionId ? queryClient.invalidateQueries({ queryKey: ["chatSession", chatSessionId] }) : Promise.resolve(),
+    projectId ? queryClient.invalidateQueries({ queryKey: ["project", projectId] }) : Promise.resolve(),
+  ]);
 }

@@ -15,6 +15,8 @@ type NotificationRegistrationState = {
     | "idle"
     | "syncing"
     | "registered"
+    | "revoked"
+    | "mismatch"
     | "permission_denied"
     | "unsupported"
     | "unavailable"

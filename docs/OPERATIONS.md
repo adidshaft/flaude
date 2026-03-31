@@ -14,6 +14,7 @@
 - job lease owner, lease expiry, last heartbeat, and reclaim count
 - token estimate vs settled delta
 - provider request id and settlement source
+- provider rollout allowlist, rollout-enabled count, and `rollout_disabled` reasons
 - policy-block counts
 - sandbox timeout and kill counts
 - sandbox handoff failures between worker and sandbox service
@@ -21,6 +22,7 @@
 - notification receipt lag, `receipt_pending` age, and repeated receipt lookup errors
 - notification delivery history visibility
 - dead-device revocation counts after provider `DeviceNotRegistered` responses
+- notification registration states for the current device (`permission_denied`, `unavailable`, `syncing`, `registered`, `failed`, `revoked`, `mismatch`)
 - execution manifest path and artifact manifest path
 - sandbox adapter kind and execution policy on each run manifest
 - API `/health` and worker `/healthz` runtime posture metadata
@@ -87,17 +89,19 @@
 5. Confirm recent notification sends can pass through `receipt_pending` before becoming `delivered`, and that dead Expo tokens are revoked instead of retried forever.
 6. Confirm usage live views reconcile estimated versus settled totals and expose threshold states.
 7. Confirm `/v1/catalog/providers?workspaceId=<id>` reports the expected `runtimeMode`, credential sources, and readiness reasons before enabling live traffic.
-8. Confirm `GET /v1/admin/workspaces/:id/runtime-posture` reports activation blockers, review warnings, live-callable provider counts, and the recent-risk summary before any live rollout.
-9. Confirm the mobile/operator risk view stays on bounded `GET /v1/admin/risk-events?workspaceId=<id>&limit=<n>` queries instead of loading unbounded workspace history.
-10. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
-11. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
-12. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
-13. Confirm the sandbox service is deployed, reports healthy posture, and still rejects unsigned or replayed handoffs.
-14. If the sandbox service restarts mid-run, the next poll should surface a terminal `sandbox_interrupted` failure instead of `execution_not_found`. That indicates the durability path is working and the operator is seeing an honest interruption reason.
-15. Confirm a live sandbox cancel shows `canceling` or “cancel requested” until the worker receives terminal remote state; the UI must not claim a terminal cancel too early.
-16. Confirm reclaimed remote jobs emit a recovery-flavored `job.updated` event rather than a second `job.started` event.
-17. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
-18. Review the current release constraints before any store submission or billing change.
+8. Confirm the staged allowlist matches the intended launch posture. Providers outside `FLAUDE_LIVE_PROVIDER_ALLOWLIST` should stay visible but report `rollout_disabled`, not pretend to be credential-missing or live-callable.
+9. Confirm `GET /v1/admin/workspaces/:id/runtime-posture` reports activation blockers, review warnings, live-callable provider counts, and the recent-risk summary before any live rollout.
+10. Confirm the mobile/operator risk view stays on bounded `GET /v1/admin/risk-events?workspaceId=<id>&limit=<n>` queries instead of loading unbounded workspace history.
+11. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
+12. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
+13. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
+14. Confirm the sandbox service is deployed, reports healthy posture, and still rejects unsigned or replayed handoffs.
+15. If the sandbox service restarts mid-run, the next poll should surface a terminal `sandbox_interrupted` failure instead of `execution_not_found`. That indicates the durability path is working and the operator is seeing an honest interruption reason.
+16. Confirm a live sandbox cancel shows `canceling` or “cancel requested” until the worker receives terminal remote state; the UI must not claim a terminal cancel too early.
+17. Confirm reclaimed remote jobs emit a recovery-flavored `job.updated` event rather than a second `job.started` event.
+18. Confirm remote sandbox posture is truthful in the app and not shown as fully isolated if the executor kind is still `local_process`.
+19. Confirm notification taps reopen the most specific available route. Exact `path` payloads should win; entity and screen fallback only apply when exact routing is absent.
+20. Review the current release constraints before any store submission or billing change.
 
 ### Workspace Administration
 
@@ -125,15 +129,16 @@
 12. Treat Cloud SQL changes as eventually consistent. If the private-IP patch is still running, retry after the operation becomes idle rather than forcing a second patch and creating a 409 race.
 13. Treat sandbox `/tmp` storage as disposable scratch space only; no database access or shared writable volumes belong in the sandbox service.
 14. Sandbox execution state now persists under the sandbox storage root so terminal runs can survive service restarts long enough for the worker to finish polling. Treat that state as control-plane-visible metadata, not as a durable artifact store.
-14. Deploy scripts are now prebuilt-first. Individual service deploys default to `DEPLOY_IMAGE_MODE=prebuilt`, so they require the requested Artifact Registry tag instead of quietly paying for another build. Use `deploy/gcp/build-images.sh` once up front, then reuse that `IMAGE_TAG` across `deploy-sandbox.sh`, `deploy-api.sh`, and `deploy-worker.sh`.
-15. Service deploys are digest-pinned by default. `DEPLOY_IMAGE_REFERENCE_MODE=digest` resolves each requested Artifact Registry tag to an immutable digest before Cloud Run rollout. Use `DEPLOY_IMAGE_REFERENCE_MODE=tag` only as an emergency fallback when digest resolution itself is the blocker.
-16. Use `DEPLOY_IMAGE_MODE=build` only when you intentionally want a service deploy to trigger Cloud Build. Use `DEPLOY_IMAGE_MODE=auto` when you want a script to prefer an existing image and build once only if the tag is missing.
-17. `PROVIDER_MODE=live` is fail-closed by default. Deploys now require at least one managed provider secret unless you explicitly set `ALLOW_BYOK_ONLY_LIVE_MODE=true` for a BYOK-only rollout.
-18. `deploy/gcp/provision-provider-secrets.sh` accepts both direct env vars and `*_FILE` inputs for provider keys. Prefer the file inputs in local automation so keys do not land in shell history.
-19. If live providers run through worker VPC `all-traffic` egress, keep `ENABLE_CLOUD_NAT=true`. Flaude now blocks that posture when Cloud NAT is disabled because provider calls would otherwise fail at runtime.
-20. Secret mounts can be deterministic too. Use `SECRET_BINDING_MODE=pinned SECRET_BINDING_VERSION=<n>` when you need Cloud Run to bind an exact Secret Manager version instead of following `:latest`.
-21. Workspace provider keys are now admin-only controls. Use step-up auth before adding, rotating, or revoking a workspace BYOK credential from the mobile operator surface or the `/v1/provider-keys` API.
-22. Risk events now move through `open -> acknowledged -> resolved`. Acknowledging documents review, but rollout warnings only clear after the event is explicitly resolved.
+15. Deploy scripts are now prebuilt-first. Individual service deploys default to `DEPLOY_IMAGE_MODE=prebuilt`, so they require the requested Artifact Registry tag instead of quietly paying for another build. Use `deploy/gcp/build-images.sh` once up front, then reuse that `IMAGE_TAG` across `deploy-sandbox.sh`, `deploy-api.sh`, and `deploy-worker.sh`.
+16. Service deploys are digest-pinned by default. `DEPLOY_IMAGE_REFERENCE_MODE=digest` resolves each requested Artifact Registry tag to an immutable digest before Cloud Run rollout. Use `DEPLOY_IMAGE_REFERENCE_MODE=tag` only as an emergency fallback when digest resolution itself is the blocker.
+17. Use `DEPLOY_IMAGE_MODE=build` only when you intentionally want a service deploy to trigger Cloud Build. Use `DEPLOY_IMAGE_MODE=auto` when you want a script to prefer an existing image and build once only if the tag is missing.
+18. `PROVIDER_MODE=live` is fail-closed by default. Deploys now require at least one managed provider secret unless you explicitly set `ALLOW_BYOK_ONLY_LIVE_MODE=true` for a BYOK-only rollout.
+19. `FLAUDE_LIVE_PROVIDER_ALLOWLIST` stages managed live providers individually. Leave Anthropic and Gemini visible but intentionally staged off until they are explicitly ready for traffic.
+20. `deploy/gcp/provision-provider-secrets.sh` accepts both direct env vars and `*_FILE` inputs for provider keys. Prefer the file inputs in local automation so keys do not land in shell history.
+21. If live providers run through worker VPC `all-traffic` egress, keep `ENABLE_CLOUD_NAT=true`. Flaude now blocks that posture when Cloud NAT is disabled because provider calls would otherwise fail at runtime.
+22. Secret mounts can be deterministic too. Use `SECRET_BINDING_MODE=pinned SECRET_BINDING_VERSION=<n>` when you need Cloud Run to bind an exact Secret Manager version instead of following `:latest`.
+23. Workspace provider keys are now admin-only controls. Use step-up auth before adding, rotating, or revoking a workspace BYOK credential from the mobile operator surface or the `/v1/provider-keys` API.
+24. Risk events now move through `open -> acknowledged -> resolved`. Acknowledging documents review, but rollout warnings only clear after the event is explicitly resolved.
 
 Example bootstrap:
 
@@ -194,6 +199,7 @@ Environment contract:
 - `SECRET_BINDING_MODE=latest|pinned` controls whether Cloud Run secret bindings follow the latest enabled Secret Manager version or a specific pinned version.
 - `SECRET_BINDING_VERSION=<n>` is required when `SECRET_BINDING_MODE=pinned`.
 - `ALLOW_BYOK_ONLY_LIVE_MODE=true` is the explicit escape hatch for a live deployment that relies entirely on workspace BYOK instead of managed provider secrets.
+- `FLAUDE_LIVE_PROVIDER_ALLOWLIST=openai[,anthropic,gemini]` controls which managed providers are actually callable in live mode. Omit it to use the OpenAI-first default.
 - Treat `PROVIDER_MODE=mock` as the safe default until `/v1/catalog/providers?workspaceId=<id>` shows the intended provider readiness for the target workspace.
 - Treat `EXECUTION_ADAPTER_KIND=managed_vendor` as the remote-service path. If the sandbox service URL or shared secret is missing, deploys should fail rather than silently dropping back to worker-local execution.
 - Treat `SANDBOX_INGRESS=internal` as the private-launch target. It should only be used when the worker is already VPC-connected and Cloud SQL is already on private IP.
@@ -210,7 +216,9 @@ Environment contract:
 - The launch-readiness integration coverage lives in `apps/api/src/server.test.ts` and `apps/api/src/server.launch.test.ts`.
 - Shared API test setup lives in `apps/api/src/test-helpers.ts`.
 - Mobile notification routing and registration helpers live in `apps/mobile/src/lib/notifications.ts`, `apps/mobile/src/lib/notification-device.ts`, and their tests.
+- Mobile notification route resolution also lives in `apps/mobile/src/lib/notification-routing.ts`, including exact `path` handling and typed fallback routing.
 - Mobile notification delivery history UI and API client coverage live in `apps/mobile/app/(tabs)/more.tsx` and `apps/mobile/src/lib/api.test.ts`.
+- Provider rollout gating and readiness-copy coverage live in `packages/runtime/src/index.test.ts`, `apps/api/src/server.launch.test.ts`, and `apps/mobile/src/lib/provider-readiness.test.ts`.
 - Worker notification delivery and receipt-polling coverage live in `apps/worker/src/notification-loop.ts` and `apps/worker/src/notification-loop.test.ts`.
 - Mobile dashboard helpers for jobs and usage live in `apps/mobile/src/lib/dashboard.ts`, `apps/mobile/src/lib/jobs.ts`, and `apps/mobile/src/lib/usage.ts` with corresponding tests.
 - Local artifact-store coverage lives in `packages/storage/src/index.test.ts`.

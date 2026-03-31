@@ -17,6 +17,8 @@ import {
   ProgressBar,
   Screen,
   SectionTitle,
+  TerminalLine,
+  TerminalPanel,
   useThemeStyles,
 } from "../../src/components/primitives";
 import { api, createNonce } from "../../src/lib/api";
@@ -74,7 +76,7 @@ function getRunProgress(status: string | null) {
 }
 
 export default function RunsScreen() {
-  const { tokens, mode } = useThemeStyles();
+  useThemeStyles();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ jobId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -430,29 +432,29 @@ export default function RunsScreen() {
         </ActionButton>
       </Card>
 
-      <View style={{ marginTop: 16, marginBottom: 16 }}>
+      <View style={{ marginTop: 4, marginBottom: 4, gap: 10 }}>
         <InlineRow>
           <Heading level={2}>Terminal Output</Heading>
           <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
           {canceling ? <Muted>Canceling...</Muted> : null}
         </InlineRow>
-        <View style={{ backgroundColor: mode === "cypherpunk" ? tokens.card : "#111111", borderRadius: 12, padding: 12, marginTop: 12, minHeight: 120, borderWidth: mode === "cypherpunk" ? 1 : 0, borderColor: tokens.border }}>
+        <TerminalPanel>
           {visibleEvents.map((event) => (
-            <Text key={`${event.entityType}:${event.entityId}:${event.seq}`} style={{ color: mode === "cypherpunk" ? tokens.text : "#EAEAEA", fontFamily: tokens.fontMono, fontSize: 13, marginBottom: 4 }}>
-              <Text style={{ color: mode === "cypherpunk" ? tokens.textMuted : "#888888" }}>{formatRelativeTime(event.createdAt).split(' ')[0]}</Text> {summarizeJobEvent(event)}
-            </Text>
+            <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
+              {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
+            </TerminalLine>
           ))}
           {!mergedEvents.length ? (
-            <Text style={{ color: mode === "cypherpunk" ? tokens.textMuted : "#888888", fontFamily: tokens.fontMono, fontSize: 13 }}>$ Waiting for run output...</Text>
+            <TerminalLine muted>$ Waiting for run output...</TerminalLine>
           ) : null}
           {mergedEvents.length > 6 ? (
-            <View style={{ marginTop: 12, alignSelf: 'flex-start' }}>
+            <View style={{ marginTop: 12, alignSelf: "flex-start" }}>
               <ActionButton size="compact" onPress={() => setShowAllEvents((current) => !current)} tone="secondary">
                 {showAllEvents ? "Collapse outputs" : `Show all ${mergedEvents.length} outputs`}
               </ActionButton>
             </View>
           ) : null}
-        </View>
+        </TerminalPanel>
       </View>
 
       <Card>
