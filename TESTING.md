@@ -181,11 +181,13 @@ On the Home tab, verify:
    - `Runs and logs`
    - `Usage and budget`
    - `Controls and settings`
+5. The lower detail lane lets you switch between `Projects`, `Activity`, and `Notifications` instead of rendering every list at once
 
 Expected:
 
 - the screen loads without empty-state errors
 - project count is at least `1`
+- the screen stays scannable without a long stack of heavy cards
 
 ## 8. Verify Chat
 
@@ -214,19 +216,21 @@ Expected:
 Open `Testing Site` from the Home screen.
 
 1. Wait for the project detail screen to load
-2. Select `index.html`
+2. Confirm the project screen lets you switch between `Files` and `Editor`
+3. Select `index.html`
 3. Replace the paragraph text with:
 
 ```html
 <p>Manual test build from Flaude.</p>
 ```
 
-4. Tap `Save`
+4. Tap `Save file` from the bottom action area
 
 Expected:
 
 - save completes without error
 - leaving and reopening the project still shows the updated content
+- the editor is only shown when you open it, instead of competing with the file list all at once
 
 ## 10. Verify A Successful Run
 
@@ -331,6 +335,7 @@ Verify:
    - `build`
    - `deploy`
 4. Switching to `Ledger entries` shows recent usage rows
+5. `Show settlement detail` opens the deeper reconciliation metrics only when needed
 
 Expected:
 

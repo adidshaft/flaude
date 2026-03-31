@@ -34,6 +34,7 @@ type UsageListItem = (ReturnType<typeof sortBreakdownRows>[number]) | (Awaited<R
 export default function UsageScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive();
+  const [showReconciliation, setShowReconciliation] = useState(false);
   const [usageView, setUsageView] = useState<UsageView>("breakdown");
   const { data } = useQuery({
     enabled: screenActive && Boolean(workspaceId),
@@ -66,6 +67,11 @@ export default function UsageScreen() {
   );
   const usageHeadline = buildUsageHeadline(data?.summary ?? null, data?.thresholds ?? null);
   const listData: UsageListItem[] = usageView === "breakdown" ? breakdown : recentEntries.slice(0, 20);
+  const hasSettlementAttention =
+    (data?.reconciliation.pendingEntries ?? 0) > 0 ||
+    (data?.reconciliation.pendingEstimatedCostCents ?? 0) > 0 ||
+    (data?.reconciliation.costDriftCents ?? 0) > 0 ||
+    (data?.reconciliation.tokenDrift ?? 0) > 0;
 
   return (
     <ScreenList<UsageListItem>
@@ -125,7 +131,7 @@ export default function UsageScreen() {
                 value={formatCurrencyCents(data?.reconciliation.costDriftCents ?? 0)}
               />
               <MetricCard
-                detail={`${formatCompactNumber(data?.reconciliation.pendingEstimatedTokens ?? 0)} pending tok`}
+                detail={`${formatCompactNumber(data?.reconciliation.pendingEstimatedTokens ?? 0)} pending tokens`}
                 label="Pending spend"
                 tone={(data?.reconciliation.pendingEstimatedCostCents ?? 0) > 0 ? "warning" : "neutral"}
                 value={formatCurrencyCents(data?.reconciliation.pendingEstimatedCostCents ?? 0)}
@@ -133,29 +139,17 @@ export default function UsageScreen() {
             </MetricGrid>
           </Card>
 
-          <Card>
-            <HeadingText muted>Reconciliation</HeadingText>
-            <Muted>Pending estimates and settled entries stay separate so retries and late provider settlement remain visible.</Muted>
-            <MetricGrid>
-              <MetricCard label="Settled entries" tone="success" value={formatCompactNumber(data?.reconciliation.settledEntries ?? 0)} />
-              <MetricCard label="Pending entries" tone="warning" value={formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} />
-              <MetricCard
-                detail="Estimated minus settled tokens"
-                label="Token drift"
-                tone={(data?.reconciliation.tokenDrift ?? 0) > 0 ? "warning" : "neutral"}
-                value={formatCompactNumber(data?.reconciliation.tokenDrift ?? 0)}
-              />
-            </MetricGrid>
-          </Card>
-
-          <Card>
+          <Card compact>
             <InlineRow>
               <HeadingText muted>Detail lane</HeadingText>
               <Pill tone={usageView === "breakdown" ? "primary" : "neutral"}>
                 {usageView === "breakdown" ? `${breakdown.length} categories` : `${recentEntries.length} entries`}
               </Pill>
+              <Pill tone={hasSettlementAttention ? "warning" : "neutral"}>
+                {hasSettlementAttention ? "Settlement attention" : "Settlement clear"}
+              </Pill>
             </InlineRow>
-            <Muted>Swap between category hotspots and raw ledger entries instead of stacking both big lists on one screen.</Muted>
+            <Muted>Open one lane at a time so the summary stays readable.</Muted>
             <InlineRow>
               <ActionButton onPress={() => setUsageView("breakdown")} size="compact" tone={usageView === "breakdown" ? "primary" : "secondary"}>
                 Category breakdown
@@ -163,15 +157,39 @@ export default function UsageScreen() {
               <ActionButton onPress={() => setUsageView("ledger")} size="compact" tone={usageView === "ledger" ? "primary" : "secondary"}>
                 Ledger entries
               </ActionButton>
+              <ActionButton
+                onPress={() => setShowReconciliation((current) => !current)}
+                size="compact"
+                tone="secondary"
+              >
+                {showReconciliation ? "Hide settlement detail" : "Show settlement detail"}
+              </ActionButton>
             </InlineRow>
           </Card>
+
+          {showReconciliation ? (
+            <Card>
+              <HeadingText muted>Settlement detail</HeadingText>
+              <Muted>Pending estimates and settled entries stay separate so retries and late provider settlement remain visible.</Muted>
+              <MetricGrid>
+                <MetricCard label="Settled entries" tone="success" value={formatCompactNumber(data?.reconciliation.settledEntries ?? 0)} />
+                <MetricCard label="Pending entries" tone="warning" value={formatCompactNumber(data?.reconciliation.pendingEntries ?? 0)} />
+                <MetricCard
+                  detail="Estimated minus settled tokens"
+                  label="Token drift"
+                  tone={(data?.reconciliation.tokenDrift ?? 0) > 0 ? "warning" : "neutral"}
+                  value={formatCompactNumber(data?.reconciliation.tokenDrift ?? 0)}
+                />
+              </MetricGrid>
+            </Card>
+          ) : null}
         </>
       }
       renderItem={({ item }) =>
         usageView === "breakdown" && "pendingCount" in item ? (
           <Card dense variant="muted">
             <ListRow
-              detail={`${formatCompactNumber(item.actualTokens)} settled tokens · ${formatCurrencyCents(item.estimateCostCents)} estimated`}
+              detail={`${formatCompactNumber(item.actualTokens)} settled tokens`}
               leading={
                 <InlineRow>
                   <Pill tone="primary">{item.category}</Pill>
@@ -195,7 +213,7 @@ export default function UsageScreen() {
                   <Pill tone="neutral">{item.category}</Pill>
                 </InlineRow>
               }
-              title={`${formatCurrencyCents(item.actualCostCents)} actual · ${formatCurrencyCents(item.estimateCostCents)} estimated`}
+              title={`${formatCurrencyCents(item.actualCostCents)} actual`}
             />
           </Card>
         ) : null

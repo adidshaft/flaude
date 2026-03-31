@@ -262,7 +262,8 @@ export function Label({ children }: PropsWithChildren) {
 
 export function Field(props: React.ComponentProps<typeof TextInput>) {
   const { styles, tokens } = useThemeStyles();
-  return <TextInput placeholderTextColor={tokens.textMuted} style={styles.input} {...props} />;
+  const { style, ...rest } = props;
+  return <TextInput placeholderTextColor={tokens.textMuted} style={[styles.input, style]} {...rest} />;
 }
 
 export function ActionButton({
