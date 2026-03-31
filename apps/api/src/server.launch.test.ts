@@ -366,6 +366,65 @@ describe("Flaude launch safeguards", () => {
       ],
     });
 
+    const revokeCurrentDeviceResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "DELETE",
+      url: "/v1/devices/notifications/current",
+    });
+    expect(revokeCurrentDeviceResponse.statusCode).toBe(200);
+    expect(revokeCurrentDeviceResponse.json()).toEqual({ ok: true });
+
+    const listDevicesAfterRevokeResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: "/v1/devices/notifications",
+    });
+    expect(listDevicesAfterRevokeResponse.statusCode).toBe(200);
+    expect(listDevicesAfterRevokeResponse.json()).toMatchObject({
+      devices: [
+        {
+          deviceId: "device_launch",
+          revokedAt: expect.any(String),
+        },
+      ],
+    });
+
+    const reRegisterDeviceResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "POST",
+      payload: {
+        locale: "en-IN",
+        platform: "android",
+        pushToken: "fcm-test-token-654321",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/devices/notifications",
+    });
+    expect(reRegisterDeviceResponse.statusCode).toBe(200);
+    expect(reRegisterDeviceResponse.json()).toMatchObject({
+      device: {
+        deviceId: "device_launch",
+        pushTokenHint: "fcm-te...4321",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+    });
+
+    const listDevicesAfterReregisterResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: "/v1/devices/notifications",
+    });
+    expect(listDevicesAfterReregisterResponse.statusCode).toBe(200);
+    expect(listDevicesAfterReregisterResponse.json()).toMatchObject({
+      devices: [
+        {
+          deviceId: "device_launch",
+          pushTokenHint: "fcm-te...4321",
+          revokedAt: null,
+        },
+      ],
+    });
+
     const outsiderResponse = await app.inject({
       method: "POST",
       payload: {

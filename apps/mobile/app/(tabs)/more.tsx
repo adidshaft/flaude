@@ -52,6 +52,7 @@ import {
   getProviderStatusTone,
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
+import { normalizeNotificationRegistrationState } from "../../src/lib/notification-registration";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 
@@ -152,6 +153,7 @@ export default function MoreScreen() {
   const notificationRegistration = useSessionStore((state) => state.notificationRegistration);
   const setCurrentWorkspaceId = useSessionStore((state) => state.setCurrentWorkspaceId);
   const deviceId = useSessionStore((state) => state.deviceId);
+  const requestNotificationRegistrationSync = useSessionStore((state) => state.requestNotificationRegistrationSync);
   const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
   const setUser = useSessionStore((state) => state.setUser);
 
@@ -315,18 +317,12 @@ export default function MoreScreen() {
       : "Runtime rollout posture appears here when admin access is available.";
   const selectedRiskEvent =
     riskEvents.find((event) => event.id === selectedRiskEventId) ?? riskEvents[0] ?? null;
-  const effectiveNotificationStatus =
-    currentDeviceRecord?.revokedAt
-      ? "revoked"
-      : notificationRegistration.status === "registered" && !currentDeviceRecord
-        ? "mismatch"
-        : notificationRegistration.status;
-  const effectiveNotificationMessage =
-    currentDeviceRecord?.revokedAt
-      ? "This device token was revoked by the backend. Re-register from a fresh session."
-      : notificationRegistration.status === "registered" && !currentDeviceRecord
-        ? "This phone believes it is registered, but the backend no longer has an active device row for it."
-        : notificationRegistration.message;
+  const effectiveNotificationRegistration = normalizeNotificationRegistrationState({
+    currentDevice: currentDeviceRecord,
+    localState: notificationRegistration,
+  });
+  const effectiveNotificationStatus = effectiveNotificationRegistration.status;
+  const effectiveNotificationMessage = effectiveNotificationRegistration.message;
   const providerSummary = providerSectionOpen
     ? `${readyProviderCount} ready now`
     : `${getRuntimeModeLabel(runtimeMode)} runtime`;
@@ -493,7 +489,22 @@ export default function MoreScreen() {
       status: "revoked",
       tokenHint: null,
     });
-    await queryClient.invalidateQueries({ queryKey: ["notificationDevices"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["notificationDevices"] }),
+      workspaceId
+        ? queryClient.invalidateQueries({ queryKey: ["notificationDeliveries", workspaceId] })
+        : Promise.resolve(),
+    ]);
+  }
+
+  async function retryCurrentDeviceRegistration() {
+    requestNotificationRegistrationSync();
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["notificationDevices"] }),
+      workspaceId
+        ? queryClient.invalidateQueries({ queryKey: ["notificationDeliveries", workspaceId] })
+        : Promise.resolve(),
+    ]);
   }
 
   async function acknowledgeSelectedRiskEvent() {
@@ -928,15 +939,36 @@ export default function MoreScreen() {
               <Pill tone={toneForRegistrationStatus(effectiveNotificationStatus)}>
                 {effectiveNotificationStatus}
               </Pill>
-              <Pill tone="neutral">{notificationRegistration.tokenHint ?? "no token hint"}</Pill>
+              <Pill tone="neutral">{effectiveNotificationRegistration.tokenHint ?? "no token hint"}</Pill>
             </InlineRow>
             {effectiveNotificationMessage ? (
               <Muted>{effectiveNotificationMessage}</Muted>
             ) : null}
-            {notificationRegistration.updatedAt ? (
-              <Muted>Updated {formatRelativeTime(notificationRegistration.updatedAt)}</Muted>
+            {effectiveNotificationRegistration.updatedAt ? (
+              <Muted>Updated {formatRelativeTime(effectiveNotificationRegistration.updatedAt)}</Muted>
             ) : null}
-            {notificationDevices.map((device) => (
+            <InlineRow>
+              <ActionButton onPress={() => void retryCurrentDeviceRegistration()} tone="secondary">
+                Retry registration
+              </ActionButton>
+              <ActionButton onPress={() => void disconnectCurrentDevice()} tone="secondary">
+                Disconnect this device
+              </ActionButton>
+            </InlineRow>
+            {currentDeviceRecord ? (
+              <Card compact variant="subtle">
+                <InlineRow>
+                  <Pill tone="primary">{currentDeviceRecord.platform}</Pill>
+                  <Pill tone={currentDeviceRecord.revokedAt ? "danger" : "success"}>
+                    {currentDeviceRecord.revokedAt ? "revoked by provider" : "current device"}
+                  </Pill>
+                </InlineRow>
+                <Heading level={3}>{currentDeviceRecord.pushTokenHint}</Heading>
+                <Muted>{currentDeviceRecord.workspaceId ?? "not pinned to a workspace"}</Muted>
+                <Muted>Last seen {formatRelativeTime(currentDeviceRecord.updatedAt)}</Muted>
+              </Card>
+            ) : null}
+            {notificationDevices.filter((device) => device.deviceId !== deviceId).map((device) => (
               <Card compact key={device.id}>
                 <InlineRow>
                   <Pill tone="primary">{device.platform}</Pill>
@@ -953,14 +985,16 @@ export default function MoreScreen() {
             ) : null}
             <ActionButton
               onPress={() =>
-                void queryClient.invalidateQueries({ queryKey: ["notificationDevices"] })
+                void Promise.all([
+                  queryClient.invalidateQueries({ queryKey: ["notificationDevices"] }),
+                  workspaceId
+                    ? queryClient.invalidateQueries({ queryKey: ["notificationDeliveries", workspaceId] })
+                    : Promise.resolve(),
+                ])
               }
               tone="secondary"
             >
               Refresh devices
-            </ActionButton>
-            <ActionButton onPress={() => void disconnectCurrentDevice()} tone="secondary">
-              Disconnect this device
             </ActionButton>
           </Card>
 

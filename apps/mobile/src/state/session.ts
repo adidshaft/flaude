@@ -9,7 +9,7 @@ type Tokens = {
   sessionId: string | null;
 };
 
-type NotificationRegistrationState = {
+export type NotificationRegistrationState = {
   message: string | null;
   status:
     | "idle"
@@ -32,6 +32,7 @@ type SessionState = {
   deviceId: string;
   hasHydrated: boolean;
   notificationRegistration: NotificationRegistrationState;
+  notificationRegistrationSyncNonce: number;
   refreshToken: string | null;
   sessionId: string | null;
   user: {
@@ -42,6 +43,7 @@ type SessionState = {
   } | null;
   bootstrap: () => Promise<void>;
   clearSession: () => Promise<void>;
+  requestNotificationRegistrationSync: () => void;
   setApiBaseUrl: (value: string) => void;
   setCurrentWorkspaceId: (value: string | null) => void;
   setHydrated: (value: boolean) => void;
@@ -70,6 +72,7 @@ export const useSessionStore = create<SessionState>()(
         tokenHint: null,
         updatedAt: null,
       },
+      notificationRegistrationSyncNonce: 0,
       refreshToken: null,
       sessionId: null,
       user: null,
@@ -96,11 +99,16 @@ export const useSessionStore = create<SessionState>()(
             tokenHint: null,
             updatedAt: new Date().toISOString(),
           },
+          notificationRegistrationSyncNonce: 0,
           refreshToken: null,
           sessionId: null,
           user: null,
         });
       },
+      requestNotificationRegistrationSync: () =>
+        set((state) => ({
+          notificationRegistrationSyncNonce: state.notificationRegistrationSyncNonce + 1,
+        })),
       setApiBaseUrl: (value) => set({ apiBaseUrl: value.trim() }),
       setCurrentWorkspaceId: (value) => set({ currentWorkspaceId: value }),
       setHydrated: (value) => set({ hasHydrated: value }),

@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeNotificationPermissionState,
   describeNotificationRegistrationError,
   mapNotificationPlatform,
   normalizeDevicePushToken,
   resolveExpoProjectId,
 } from "./notification-device";
-import { resolveNotificationRoute } from "./notification-routing";
+import { normalizeNotificationRegistrationState } from "./notification-registration";
+import {
+  buildNotificationRouteSignature,
+  resolveNotificationRoute,
+  shouldNavigateFromNotification,
+} from "./notification-routing";
 
 describe("notification routing", () => {
   it("routes job notifications into the runs screen", () => {
@@ -38,6 +44,53 @@ describe("notification routing", () => {
     expect(resolveNotificationRoute({ notificationId: "notification_42" })).toEqual({
       href: "/(tabs)/inbox?notificationId=notification_42",
     });
+  });
+
+  it("drops sensitive query params from direct notification paths", () => {
+    expect(
+      resolveNotificationRoute({
+        path: "/project/demo?accessToken=secret&_vercel_share=abc123&notificationId=42",
+      }),
+    ).toEqual({
+      href: "/project/demo?notificationId=42",
+    });
+    expect(resolveNotificationRoute({ path: "https://example.com/private" })).toBeNull();
+  });
+
+  it("suppresses duplicate notification navigation and no-ops on the active route", () => {
+    const route = resolveNotificationRoute({ entityId: "job_123", entityType: "job" });
+    expect(route).toEqual({
+      href: "/(tabs)/runs?jobId=job_123",
+    });
+    const signature = buildNotificationRouteSignature({ entityId: "job_123", entityType: "job" }, route!);
+
+    expect(
+      shouldNavigateFromNotification({
+        currentHref: "/(tabs)/chat",
+        nextHref: route!.href,
+        previous: null,
+        signature,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldNavigateFromNotification({
+        currentHref: "/(tabs)/chat",
+        nextHref: route!.href,
+        now: 1_000,
+        previous: { at: 500, signature },
+        signature,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldNavigateFromNotification({
+        currentHref: route!.href,
+        nextHref: route!.href,
+        previous: null,
+        signature,
+      }),
+    ).toBe(false);
   });
 });
 
@@ -76,6 +129,96 @@ describe("notification helpers", () => {
     ).toEqual({
       message: "Expo push token fetch failed over the network. Retry when this device is back online.",
       status: "failed",
+    });
+  });
+
+  it("turns denied permission snapshots into explicit mobile copy", () => {
+    expect(describeNotificationPermissionState({ canAskAgain: false, status: "denied" })).toEqual({
+      message:
+        "Notifications are off for this device. Re-enable them in the system settings, then retry registration.",
+      status: "permission_denied",
+    });
+  });
+});
+
+describe("notification registration truth", () => {
+  it("marks locally registered devices as mismatched when the backend row disappears", () => {
+    expect(
+      normalizeNotificationRegistrationState({
+        currentDevice: null,
+        localState: {
+          message: "Expo push token registered with the workspace control plane.",
+          status: "registered",
+          tokenHint: "Expo12...cdef",
+          updatedAt: "2026-03-31T10:00:00.000Z",
+        },
+      }),
+    ).toEqual({
+      message:
+        "This phone believes it is registered, but the backend no longer has an active device row for it. Re-register to restore delivery.",
+      status: "mismatch",
+      tokenHint: "Expo12...cdef",
+      updatedAt: "2026-03-31T10:00:00.000Z",
+    });
+  });
+
+  it("surfaces provider-side revocation explicitly and keeps the token hint", () => {
+    expect(
+      normalizeNotificationRegistrationState({
+        currentDevice: {
+          appVersion: "1.0.0",
+          deviceId: "device_1",
+          id: "notif_device_1",
+          locale: "en-IN",
+          platform: "ios",
+          pushTokenHint: "Expo12...cdef",
+          revokedAt: "2026-03-31T11:00:00.000Z",
+          updatedAt: "2026-03-31T11:00:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        localState: {
+          message: "Expo push token registered with the workspace control plane.",
+          status: "registered",
+          tokenHint: "Expo12...cdef",
+          updatedAt: "2026-03-31T10:00:00.000Z",
+        },
+      }),
+    ).toEqual({
+      message:
+        "This device token was revoked after the push provider marked it unusable. Re-register to resume alerts.",
+      status: "revoked",
+      tokenHint: "Expo12...cdef",
+      updatedAt: "2026-03-31T11:00:00.000Z",
+    });
+  });
+
+  it("trusts the backend device row when local state is still cold", () => {
+    expect(
+      normalizeNotificationRegistrationState({
+        currentDevice: {
+          appVersion: "1.0.0",
+          deviceId: "device_1",
+          id: "notif_device_1",
+          locale: "en-IN",
+          platform: "android",
+          pushTokenHint: "Expo12...cdef",
+          revokedAt: null,
+          updatedAt: "2026-03-31T12:00:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        localState: {
+          message: null,
+          status: "idle",
+          tokenHint: null,
+          updatedAt: null,
+        },
+      }),
+    ).toEqual({
+      message:
+        "This phone is registered for push delivery. Reopen from a delivered alert to jump back into the active workspace context.",
+      status: "registered",
+      tokenHint: "Expo12...cdef",
+      updatedAt: "2026-03-31T12:00:00.000Z",
     });
   });
 });

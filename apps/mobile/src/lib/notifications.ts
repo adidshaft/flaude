@@ -1,22 +1,33 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
-import { router } from "expo-router";
-import { Platform } from "react-native";
+import { router, useGlobalSearchParams, usePathname } from "expo-router";
+import { AppState, Platform } from "react-native";
 import { api } from "./api";
 import {
   buildTokenHint,
+  describeNotificationPermissionState,
   describeNotificationRegistrationError,
   mapNotificationPlatform,
   normalizeDevicePushToken,
   resolveExpoProjectId,
 } from "./notification-device";
-import { resolveNotificationRoute, type NotificationData } from "./notification-routing";
+import { normalizeNotificationRegistrationState } from "./notification-registration";
+import {
+  buildNotificationRouteSignature,
+  resolveNotificationRoute,
+  shouldNavigateFromNotification,
+  type NotificationData,
+} from "./notification-routing";
 import { useSessionStore } from "../state/session";
 
 export function useNotificationDeepLinks() {
   const queryClient = useQueryClient();
-  const lastHandledSignatureRef = useRef<string | null>(null);
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
+  const lastHandledNotificationRef = useRef<{ at: number; signature: string } | null>(null);
+
+  const currentHref = buildCurrentRouteHref(pathname, params);
 
   useEffect(() => {
     try {
@@ -39,20 +50,22 @@ export function useNotificationDeepLinks() {
         return;
       }
 
-      const signature =
-        [
-          typeof data?.notificationId === "string" ? data.notificationId : null,
-          typeof data?.path === "string" ? data.path : null,
-          route.href,
-        ]
-          .filter(Boolean)
-          .join("::") || route.href;
-
-      if (lastHandledSignatureRef.current === signature) {
+      const signature = buildNotificationRouteSignature(data, route);
+      if (
+        !shouldNavigateFromNotification({
+          currentHref,
+          nextHref: route.href,
+          previous: lastHandledNotificationRef.current,
+          signature,
+        })
+      ) {
         return;
       }
 
-      lastHandledSignatureRef.current = signature;
+      lastHandledNotificationRef.current = {
+        at: Date.now(),
+        signature,
+      };
       void invalidateNotificationTargets(queryClient, data);
 
       router.push(route.href as never);
@@ -69,14 +82,32 @@ export function useNotificationDeepLinks() {
     return () => {
       responseSubscription.remove();
     };
-  }, [queryClient]);
+  }, [currentHref, queryClient]);
 }
 
 export function useNotificationRegistration({ enabled = true }: { enabled?: boolean } = {}) {
   const queryClient = useQueryClient();
   const accessToken = useSessionStore((state) => state.accessToken);
   const currentWorkspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const notificationRegistrationSyncNonce = useSessionStore((state) => state.notificationRegistrationSyncNonce);
   const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
+  const [foregroundSyncTick, setForegroundSyncTick] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        setForegroundSyncTick((current) => current + 1);
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled) {
@@ -127,10 +158,11 @@ export function useNotificationRegistration({ enabled = true }: { enabled?: bool
           return;
         }
 
-        if (permission.status !== "granted") {
+        const permissionState = describeNotificationPermissionState(permission);
+        if (permissionState) {
           setNotificationRegistration({
-            message: "Notification permission was not granted on this device.",
-            status: "permission_denied",
+            message: permissionState.message,
+            status: permissionState.status,
             tokenHint: null,
           });
           return;
@@ -161,10 +193,26 @@ export function useNotificationRegistration({ enabled = true }: { enabled?: bool
           return;
         }
 
+        const normalizedState = normalizeNotificationRegistrationState({
+          currentDevice: {
+            appVersion: null,
+            deviceId: useSessionStore.getState().deviceId,
+            id: "current_device",
+            locale: Intl.DateTimeFormat().resolvedOptions().locale,
+            platform,
+            pushTokenHint: buildTokenHint(pushToken),
+            revokedAt: null,
+            updatedAt: new Date().toISOString(),
+            workspaceId: currentWorkspaceId ?? null,
+          },
+          localState: useSessionStore.getState().notificationRegistration,
+        });
         setNotificationRegistration({
-          message: "Expo push token registered with the workspace control plane.",
-          status: "registered",
-          tokenHint: buildTokenHint(pushToken),
+          message:
+            normalizedState.message ??
+            "Expo push token registered with the workspace control plane.",
+          status: normalizedState.status,
+          tokenHint: normalizedState.tokenHint ?? buildTokenHint(pushToken),
         });
       } catch (error) {
         if (cancelled) {
@@ -185,7 +233,15 @@ export function useNotificationRegistration({ enabled = true }: { enabled?: bool
     return () => {
       cancelled = true;
     };
-  }, [accessToken, currentWorkspaceId, enabled, queryClient, setNotificationRegistration]);
+  }, [
+    accessToken,
+    currentWorkspaceId,
+    enabled,
+    foregroundSyncTick,
+    notificationRegistrationSyncNonce,
+    queryClient,
+    setNotificationRegistration,
+  ]);
 }
 
 async function invalidateNotificationTargets(queryClient: ReturnType<typeof useQueryClient>, data: NotificationData) {
@@ -214,4 +270,25 @@ async function invalidateNotificationTargets(queryClient: ReturnType<typeof useQ
     chatSessionId ? queryClient.invalidateQueries({ queryKey: ["chatSession", chatSessionId] }) : Promise.resolve(),
     projectId ? queryClient.invalidateQueries({ queryKey: ["project", projectId] }) : Promise.resolve(),
   ]);
+}
+
+function buildCurrentRouteHref(pathname: string, params: Record<string, string | string[] | undefined>) {
+  const entries = Object.entries(params).flatMap(([key, value]) =>
+    Array.isArray(value)
+      ? value.map((item) => [key, item] as const)
+      : typeof value === "string"
+        ? ([[key, value]] as const)
+        : [],
+  );
+  if (entries.length === 0) {
+    return pathname;
+  }
+
+  const searchParams = new URLSearchParams();
+  entries
+    .sort(([left], [right]) => left.localeCompare(right))
+    .forEach(([key, value]) => {
+      searchParams.append(key, value);
+    });
+  return `${pathname}?${searchParams.toString()}`;
 }

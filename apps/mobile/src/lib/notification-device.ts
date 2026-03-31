@@ -1,3 +1,5 @@
+import { describeNotificationPermissionDenied, type NotificationPermissionSnapshot } from "./notification-registration";
+
 export function mapNotificationPlatform(platformOs: string) {
   if (platformOs === "ios" || platformOs === "android" || platformOs === "web") {
     return platformOs;
@@ -18,6 +20,18 @@ export function resolveExpoProjectId() {
   return typeof projectId === "string" && projectId.trim().length > 0 ? projectId.trim() : undefined;
 }
 
+export function describeNotificationPermissionState(permission: NotificationPermissionSnapshot) {
+  const status = typeof permission.status === "string" ? permission.status.toLowerCase() : "undetermined";
+  if (status === "granted") {
+    return null;
+  }
+
+  return {
+    message: describeNotificationPermissionDenied(permission),
+    status: "permission_denied" as const,
+  };
+}
+
 export function describeNotificationRegistrationError(error: unknown) {
   const message =
     error instanceof Error ? error.message : "Notification registration failed in this environment.";
@@ -35,6 +49,13 @@ export function describeNotificationRegistrationError(error: unknown) {
     return {
       message: "Expo push token fetch failed over the network. Retry when this device is back online.",
       status: "failed" as const,
+    };
+  }
+
+  if (normalized.includes("denied") || normalized.includes("permission")) {
+    return {
+      message: "Notifications are not available until this device grants permission.",
+      status: "permission_denied" as const,
     };
   }
 

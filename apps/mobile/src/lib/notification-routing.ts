@@ -4,8 +4,84 @@ export type NotificationRouteTarget = {
 
 export type NotificationData = Record<string, unknown> | null | undefined;
 
+type NotificationNavigationState = {
+  at: number;
+  signature: string;
+};
+
+const duplicateNotificationWindowMs = 2_000;
+const sensitiveQueryParams = new Set([
+  "_vercel_share",
+  "accessToken",
+  "refreshToken",
+  "token",
+  "X-Amz-Algorithm",
+  "X-Amz-Credential",
+  "X-Amz-Date",
+  "X-Amz-Expires",
+  "X-Amz-Security-Token",
+  "X-Amz-Signature",
+  "X-Amz-SignedHeaders",
+]);
+
 function getStringValue(value: unknown) {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+function normalizeRouteHref(href: string) {
+  const candidate = href.trim();
+  if (!candidate || candidate.startsWith("http://") || candidate.startsWith("https://")) {
+    return null;
+  }
+
+  const url = new URL(candidate.startsWith("/") ? candidate : `/${candidate}`, "https://flaude.local");
+  const retainedEntries = [...url.searchParams.entries()].filter(([key]) => !sensitiveQueryParams.has(key));
+  retainedEntries.sort(([left], [right]) => left.localeCompare(right));
+  url.search = "";
+  for (const [key, value] of retainedEntries) {
+    url.searchParams.append(key, value);
+  }
+
+  return `${url.pathname}${url.search}`;
+}
+
+export function buildNotificationRouteSignature(data: NotificationData, route: NotificationRouteTarget) {
+  return (
+    [
+      typeof data?.notificationId === "string" ? data.notificationId : null,
+      typeof data?.path === "string" ? normalizeRouteHref(data.path) : null,
+      normalizeRouteHref(route.href),
+    ]
+      .filter((value): value is string => Boolean(value))
+      .join("::") || normalizeRouteHref(route.href) || route.href
+  );
+}
+
+export function shouldNavigateFromNotification(input: {
+  currentHref?: string | null;
+  nextHref: string;
+  now?: number;
+  previous: NotificationNavigationState | null;
+  signature: string | null;
+}) {
+  const nextHref = normalizeRouteHref(input.nextHref);
+  const currentHref = normalizeRouteHref(input.currentHref ?? "");
+  if (!nextHref || !input.signature) {
+    return false;
+  }
+
+  if (currentHref === nextHref) {
+    return false;
+  }
+
+  if (!input.previous) {
+    return true;
+  }
+
+  return !(
+    input.previous.signature === input.signature &&
+    (input.now ?? Date.now()) - input.previous.at < duplicateNotificationWindowMs
+  );
 }
 
 export function resolveNotificationRoute(data: NotificationData): NotificationRouteTarget | null {
@@ -15,8 +91,12 @@ export function resolveNotificationRoute(data: NotificationData): NotificationRo
 
   const directPath = getStringValue(data.path);
   if (directPath) {
+    const href = normalizeRouteHref(directPath);
+    if (!href) {
+      return null;
+    }
     return {
-      href: directPath.startsWith("/") ? directPath : `/${directPath}`,
+      href,
     };
   }
 
