@@ -308,7 +308,18 @@ export default function MoreScreen() {
   const notificationDeliveries = notificationDeliveriesQuery.data ?? null;
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
-  const startupDiagnostics = useStartupMetricsStore((state) => buildStartupDiagnosticsSnapshot(state));
+  const startupAppStartedAt = useStartupMetricsStore((state) => state.appStartedAt);
+  const startupMarks = useStartupMetricsStore((state) => state.marks);
+  const startupScreens = useStartupMetricsStore((state) => state.screens);
+  const startupDiagnostics = useMemo(
+    () =>
+      buildStartupDiagnosticsSnapshot({
+        appStartedAt: startupAppStartedAt,
+        marks: startupMarks,
+        screens: startupScreens,
+      }),
+    [startupAppStartedAt, startupMarks, startupScreens],
+  );
   const riskEvents = riskEventsQuery.data?.riskEvents ?? [];
   const [selectedRiskEventId, setSelectedRiskEventId] = useState<string | null>(null);
   const [riskResolutionNote, setRiskResolutionNote] = useState("");

@@ -113,13 +113,26 @@ export const useSessionStore = create<SessionState>()(
       setCurrentWorkspaceId: (value) => set({ currentWorkspaceId: value }),
       setHydrated: (value) => set({ hasHydrated: value }),
       setNotificationRegistration: (value) =>
-        set((state) => ({
-          notificationRegistration: {
+        set((state) => {
+          const nextRegistration = {
             ...state.notificationRegistration,
             ...value,
-            updatedAt: value.updatedAt ?? new Date().toISOString(),
-          },
-        })),
+            updatedAt: value.updatedAt ?? state.notificationRegistration.updatedAt ?? new Date().toISOString(),
+          };
+
+          if (
+            nextRegistration.message === state.notificationRegistration.message &&
+            nextRegistration.status === state.notificationRegistration.status &&
+            nextRegistration.tokenHint === state.notificationRegistration.tokenHint &&
+            nextRegistration.updatedAt === state.notificationRegistration.updatedAt
+          ) {
+            return state;
+          }
+
+          return {
+            notificationRegistration: nextRegistration,
+          };
+        }),
       setSession: async (tokens, extras) => {
         await SecureStore.setItemAsync(TOKENS_KEY, JSON.stringify(tokens));
         set({
