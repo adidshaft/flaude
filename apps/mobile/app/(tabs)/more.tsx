@@ -159,7 +159,7 @@ export default function MoreScreen() {
     notifications: false,
     providers: false,
     security: false,
-    workspace: true,
+    workspace: false,
   });
   const [stepUpPassword, setStepUpPassword] = useState("");
   const [providerLabel, setProviderLabel] = useState("Workspace OpenAI Key");
@@ -327,6 +327,12 @@ export default function MoreScreen() {
       : notificationRegistration.status === "registered" && !currentDeviceRecord
         ? "This phone believes it is registered, but the backend no longer has an active device row for it."
         : notificationRegistration.message;
+  const providerSummary = providerSectionOpen
+    ? `${readyProviderCount} ready now`
+    : `${getRuntimeModeLabel(runtimeMode)} runtime`;
+  const runtimeSummary = securitySectionOpen
+    ? `${riskEvents.length} visible risk events`
+    : `${getExecutionPostureLabel(health?.execution)} execution`;
 
   useEffect(() => {
     if (!riskEvents.length) {
@@ -545,8 +551,8 @@ export default function MoreScreen() {
     <Screen>
       <SectionTitle
         eyebrow="More"
-        title="Controls, posture, and access"
-        detail="Open the operator surface you need instead of loading every advanced panel at once."
+        title="Controls and access"
+        detail="Start with the one operator lane you need. Everything else stays collapsed until you ask for it."
       />
 
       <Card variant="subtle">
@@ -587,6 +593,36 @@ export default function MoreScreen() {
       </Card>
 
       <Card compact variant="subtle">
+        <Heading>Need now</Heading>
+        <Muted>Use one lane at a time so deploy, billing, and device checks stay easy to scan.</Muted>
+        <Divider />
+        <ListRow
+          accessory={<Pill tone={workspaceSectionOpen ? "success" : "warning"}>{workspaceSectionOpen ? "open" : "unlock"}</Pill>}
+          detail="Refresh the short unlock window before deploys, workspace edits, or provider key changes."
+          onPress={() => toggleSection("workspace")}
+          title="Unlock sensitive actions"
+        />
+        <ListRow
+          accessory={<Pill tone={providerSectionOpen ? "success" : "neutral"}>{providerSectionOpen ? "open" : "review"}</Pill>}
+          detail={providerSummary}
+          onPress={() => toggleSection("providers")}
+          title="Provider rollout and keys"
+        />
+        <ListRow
+          accessory={<Pill tone={toneForRegistrationStatus(effectiveNotificationStatus)}>{effectiveNotificationStatus}</Pill>}
+          detail={effectiveNotificationMessage ?? "Check this device registration and recent delivery health."}
+          onPress={() => toggleSection("notifications")}
+          title="Notifications on this phone"
+        />
+        <ListRow
+          accessory={<Pill tone={securitySectionOpen ? "success" : "neutral"}>{securitySectionOpen ? "open" : "review"}</Pill>}
+          detail={runtimeSummary}
+          onPress={() => toggleSection("security")}
+          title="Runtime posture and risk"
+        />
+      </Card>
+
+      <Card compact variant="subtle">
         <Heading>Jump to</Heading>
         <InlineRow>
           <ActionButton onPress={() => router.push("/(tabs)/usage")} tone="secondary">
@@ -607,7 +643,7 @@ export default function MoreScreen() {
       <Card>
         <Heading>Sections</Heading>
         <Muted>
-          Open the panel you need. Advanced queries stay dormant until their section is visible.
+          Open the panel you need. Advanced queries stay dormant until that panel becomes visible.
         </Muted>
         <Divider />
         <ListRow
@@ -626,7 +662,7 @@ export default function MoreScreen() {
               {providerSectionOpen ? "open" : "closed"}
             </Pill>
           }
-          detail="Provider readiness and workspace-scoped keys."
+          detail="Live rollout posture, readiness, and workspace-scoped billing keys."
           onPress={() => toggleSection("providers")}
           title="Providers and billing keys"
         />
@@ -636,7 +672,7 @@ export default function MoreScreen() {
               {notificationSectionOpen ? "open" : "closed"}
             </Pill>
           }
-          detail="Device registration plus delivery history for this workspace and phone."
+          detail="This phone's registration state plus recent delivery truth."
           onPress={() => toggleSection("notifications")}
           title="Notifications and delivery"
         />
@@ -646,7 +682,7 @@ export default function MoreScreen() {
               {securitySectionOpen ? "open" : "closed"}
             </Pill>
           }
-          detail="Runtime posture, egress controls, and recent risk signals."
+          detail="Execution posture, rollout blockers, egress, and recent risk signals."
           onPress={() => toggleSection("security")}
           title="Runtime and risk"
         />

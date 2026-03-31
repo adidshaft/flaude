@@ -11,136 +11,158 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useThemeStore } from "../theme/store";
+import { type ThemeMode, type ThemeTokens, useThemeStore } from "../theme/store";
 
 type CardVariant = "default" | "muted" | "raised" | "subtle";
 type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 
-const tabBarClearance = 104;
-const bottomDockPadding = 16;
+// The floating tab bar sits `bottom: 32` on iOS and is ~60px tall.
+// Add a little breathing room on top of the tab bar itself.
+const FLOATING_TAB_BAR_BOTTOM = 32;  // matches _layout.tsx
+const FLOATING_TAB_BAR_HEIGHT = 62;  // estimated height of the pill bar
+const FLOATING_TAB_BAR_CLEARANCE = FLOATING_TAB_BAR_BOTTOM + FLOATING_TAB_BAR_HEIGHT + 12;
+const tabBarClearance = FLOATING_TAB_BAR_CLEARANCE;  // used by Screen / ScreenList scroll padding
+const bottomDockPadding = FLOATING_TAB_BAR_CLEARANCE; // used by BottomDock in chat, etc.
+
+type ThemeBundle = ReturnType<typeof createThemeBundle>;
+
+const themeBundleCache: Partial<Record<ThemeMode, ThemeBundle>> = {};
+
+function createThemeBundle(tokens: ThemeTokens) {
+  const mode = tokens.mode;
+
+  const textStyles = StyleSheet.create({
+    body: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 21 },
+    bodyStrong: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 20 },
+    headingLg: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 22, lineHeight: 26 },
+    headingMd: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 18, lineHeight: 22 },
+    headingSm: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
+    headingSmMuted: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
+    link: { color: tokens.primaryButton, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
+    mono: { color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 13, lineHeight: 18 },
+    monoStrong: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontSize: 13, lineHeight: 18 },
+  });
+
+  const styles = StyleSheet.create({
+    safeArea: { flex: 1, backgroundColor: tokens.background },
+    scroll: { gap: 14, paddingHorizontal: 16, paddingTop: 12 },
+    card: { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: 16, borderWidth: 1, gap: 10, padding: 14 },
+    cardCompact: { gap: 8, padding: 11 },
+    cardSubtle: { backgroundColor: tokens.cardSubtle, borderColor: tokens.border },
+    cardRaised: {
+      backgroundColor: tokens.cardRaised,
+      shadowColor: "#000000",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: tokens.mode === "light" ? 0.05 : 0.16,
+      shadowRadius: 20,
+      elevation: 3,
+    },
+    section: { gap: 5 },
+    eyebrow: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.9, textTransform: "uppercase" },
+    title: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 24, lineHeight: 28 },
+    detail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 21 },
+    label: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 13, lineHeight: 16 },
+    input: { backgroundColor: tokens.card, borderColor: tokens.border, color: tokens.text, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 16, minHeight: 48, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 14, borderWidth: 1 },
+    button: { alignItems: "center", backgroundColor: tokens.primaryButton, borderColor: tokens.border, borderWidth: 1, borderRadius: 14, minHeight: 44, paddingHorizontal: 15, paddingVertical: 11 },
+    buttonSecondary: { backgroundColor: tokens.secondaryButton, borderColor: tokens.border },
+    buttonDanger: { backgroundColor: tokens.dangerButton, borderColor: tokens.dangerButton },
+    buttonCompact: { minHeight: 38, paddingHorizontal: 12, paddingVertical: 8 },
+    buttonPressed: { opacity: 0.84 },
+    buttonText: { color: tokens.primaryButtonText, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 15, lineHeight: 18 },
+    buttonTextSecondary: { color: tokens.secondaryButtonText },
+    buttonDisabled: { opacity: 0.4 },
+    pill: { alignSelf: "flex-start", borderColor: tokens.border, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
+    pillText: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 12, lineHeight: 15 },
+    metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+    metricCard: { borderRadius: 14, borderWidth: 1, flexBasis: 120, flexGrow: 1, gap: 4, minWidth: 120, padding: 12 },
+    metricLabel: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.4, textTransform: "uppercase" },
+    metricValue: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 20, lineHeight: 24 },
+    metricDetail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 12, lineHeight: 16 },
+    progressBlock: { gap: 6 },
+    progressHeader: { alignItems: "flex-start", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "space-between" },
+    progressLabel: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 13, lineHeight: 16 },
+    progressDetail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 12, lineHeight: 15 },
+    progressTrack: { backgroundColor: tokens.cardSubtle, borderRadius: 999, height: 10, overflow: "hidden" },
+    progressFill: { borderRadius: 999, height: "100%" },
+    divider: { backgroundColor: tokens.border, height: 1, width: "100%" },
+    inlineRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: 14, borderWidth: 1, flexDirection: "row", gap: 10, justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 11 },
+    listRowAccessory: { alignItems: "flex-end", flexShrink: 0, gap: 4, marginLeft: 10 },
+    listRowCopy: { flex: 1, gap: 2 },
+    listRowLeading: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 2 },
+    listRowPressable: { width: "100%" },
+    listRowPressed: { opacity: 0.84 },
+    bottomDock: {
+      backgroundColor: tokens.card,
+      borderTopColor: tokens.border,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingTop: 10,
+    },
+    terminalPanel: {
+      backgroundColor: tokens.terminalBackground,
+      borderColor: tokens.terminalBorder,
+      borderRadius: 14,
+      borderWidth: 1,
+      gap: 6,
+      minHeight: 132,
+      padding: 12,
+    },
+    terminalLine: {
+      color: tokens.terminalText,
+      fontFamily: tokens.fontMono,
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    terminalMeta: {
+      color: tokens.terminalMuted,
+      fontFamily: tokens.fontMono,
+      fontSize: 12,
+      lineHeight: 17,
+    },
+  });
+
+  const pillThemes: Record<Tone, { background: string; border: string; text: string }> = {
+    danger: { background: tokens.pillDangerBg, border: tokens.pillDangerBorder, text: tokens.pillDangerText },
+    neutral: { background: tokens.pillNeutralBg, border: tokens.pillNeutralBorder, text: tokens.pillNeutralText },
+    primary: { background: tokens.pillPrimaryBg, border: tokens.pillPrimaryBorder, text: tokens.pillPrimaryText },
+    success: { background: tokens.pillSuccessBg, border: tokens.pillSuccessBorder, text: tokens.pillSuccessText },
+    warning: { background: tokens.pillWarningBg, border: tokens.pillWarningBorder, text: tokens.pillWarningText },
+  };
+
+  const metricThemes: Record<Tone, { background: string; border: string; label: string }> = {
+    danger: { background: tokens.pillDangerBg, border: tokens.pillDangerBorder, label: tokens.pillDangerText },
+    neutral: { background: tokens.card, border: tokens.border, label: tokens.textMuted },
+    primary: { background: tokens.pillPrimaryBg, border: tokens.pillPrimaryBorder, label: tokens.pillPrimaryText },
+    success: { background: tokens.pillSuccessBg, border: tokens.pillSuccessBorder, label: tokens.pillSuccessText },
+    warning: { background: tokens.pillWarningBg, border: tokens.pillWarningBorder, label: tokens.pillWarningText },
+  };
+
+  const progressThemes: Record<Tone, { fill: string }> = {
+    danger: { fill: tokens.pillDangerBorder },
+    neutral: { fill: tokens.textMuted },
+    primary: { fill: tokens.pillPrimaryBorder },
+    success: { fill: tokens.pillSuccessBorder },
+    warning: { fill: tokens.pillWarningBorder },
+  };
+
+  return { styles, textStyles, tokens, pillThemes, metricThemes, progressThemes, mode };
+}
 
 export function useThemeStyles() {
   const tokens = useThemeStore((state) => state.tokens);
-  const mode = tokens.mode;
+  const mode = useThemeStore((state) => state.mode);
 
   return useMemo(() => {
-    const textStyles = StyleSheet.create({
-      body: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 21 },
-      bodyStrong: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 20 },
-      headingLg: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 22, lineHeight: 26 },
-      headingMd: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 18, lineHeight: 22 },
-      headingSm: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
-      headingSmMuted: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
-      link: { color: tokens.primaryButton, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 20 },
-      mono: { color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 13, lineHeight: 18 },
-      monoStrong: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontSize: 13, lineHeight: 18 },
-    });
+    const cached = themeBundleCache[mode];
+    if (cached) {
+      return cached;
+    }
 
-    const styles = StyleSheet.create({
-      safeArea: { flex: 1, backgroundColor: tokens.background },
-      scroll: { gap: 14, paddingHorizontal: 16, paddingTop: 12 },
-      card: { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: 16, borderWidth: 1, gap: 10, padding: 14 },
-      cardCompact: { gap: 8, padding: 11 },
-      cardSubtle: { backgroundColor: tokens.cardSubtle, borderColor: tokens.border },
-      cardRaised: {
-        backgroundColor: tokens.cardRaised,
-        shadowColor: "#000000",
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: tokens.mode === "light" ? 0.05 : 0.16,
-        shadowRadius: 20,
-        elevation: 3,
-      },
-      section: { gap: 5 },
-      eyebrow: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.9, textTransform: "uppercase" },
-      title: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 24, lineHeight: 28 },
-      detail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 21 },
-      label: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 13, lineHeight: 16 },
-      input: { backgroundColor: tokens.card, borderColor: tokens.border, color: tokens.text, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 16, minHeight: 48, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 14, borderWidth: 1 },
-      button: { alignItems: "center", backgroundColor: tokens.primaryButton, borderColor: tokens.border, borderWidth: 1, borderRadius: 14, minHeight: 44, paddingHorizontal: 15, paddingVertical: 11 },
-      buttonSecondary: { backgroundColor: tokens.secondaryButton, borderColor: tokens.border },
-      buttonDanger: { backgroundColor: tokens.dangerButton, borderColor: tokens.dangerButton },
-      buttonCompact: { minHeight: 38, paddingHorizontal: 12, paddingVertical: 8 },
-      buttonPressed: { opacity: 0.84 },
-      buttonText: { color: tokens.primaryButtonText, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 15, lineHeight: 18 },
-      buttonTextSecondary: { color: tokens.secondaryButtonText },
-      buttonDisabled: { opacity: 0.4 },
-      pill: { alignSelf: "flex-start", borderColor: tokens.border, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
-      pillText: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 12, lineHeight: 15 },
-      metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-      metricCard: { borderRadius: 14, borderWidth: 1, flexBasis: 120, flexGrow: 1, gap: 4, minWidth: 120, padding: 12 },
-      metricLabel: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.4, textTransform: "uppercase" },
-      metricValue: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 20, lineHeight: 24 },
-      metricDetail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 12, lineHeight: 16 },
-      progressBlock: { gap: 6 },
-      progressHeader: { alignItems: "flex-start", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "space-between" },
-      progressLabel: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 13, lineHeight: 16 },
-      progressDetail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 12, lineHeight: 15 },
-      progressTrack: { backgroundColor: tokens.cardSubtle, borderRadius: 999, height: 10, overflow: "hidden" },
-      progressFill: { borderRadius: 999, height: "100%" },
-      divider: { backgroundColor: tokens.border, height: 1, width: "100%" },
-      inlineRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
-      listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: 14, borderWidth: 1, flexDirection: "row", gap: 10, justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 11 },
-      listRowAccessory: { alignItems: "flex-end", flexShrink: 0, gap: 4, marginLeft: 10 },
-      listRowCopy: { flex: 1, gap: 2 },
-      listRowLeading: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 2 },
-      listRowPressable: { width: "100%" },
-      listRowPressed: { opacity: 0.84 },
-      bottomDock: {
-        backgroundColor: tokens.card,
-        borderTopColor: tokens.border,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        gap: 8,
-        paddingHorizontal: 12,
-        paddingTop: 10,
-      },
-      terminalPanel: {
-        backgroundColor: tokens.terminalBackground,
-        borderColor: tokens.terminalBorder,
-        borderRadius: 14,
-        borderWidth: 1,
-        gap: 6,
-        minHeight: 132,
-        padding: 12,
-      },
-      terminalLine: {
-        color: tokens.terminalText,
-        fontFamily: tokens.fontMono,
-        fontSize: 13,
-        lineHeight: 18,
-      },
-      terminalMeta: {
-        color: tokens.terminalMuted,
-        fontFamily: tokens.fontMono,
-        fontSize: 12,
-        lineHeight: 17,
-      },
-    });
-
-    const pillThemes: Record<Tone, { background: string; border: string; text: string }> = {
-      danger: { background: tokens.pillDangerBg, border: tokens.pillDangerBorder, text: tokens.pillDangerText },
-      neutral: { background: tokens.pillNeutralBg, border: tokens.pillNeutralBorder, text: tokens.pillNeutralText },
-      primary: { background: tokens.pillPrimaryBg, border: tokens.pillPrimaryBorder, text: tokens.pillPrimaryText },
-      success: { background: tokens.pillSuccessBg, border: tokens.pillSuccessBorder, text: tokens.pillSuccessText },
-      warning: { background: tokens.pillWarningBg, border: tokens.pillWarningBorder, text: tokens.pillWarningText },
-    };
-
-    const metricThemes: Record<Tone, { background: string; border: string; label: string }> = {
-      danger: { background: tokens.pillDangerBg, border: tokens.pillDangerBorder, label: tokens.pillDangerText },
-      neutral: { background: tokens.card, border: tokens.border, label: tokens.textMuted },
-      primary: { background: tokens.pillPrimaryBg, border: tokens.pillPrimaryBorder, label: tokens.pillPrimaryText },
-      success: { background: tokens.pillSuccessBg, border: tokens.pillSuccessBorder, label: tokens.pillSuccessText },
-      warning: { background: tokens.pillWarningBg, border: tokens.pillWarningBorder, label: tokens.pillWarningText },
-    };
-
-    const progressThemes: Record<Tone, { fill: string }> = {
-      danger: { fill: tokens.pillDangerBorder },
-      neutral: { fill: tokens.textMuted },
-      primary: { fill: tokens.pillPrimaryBorder },
-      success: { fill: tokens.pillSuccessBorder },
-      warning: { fill: tokens.pillWarningBorder },
-    };
-
-    return { styles, textStyles, tokens, pillThemes, metricThemes, progressThemes, mode };
+    const bundle = createThemeBundle(tokens);
+    themeBundleCache[mode] = bundle;
+    return bundle;
   }, [mode, tokens]);
 }
 
