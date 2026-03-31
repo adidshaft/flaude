@@ -240,6 +240,12 @@ export default function RunsScreen() {
     : activeJob?.errorMessage
       ? activeJob.errorMessage
       : getJobNextAction(activeJob);
+  const selectedRunHeading = activeJob ? selectedRunTitle : "Ready for a new run";
+  const selectedRunStateLabel = activeJob ? getJobStatusLabel(activeJob.status, activeJob) : "quiet";
+  const selectedRunStateTone = activeJob ? (activeJobCancelRequested ? "warning" : getJobStatusTone(activeJob.status)) : "neutral";
+  const selectedRunTargetDetail = targetProject
+    ? `${targetProject.name} · ${targetProject.type}${targetProject.previewUrl ? " · preview ready" : ""}`
+    : "Choose a project before you run a command.";
 
   const mergedEvents = useMemo(() => {
     const events = [...(jobEventsQuery.data?.events ?? []), ...realtime.events];
@@ -311,16 +317,16 @@ export default function RunsScreen() {
         detail="Current run first. Keep the live tail light, then open history only when you need the receipts."
       />
 
-      <Card variant="subtle">
+      <Card variant="raised">
         <InlineRow>
-          <Pill tone={activeJob ? (activeJobCancelRequested ? "warning" : getJobStatusTone(activeJob.status)) : "neutral"}>
-            {activeJob ? getJobStatusLabel(activeJob.status, activeJob) : "no run selected"}
+          <Pill tone={selectedRunStateTone}>
+            {selectedRunStateLabel}
           </Pill>
           <Pill tone={getRealtimeStatusTone(realtime.status)}>{getRealtimeStatusLabel(realtime.status)}</Pill>
           <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
           <Pill tone="neutral">{formatCompactNumber(jobsQuery.data?.jobs.length ?? 0)} recent</Pill>
         </InlineRow>
-        <Heading level={1}>{selectedRunTitle}</Heading>
+        <Heading level={1}>{selectedRunHeading}</Heading>
         <Muted>{selectedRunSummary}</Muted>
         {activeJobMetaSummary ? <Muted>{activeJobMetaSummary}</Muted> : null}
         <MetricGrid>
@@ -331,7 +337,7 @@ export default function RunsScreen() {
             value={formatCompactNumber(jobActivity.activeCount)}
           />
           <MetricCard
-            detail={targetProject ? targetProject.type : "No project selected"}
+            detail={selectedRunTargetDetail}
             label="Target"
             tone="neutral"
             value={targetProject?.name ?? "Select one"}
@@ -348,7 +354,7 @@ export default function RunsScreen() {
             selectedRunNextAction
           }
           label="Next safe move"
-          tone={activeJob ? (activeJobCancelRequested ? "warning" : getJobStatusTone(activeJob.status)) : "neutral"}
+          tone={selectedRunStateTone}
           value={getRunProgress(activeJob?.status ?? null)}
         />
         <InlineRow>
@@ -431,6 +437,7 @@ export default function RunsScreen() {
               ? `${selectedProject.type} · ${selectedProject.previewUrl ? "preview ready" : "no preview yet"}`
               : "Choose a project before you run a command."
           }
+          leading={selectedProject ? <Pill tone="neutral">{selectedProject.type}</Pill> : undefined}
           onPress={() => setShowProjectChoices((current) => !current)}
           title={selectedProject ? `Targeting ${selectedProject.name}` : "Choose a project"}
         />
@@ -454,7 +461,7 @@ export default function RunsScreen() {
           : null}
         {!overviewQuery.data?.projects.length ? <Muted>No projects available yet.</Muted> : null}
         {!composerRestored ? <Muted>Restoring your last run command for this workspace.</Muted> : null}
-        <Field autoCapitalize="none" onChangeText={setCommand} value={command} />
+        <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Command to run in the sandbox" value={command} />
         <InlineRow>
           {runPresets.map((preset) => (
             <ActionButton key={preset} onPress={() => setCommand(preset)} size="compact" tone="secondary">

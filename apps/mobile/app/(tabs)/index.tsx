@@ -52,6 +52,9 @@ export default function HomeScreen() {
   const notificationLead = data?.notifications[0] ?? null;
   const visibleProjects = data?.projects.slice(0, 3) ?? [];
   const budgetRemaining = formatMoney(Math.max(0, usage.budgetRemainingCents));
+  const forecastCost = formatMoney(Math.max(usage.forecastCostCents, 0));
+  const tokenRemaining = formatCompactNumber(Math.max(usage.tokenRemaining, 0));
+  const notificationCount = data?.notifications.length ?? 0;
   const homeSummary = activeRun
     ? `Current focus: ${activeRun.type.replaceAll("_", " ")} ${activeRun.status.replaceAll("_", " ")} ${formatRelativeTime(activeRun.createdAt)}.`
     : notificationLead
@@ -63,38 +66,62 @@ export default function HomeScreen() {
       <SectionTitle
         eyebrow="Home"
         title={workspaceName}
-        detail="What matters now across background work, budget posture, and the next mobile-safe action."
+        detail="A calm snapshot of background work, spend posture, and the next safe mobile action."
       />
 
-      <View style={{ gap: 20, marginVertical: 12 }}>
+      <Card variant="subtle">
         <InlineRow>
           <Pill tone={workspaceStatus === "active" ? "success" : "warning"}>{workspaceStatus}</Pill>
           <Pill tone={jobSummary.activeCount > 0 ? "warning" : "neutral"}>
             {formatCompactNumber(jobSummary.activeCount)} active runs
           </Pill>
-          {data?.notifications.length ? (
-            <Pill tone="primary">{formatCompactNumber(data.notifications.length)} alerts</Pill>
+          {notificationCount ? (
+            <Pill tone="primary">{formatCompactNumber(notificationCount)} alerts</Pill>
           ) : null}
         </InlineRow>
-        
+
         <View style={{ gap: 6 }}>
           <Heading level={1}>{budgetRemaining} left today</Heading>
           <Muted>{homeSummary}</Muted>
         </View>
 
+        <MetricGrid>
+          <MetricCard
+            detail={`${formatCompactNumber(usage.forecastTokens)} forecast tokens`}
+            label="Forecast"
+            tone={usage.budgetState}
+            value={forecastCost}
+          />
+          <MetricCard
+            detail={`${formatCompactNumber(jobSummary.completedCount)} completed`}
+            label="Runs"
+            tone={jobSummary.activeCount > 0 ? "warning" : "success"}
+            value={formatCompactNumber(jobSummary.activeCount)}
+          />
+          <MetricCard
+            detail={`${forecastCost} forecast spend`}
+            label="Tokens left"
+            tone={usage.tokenState}
+            value={tokenRemaining}
+          />
+        </MetricGrid>
+
         <InlineRow>
           <ActionButton onPress={() => router.push("/(tabs)/chat")} tone="primary">
             Continue in chat
           </ActionButton>
-          <ActionButton onPress={() => router.push("/(tabs)/more")} tone="secondary">
-            Menu
+          <ActionButton onPress={() => router.push(activeRun ? `/(tabs)/runs?jobId=${encodeURIComponent(activeRun.id)}` : "/(tabs)/runs")} tone="secondary">
+            Watch runs
+          </ActionButton>
+          <ActionButton onPress={() => router.push("/(tabs)/usage")} tone="secondary">
+            Usage
           </ActionButton>
         </InlineRow>
-      </View>
+      </Card>
 
       <Card>
-        <Heading>Now</Heading>
-        <Muted>Keep the primary lane obvious. Deeper detail is still one tap away.</Muted>
+        <Heading>What needs you</Heading>
+        <Muted>Open the lane that is active right now. The rest can wait until you want more detail.</Muted>
         <Divider />
         <ListRow
           accessory={
@@ -107,6 +134,7 @@ export default function HomeScreen() {
               ? `${activeRun.command ?? activeRun.type.replaceAll("_", " ")} · ${formatRelativeTime(activeRun.createdAt)}`
               : "No queued or running work. Start from chat or runs when you are ready."
           }
+          leading={<Pill tone={activeRun ? "warning" : "neutral"}>{activeRun ? "run" : "idle"}</Pill>}
           onPress={() =>
             router.push(activeRun ? `/(tabs)/runs?jobId=${encodeURIComponent(activeRun.id)}` : "/(tabs)/runs")
           }
@@ -119,6 +147,7 @@ export default function HomeScreen() {
             </Pill>
           }
           detail={notificationLead ? notificationLead.body : "No recent notifications in the active workspace."}
+          leading={<Pill tone={notificationLead ? "primary" : "neutral"}>inbox</Pill>}
           onPress={() => router.push("/(tabs)/inbox")}
           title={notificationLead ? notificationLead.title : "Inbox"}
         />
@@ -129,10 +158,31 @@ export default function HomeScreen() {
               ? visibleProjects.map((project) => project.name).join(" · ")
               : "Projects appear here once workspaces start producing files or previews."
           }
+          leading={<Pill tone="neutral">scope</Pill>}
           onPress={() => router.push("/(tabs)/more")}
           title="Workspace scope"
         />
       </Card>
+
+      {visibleProjects.length ? (
+        <Card>
+          <Heading>Recent projects</Heading>
+          <Muted>Jump straight into the projects that are already moving.</Muted>
+          <Divider />
+          {visibleProjects.map((project) => (
+            <ListRow
+              key={project.id}
+              accessory={<Pill tone={project.previewUrl ? "success" : "neutral"}>{project.previewUrl ? "preview" : project.type}</Pill>}
+              detail={project.previewUrl ? "Preview is ready to inspect." : `${project.type} project`}
+              onPress={() => router.push(`/project/${encodeURIComponent(project.id)}`)}
+              title={project.name}
+            />
+          ))}
+          <ActionButton onPress={() => router.push("/(tabs)/more")} tone="secondary">
+            Open More
+          </ActionButton>
+        </Card>
+      ) : null}
     </Screen>
   );
 }

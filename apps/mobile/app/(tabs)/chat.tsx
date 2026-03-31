@@ -14,11 +14,9 @@ import {
   MetricGrid,
   Muted,
   Pill,
-  Screen,
   SectionTitle,
   useThemeStyles,
 } from "../../src/components/primitives";
-import { useThemeStore } from "../../src/theme/store";
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney } from "../../src/lib/dashboard";
 import { draftStore } from "../../src/lib/drafts";
@@ -45,7 +43,6 @@ const draftPersistDelayMs = 350;
 export default function ChatScreen() {
   const queryClient = useQueryClient();
   const { tokens } = useThemeStyles();
-  const toggleTheme = useThemeStore((state) => state.toggleTheme);
   const params = useLocalSearchParams<{ chatSessionId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("chat");
@@ -201,6 +198,9 @@ export default function ChatScreen() {
     ((overviewQuery.data?.usageSummary?.dailyTokenLimit ?? 0) - (overviewQuery.data?.usageSummary?.estimatedTokens ?? 0));
   const pendingSpendCents = usageQuery.data?.reconciliation.pendingEstimatedCostCents ?? 0;
   const pendingTokens = usageQuery.data?.reconciliation.pendingEstimatedTokens ?? 0;
+  const selectedProviderSummary = selectedCatalogEntry
+    ? `${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)}`
+    : "Choose a provider before you send the first turn.";
 
   async function ensureChatSession() {
     if (chatSessionId || !workspaceId || !selectedCatalogEntry) {
@@ -254,10 +254,10 @@ export default function ChatScreen() {
           <SectionTitle
             eyebrow="Workspace"
             title="Chat"
-            detail="Model-aware mobile composer with durable sessions."
+            detail="A mobile-safe chat lane with durable sessions, explicit provider posture, and a composer that stays close."
           />
 
-          <View style={{ gap: 20 }}>
+          <Card variant="subtle">
             <InlineRow>
               <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
                 {providersQuery.isLoading
@@ -271,26 +271,43 @@ export default function ChatScreen() {
                   {getProviderAvailabilityLabel(selectedCatalogEntry!.readiness)}
                 </Pill>
               ) : null}
-              <ActionButton onPress={toggleTheme} size="compact" tone="secondary">
-                Mode: {tokens.mode}
-              </ActionButton>
+              {shouldFetchUsageDetail && pendingSpendCents > 0 ? (
+                <Pill tone="warning">{formatMoney(pendingSpendCents)} pending</Pill>
+              ) : null}
             </InlineRow>
-            
+
+            <View style={{ gap: 6 }}>
+              <Heading>Model lane</Heading>
+              <Muted>
+                {selectedCatalogEntry
+                  ? getProviderActionLabel(selectedCatalogEntry.readiness)
+                  : "Pick the model you want before you send the first turn."}
+              </Muted>
+            </View>
+
             <ListRow
               accessory={
                 <Pill tone={showProviderChoices ? "warning" : "primary"}>
                   {showProviderChoices ? "hide" : "switch"}
                 </Pill>
               }
-              detail={
-                selectedCatalogEntry
-                  ? getProviderActionLabel(selectedCatalogEntry!.readiness)
-                  : "Choose a provider before you send the first turn."
+              detail={selectedProviderSummary}
+              leading={
+                selectedCatalogEntry ? (
+                  <InlineRow>
+                    <Pill tone={selectedCatalogEntry.readiness.rolloutEnabled ? "success" : "neutral"}>
+                      {getProviderRolloutLabel(selectedCatalogEntry.readiness)}
+                    </Pill>
+                    <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
+                      {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
+                    </Pill>
+                  </InlineRow>
+                ) : undefined
               }
               onPress={() => setShowProviderChoices((current) => !current)}
               title={
                 selectedCatalogEntry
-                  ? `Using ${getProviderPickerLabel(selectedCatalogEntry!)}`
+                  ? selectedCatalogEntry.label
                   : "Choose a model"
               }
             />
@@ -322,39 +339,41 @@ export default function ChatScreen() {
                   />
                 ))
               : null}
-            <InlineRow>
-              <Muted>
-                {formatMoney(Math.max(budgetRemainingCents, 0))} budget · {formatCompactNumber(Math.max(tokensRemaining, 0))} tokens
-              </Muted>
-              {shouldFetchUsageDetail && pendingSpendCents > 0 ? (
-                <Pill tone="warning">{formatMoney(pendingSpendCents)} pending</Pill>
-              ) : null}
-            </InlineRow>
-            {selectedCatalogEntry ? (
-              <ListRow
-                detail={`${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)} · ${getProviderCostLabel(selectedCatalogEntry.costTier)}`}
-                leading={
-                  <InlineRow>
-                    <Pill tone={selectedCatalogEntry.readiness.rolloutEnabled ? "success" : "neutral"}>
-                      {getProviderRolloutLabel(selectedCatalogEntry.readiness)}
-                    </Pill>
-                    <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
-                      {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
-                    </Pill>
-                  </InlineRow>
-                }
-                title={selectedCatalogEntry.label}
+            <MetricGrid>
+              <MetricCard
+                detail={`${formatCompactNumber(Math.max(tokensRemaining, 0))} tokens left`}
+                label="Budget left"
+                tone="primary"
+                value={formatMoney(Math.max(budgetRemainingCents, 0))}
               />
-            ) : null}
-          </View>
+              <MetricCard
+                detail={selectedCatalogEntry ? getProviderCostLabel(selectedCatalogEntry.costTier) : "Pick a model first"}
+                label="Request path"
+                tone={selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"}
+                value={selectedCatalogEntry ? getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath) : "pending"}
+              />
+              <MetricCard
+                detail={
+                  shouldFetchUsageDetail && pendingTokens > 0
+                    ? `${formatCompactNumber(pendingTokens)} tokens still settling`
+                    : "Ledger is quiet right now"
+                }
+                label="Pending"
+                tone={shouldFetchUsageDetail && pendingSpendCents > 0 ? "warning" : "success"}
+                value={shouldFetchUsageDetail && pendingSpendCents > 0 ? formatMoney(pendingSpendCents) : "clear"}
+              />
+            </MetricGrid>
+          </Card>
 
-          <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
+          <Card>
+            <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
+          </Card>
         </ScrollView>
         <BottomDock>
           <InlineRow>
             {selectedCatalogEntry ? (
               <Pill tone={selectedCatalogEntry!.readiness.available ? "primary" : "danger"}>
-                {getProviderPickerLabel(selectedCatalogEntry!)}
+                {selectedCatalogEntry.label}
               </Pill>
             ) : null}
             {!draftRestored ? <Muted>Restoring draft...</Muted> : null}
@@ -364,7 +383,7 @@ export default function ChatScreen() {
           </InlineRow>
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
             <View style={{ flex: 1 }}>
-              <Field multiline onChangeText={setDraft} value={draft} placeholder="Send a message..." />
+              <Field multiline onChangeText={setDraft} value={draft} placeholder="Ask Flaude to inspect, code, or run something..." />
             </View>
             <ActionButton size="compact" disabled={!canSubmit} onPress={() => void submit()}>
               {sending ? "..." : "Send"}
@@ -413,6 +432,8 @@ function ChatTranscript({
 
   const styles = useMemo(() => StyleSheet.create({
     messageBubble: {
+      borderColor: tokens.border,
+      borderWidth: 1,
       borderRadius: 16,
       gap: 4,
       paddingHorizontal: 12,
@@ -421,11 +442,13 @@ function ChatTranscript({
     userBubble: {
       alignSelf: "flex-end",
       backgroundColor: tokens.pillPrimaryBg,
-      maxWidth: "92%",
+      borderColor: tokens.pillPrimaryBorder,
+      maxWidth: "88%",
     },
     assistantBubble: {
-      alignSelf: "stretch",
+      alignSelf: "flex-start",
       backgroundColor: tokens.cardSubtle,
+      maxWidth: "96%",
     },
     messageRole: {
       color: tokens.textMuted,
@@ -438,15 +461,15 @@ function ChatTranscript({
       color: tokens.text,
       fontWeight: "400",
       fontFamily: tokens.fontProse,
-      fontSize: 16,
-      lineHeight: 24,
+      fontSize: 15,
+      lineHeight: 22,
     },
   }), [tokens]);
 
   return (
     <View style={{ gap: 16 }}>
       <InlineRow>
-        <Heading>Recent conversation</Heading>
+        <Heading>Conversation</Heading>
         {streamingText ? <Pill tone="primary">{realtime.status}</Pill> : null}
       </InlineRow>
       {!messages.length && !streamingText ? <Muted>No messages yet. Send the first prompt from the phone.</Muted> : null}
@@ -468,8 +491,8 @@ function ChatTranscript({
       {chatSessionId ? (
         <ListRow
           accessory={<Pill tone="neutral">{messages.length + (streamingText ? 1 : 0)} items</Pill>}
-          detail="Durable session state lets the phone reconnect without depending on local memory."
-          title={`Session ${chatSessionId}`}
+          detail="Reconnects reopen the same transcript without depending on local memory."
+          title="Durable session"
         />
       ) : null}
       {messages.length > 6 ? (

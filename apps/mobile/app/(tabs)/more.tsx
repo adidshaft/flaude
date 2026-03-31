@@ -63,6 +63,7 @@ import {
 } from "../../src/lib/startup-metrics";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
+import { useThemeStore } from "../../src/theme/store";
 
 type MoreSectionKey = "notifications" | "providers" | "security" | "workspace";
 
@@ -112,6 +113,19 @@ function labelForAttemptOutcome(status: string) {
     return "ticket accepted";
   }
   return normalized.replaceAll("_", " ");
+}
+
+function labelForThemeMode(mode: "cypherpunk" | "dark" | "light") {
+  switch (mode) {
+    case "light":
+      return "Light";
+    case "dark":
+      return "Dark";
+    case "cypherpunk":
+      return "Cypherpunk";
+    default:
+      return mode;
+  }
 }
 
 function toneForRegistrationStatus(
@@ -164,6 +178,8 @@ export default function MoreScreen() {
   const requestNotificationRegistrationSync = useSessionStore((state) => state.requestNotificationRegistrationSync);
   const setNotificationRegistration = useSessionStore((state) => state.setNotificationRegistration);
   const setUser = useSessionStore((state) => state.setUser);
+  const themeMode = useThemeStore((state) => state.mode);
+  const toggleTheme = useThemeStore((state) => state.toggleTheme);
 
   const [openSections, setOpenSections] = useState<Record<MoreSectionKey, boolean>>({
     notifications: false,
@@ -713,6 +729,7 @@ export default function MoreScreen() {
 
       <Card compact variant="subtle">
         <Heading>Quick jump</Heading>
+        <Muted>Fast paths for the screens and controls you reopen the most.</Muted>
         <InlineRow>
           <ActionButton onPress={() => router.push("/(tabs)/usage")} tone="secondary">
             Usage
@@ -725,6 +742,9 @@ export default function MoreScreen() {
           </ActionButton>
           <ActionButton onPress={() => router.push("/(tabs)/runs")} tone="secondary">
             Runs
+          </ActionButton>
+          <ActionButton onPress={toggleTheme} size="compact" tone="secondary">
+            Theme: {labelForThemeMode(themeMode)}
           </ActionButton>
         </InlineRow>
       </Card>
