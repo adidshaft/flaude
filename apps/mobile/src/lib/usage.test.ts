@@ -4,11 +4,13 @@ import {
   buildUsageSettlementSummary,
   calculateUsageProgress,
   describeUsageSettlement,
-  getBillingAccessLabel,
   formatCurrencyCents,
+  getBillingAccessLabel,
+  getBillingConsequenceLabel,
   getBillingCreditLabel,
   getBillingLaunchLabel,
   getBillingLaneLabel,
+  getBillingNextActionLabel,
   getBillingStatusLabel,
   getBillingSummaryTone,
   getBillingUpgradeLabel,
@@ -300,5 +302,57 @@ describe("usage helpers", () => {
     expect(getBillingLaunchLabel(billing)).toBe("Operator gated");
     expect(getBillingUpgradeLabel(billing)).toBe("Contact sales");
     expect(getBillingAccessLabel(billing)).toBe("Restricted");
+    expect(getBillingConsequenceLabel(billing)).toContain("blocked");
+    expect(getBillingNextActionLabel(billing)).toContain("approved web or operator channel");
+  });
+
+  it("explains consequences and next actions for beta and managed-credit limits", () => {
+    const betaBilling = {
+      billingStatus: "beta" as const,
+      entitlements: {
+        allowBuilds: true,
+        allowByok: true,
+        allowCli: true,
+        allowDeploys: true,
+        allowManagedProviders: false,
+        billingLane: "operator_beta" as const,
+        launchStage: "beta" as const,
+        planId: "beta_byok" as const,
+        planLabel: "Beta BYOK",
+      },
+      lowCreditWarningCents: 0,
+      managedCreditBalanceCents: 0,
+      managedCreditCommittedCents: 0,
+      managedCreditState: "included" as const,
+      managedCreditsRemainingCents: 0,
+      planNotice: "Operator beta lane.",
+      upgradeChannel: "not_available_in_app" as const,
+    };
+
+    expect(getBillingConsequenceLabel(betaBilling)).toContain("BYOK-only live access");
+    expect(getBillingNextActionLabel(betaBilling)).toContain("No upgrade or purchase flow exists in the app");
+
+    const blockedManagedBilling = {
+      ...betaBilling,
+      billingStatus: "active" as const,
+      entitlements: {
+        ...betaBilling.entitlements,
+        allowManagedProviders: true,
+        billingLane: "managed_hybrid" as const,
+        launchStage: "gated" as const,
+        planId: "pilot_managed" as const,
+        planLabel: "Pilot Managed",
+      },
+      lowCreditWarningCents: 500,
+      managedCreditBalanceCents: 5000,
+      managedCreditCommittedCents: 5000,
+      managedCreditState: "blocked" as const,
+      managedCreditsRemainingCents: 0,
+      planNotice: "Managed credits exhausted.",
+      upgradeChannel: "operator_admin" as const,
+    };
+
+    expect(getBillingConsequenceLabel(blockedManagedBilling)).toContain("exhausted its managed credits");
+    expect(getBillingNextActionLabel(blockedManagedBilling)).toContain("workspace admin or Flaude operator");
   });
 });

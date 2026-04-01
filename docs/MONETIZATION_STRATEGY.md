@@ -13,16 +13,18 @@ As of 2026-04-02, the repo already has:
 - provider readiness and credential-source truth in `packages/runtime/src/index.ts`
 - operator/admin workspace controls in `apps/api/src/server.ts` and `apps/mobile/app/(tabs)/more.tsx`
 - mobile usage visibility in `apps/mobile/app/(tabs)/usage.tsx`
+- durable workspace `planId`, `billingStatus`, managed-credit balance, and low-credit warning state
+- enforceable plan entitlements for BYOK versus platform-managed live usage
+- workspace billing-event history plus `workspace.billing_updated` audit events for operator review
+- mobile billing consequence and next-action messaging that stays aligned with the launch path
 
-What is still missing at the start of this cycle:
+What still remains after the current milestones:
 
-- durable plan assignment
-- durable billing status per workspace
-- a credit-grant model above the usage ledger
-- enforceable plan entitlements for BYOK versus platform-managed usage
-- explicit operator billing controls beyond daily budget and token caps
-- user-facing plan and billing posture in mobile surfaces
-- a real launch packaging story beyond "billing is outside the app"
+- a single external commercial system of record for invoices, contracts, or web checkout
+- self-serve consumer billing that is both policy-safe and actually implemented
+- minimal monetization analytics instrumentation for launch learning
+- deeper operator workflows beyond direct control edits and recent billing history
+- a final closure audit that marks every monetization path as ready, gated, beta-only, or blocked external
 
 ## Current Product Lane
 

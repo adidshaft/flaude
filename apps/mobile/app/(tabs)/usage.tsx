@@ -25,9 +25,11 @@ import { useScreenActive } from "../../src/lib/use-screen-active";
 import {
   buildUsageHeadline,
   getBillingAccessLabel,
+  getBillingConsequenceLabel,
   getBillingCreditLabel,
   getBillingLaneLabel,
   getBillingLaunchLabel,
+  getBillingNextActionLabel,
   getBillingStatusLabel,
   getBillingSummaryTone,
   getBillingUpgradeLabel,
@@ -294,6 +296,9 @@ export default function UsageScreen() {
             <Heading level={3}>Plan and billing posture</Heading>
             <Muted>{getBillingCreditLabel(data?.billing ?? null)}</Muted>
             <Muted>{data?.billing?.planNotice ?? "Plan posture appears with workspace billing data."}</Muted>
+            <NoticeCard tone={getBillingSummaryTone(data?.billing ?? null)} title={getBillingConsequenceLabel(data?.billing ?? null)}>
+              {getBillingNextActionLabel(data?.billing ?? null)}
+            </NoticeCard>
           </Card>
 
           <Card compact>

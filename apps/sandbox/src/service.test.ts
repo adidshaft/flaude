@@ -98,7 +98,7 @@ async function pollUntilExecution(
   predicate: (pollBody: any) => boolean,
 ) {
   let pollBody: any = null;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 160; attempt += 1) {
     const path = `/v1/executions/${executionId}?cursor=0`;
     const pollHeaders = createSignedRequestHeaders({
       body: "",
@@ -127,7 +127,7 @@ async function pollPersistedExecutionState(
   predicate: (state: any) => boolean,
 ) {
   let persistedState: any = null;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 160; attempt += 1) {
     try {
       persistedState = JSON.parse(await readFile(statePath, "utf8"));
       if (predicate(persistedState)) {

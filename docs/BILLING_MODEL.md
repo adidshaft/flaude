@@ -77,6 +77,8 @@ For launch:
 - `beta_byok` does not expose an in-app upgrade path
 - `pilot_managed` and `team_managed` upgrade through operator-admin provisioning
 - `enterprise` stays contact-led or contract-backed
+- operator control edits must reject low-credit warnings above the managed-credit balance on managed-credit plans
+- mobile billing surfaces should always pair consequence with the next allowed action instead of a vague upgrade promise
 
 ## Auditability
 
@@ -87,3 +89,4 @@ Billing must stay reconstructable through:
 - usage ledger entries
 - admin audit events
 - workspace risk and audit timelines
+- `workspace.billing_updated` events that capture the changed billing-control fields

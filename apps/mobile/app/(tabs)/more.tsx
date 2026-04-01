@@ -85,6 +85,11 @@ import {
 } from "../../src/lib/startup-metrics";
 import { getSurfaceErrorSummary } from "../../src/lib/surface-feedback";
 import { useScreenActive } from "../../src/lib/use-screen-active";
+import {
+  describeWorkspaceBillingControlDraft,
+  parseRequiredWholeNumberField,
+  validateWorkspaceBillingControlDraft,
+} from "../../src/lib/workspace-billing-controls";
 import { useSessionStore } from "../../src/state/session";
 import { useThemeStore } from "../../src/theme/store";
 
@@ -186,19 +191,6 @@ function describeDeliveryStatus(status: string) {
     return "Delivery failed and needs operator review or a retry path.";
   }
   return "Delivery was confirmed by the provider.";
-}
-
-function parseRequiredWholeNumberField(label: string, value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    throw new Error(`${label} is required before saving workspace controls.`);
-  }
-
-  if (!/^\d+$/.test(trimmed)) {
-    throw new Error(`${label} must be a whole number.`);
-  }
-
-  return Number(trimmed);
 }
 
 export default function MoreScreen() {
@@ -448,6 +440,48 @@ export default function MoreScreen() {
       }),
     [currentWorkspace?.status, launcherUnreadCount, meQuery.data?.user.role, riskEvents.length, usageSummary?.settledCostCents],
   );
+  const workspaceControlsPreview = useMemo(() => {
+    if (
+      !workspaceBudgetCents.trim() ||
+      !workspaceTokenLimit.trim() ||
+      !workspaceManagedCredits.trim() ||
+      !workspaceLowCreditWarning.trim()
+    ) {
+      return {
+        preview: null,
+        validationError: "Fill every numeric billing field to preview the workspace billing effect.",
+      };
+    }
+
+    try {
+      const draft = {
+        billingStatus: workspaceBillingStatus,
+        lowCreditWarningCents: parseRequiredWholeNumberField("Low-credit warning", workspaceLowCreditWarning),
+        managedCreditBalanceCents: parseRequiredWholeNumberField("Managed credits", workspaceManagedCredits),
+        planId: workspacePlanId,
+        status: workspaceStatus,
+      };
+      validateWorkspaceBillingControlDraft(draft);
+
+      return {
+        preview: describeWorkspaceBillingControlDraft(draft),
+        validationError: null,
+      };
+    } catch (error) {
+      return {
+        preview: null,
+        validationError: error instanceof Error ? error.message : "Workspace control preview is unavailable.",
+      };
+    }
+  }, [
+    workspaceBillingStatus,
+    workspaceLowCreditWarning,
+    workspaceManagedCredits,
+    workspacePlanId,
+    workspaceStatus,
+    workspaceBudgetCents,
+    workspaceTokenLimit,
+  ]);
 
   useEffect(() => {
     if (!riskEvents.length) {
@@ -543,6 +577,13 @@ export default function MoreScreen() {
       const dailyTokenLimit = parseRequiredWholeNumberField("Daily token limit", workspaceTokenLimit);
       const managedCreditBalanceCents = parseRequiredWholeNumberField("Managed credits", workspaceManagedCredits);
       const lowCreditWarningCents = parseRequiredWholeNumberField("Low-credit warning", workspaceLowCreditWarning);
+      validateWorkspaceBillingControlDraft({
+        billingStatus: workspaceBillingStatus,
+        lowCreditWarningCents,
+        managedCreditBalanceCents,
+        planId: workspacePlanId,
+        status: workspaceStatus,
+      });
 
       await api.updateWorkspaceControls(workspaceId, {
         billingStatus: workspaceBillingStatus,
@@ -1042,6 +1083,25 @@ export default function MoreScreen() {
                 </ActionButton>
               </InlineRow>
               <Muted>Billing state controls payment posture. Workspace status controls whether the workspace is operationally active or suspended.</Muted>
+              {workspaceControlsPreview.preview ? (
+                <NoticeCard
+                  tone={
+                    workspaceControlsPreview.preview.warnings.length > 0
+                      ? "warning"
+                      : workspaceStatus === "suspended" || workspaceBillingStatus === "restricted"
+                        ? "danger"
+                        : "primary"
+                  }
+                  title={workspaceControlsPreview.preview.summary}
+                >
+                  {workspaceControlsPreview.preview.guidance}
+                </NoticeCard>
+              ) : workspaceControlsPreview.validationError ? (
+                <Muted>{workspaceControlsPreview.validationError}</Muted>
+              ) : null}
+              {workspaceControlsPreview.preview?.warnings.map((warning) => (
+                <Muted key={warning}>{warning}</Muted>
+              ))}
               <InlineRow>
                 <ActionButton
                   onPress={() => setWorkspaceStatus("active")}
@@ -1059,7 +1119,8 @@ export default function MoreScreen() {
                 </ActionButton>
               </InlineRow>
               {adminMessage ? <Muted>{adminMessage}</Muted> : null}
-              {adminWorkspaceQuery.data.recentBillingEvents.slice(0, 3).map((event) => (
+              <Heading level={3}>Recent billing changes</Heading>
+              {adminWorkspaceQuery.data.recentBillingEvents.slice(0, 6).map((event) => (
                 <Card compact key={event.id} variant="subtle">
                   <InlineRow>
                     <Pill tone="neutral">{event.eventType.replaceAll("_", " ")}</Pill>

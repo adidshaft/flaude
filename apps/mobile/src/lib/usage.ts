@@ -321,6 +321,56 @@ export function getBillingAccessLabel(billing: BillingSummaryLike | null) {
   return billing.entitlements.allowManagedProviders ? "Managed + BYOK" : "BYOK only";
 }
 
+export function getBillingConsequenceLabel(billing: BillingSummaryLike | null) {
+  if (!billing) {
+    return "Billing consequences appear when workspace billing data is available.";
+  }
+
+  if (billing.billingStatus === "restricted") {
+    return "Managed-provider work is blocked for this workspace until an operator restores billing access.";
+  }
+
+  if (billing.billingStatus === "past_due") {
+    return "Managed-provider work is paused because the workspace billing state is past due.";
+  }
+
+  if (billing.managedCreditState === "blocked") {
+    return billing.entitlements.allowManagedProviders
+      ? "Managed-provider work is paused because the workspace has exhausted its managed credits."
+      : "Managed credits are exhausted, but this plan already routes live traffic through BYOK only.";
+  }
+
+  if (!billing.entitlements.allowManagedProviders) {
+    return "This workspace stays on BYOK-only live access. Managed providers are not enabled on the current plan.";
+  }
+
+  if (billing.managedCreditState === "warning") {
+    return "Managed-provider work can continue for now, but the workspace is close to its managed-credit hard stop.";
+  }
+
+  return "Managed-provider work is available on this workspace while BYOK remains available when configured.";
+}
+
+export function getBillingNextActionLabel(billing: BillingSummaryLike | null) {
+  if (!billing) {
+    return "Open Usage again after workspace billing data loads.";
+  }
+
+  if (billing.upgradeChannel === "not_available_in_app") {
+    return "No upgrade or purchase flow exists in the app. Ask an operator to provision a managed plan if needed.";
+  }
+
+  if (billing.upgradeChannel === "web_contact") {
+    return "Commercial changes stay contact-led. Use the approved web or operator channel instead of the app.";
+  }
+
+  if (billing.billingStatus === "restricted" || billing.billingStatus === "past_due" || billing.managedCreditState === "blocked") {
+    return "Contact your workspace admin or Flaude operator before retrying managed work.";
+  }
+
+  return "Plan, credit, and billing changes stay on operator/admin surfaces, not self-serve mobile checkout.";
+}
+
 function clampRatio(value: number, total: number) {
   if (!Number.isFinite(total) || total <= 0) {
     return 0;

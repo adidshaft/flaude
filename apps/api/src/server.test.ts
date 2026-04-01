@@ -669,6 +669,83 @@ describe("Flaude API", () => {
         }),
       ]),
     });
+
+    const auditEventsResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/audit-events?eventType=workspace.billing_updated&limit=5`,
+    });
+
+    expect(auditEventsResponse.statusCode).toBe(200);
+    expect(auditEventsResponse.json()).toMatchObject({
+      auditEvents: [
+        expect.objectContaining({
+          auditContext: expect.objectContaining({
+            requestId: expect.any(String),
+            userId: expect.any(String),
+          }),
+          details: expect.objectContaining({
+            billingStatus: "active",
+            changedFields: expect.arrayContaining(["billingStatus", "managedCreditBalanceCents", "planId"]),
+            managedCreditBalanceCents: 4200,
+            planId: "pilot_managed",
+          }),
+          entityId: registerBody.currentWorkspaceId,
+          entityType: "workspace",
+          eventType: "workspace.billing_updated",
+          kind: "stream_event",
+          summary: expect.stringContaining("Updated workspace billing controls"),
+        }),
+      ],
+    });
+  });
+
+  it("rejects low-credit warnings above the managed-credit balance on managed plans", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_admin_warning_validation",
+        email: "admin-warning@example.com",
+        name: "Admin Warning",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const updateResponse = await app.inject({
+      headers: authHeaders,
+      method: "PATCH",
+      payload: {
+        lowCreditWarningCents: 5001,
+        managedCreditBalanceCents: 5000,
+        planId: "pilot_managed",
+      },
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}`,
+    });
+
+    expect(updateResponse.statusCode).toBe(400);
+    expect(updateResponse.json()).toMatchObject({
+      error: {
+        code: "workspace_low_credit_warning_invalid",
+      },
+    });
   });
 
   it("reuses the original terminal job and usage reservation for concurrent same-key submits", async () => {

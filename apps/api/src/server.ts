@@ -50,7 +50,7 @@ type SessionLike = NonNullable<Awaited<ReturnType<FlaudeStore["getSessionById"]>
 const LIVE_PROVIDER_IDS = ["openai", "anthropic", "gemini"] as const;
 const ACTIVATION_RISK_WINDOW_HOURS = 24;
 const PROJECT_ARTIFACT_SUPPORTED_TYPES = ["website", "cloud-service"] as const;
-const ADMIN_AUDIT_ENTITY_TYPES = ["chat_session", "job", "notification", "terminal_session"] as const;
+const ADMIN_AUDIT_ENTITY_TYPES = ["chat_session", "job", "notification", "terminal_session", "workspace"] as const;
 const MAX_REALTIME_SUBSCRIPTIONS = 16;
 
 type AuthContext = {
@@ -140,7 +140,7 @@ export async function buildServer(configInput?: AppConfig) {
 
   async function appendAuditEvent(input: {
     workspaceId: string;
-    entityType: "chat_session" | "job" | "notification" | "terminal_session";
+    entityType: "chat_session" | "job" | "notification" | "terminal_session" | "workspace";
     entityId: string;
     eventType: Awaited<ReturnType<typeof store.appendEvent>>["eventType"];
     auditContext?: Partial<AuditContext>;
@@ -343,6 +343,21 @@ export async function buildServer(configInput?: AppConfig) {
           jobId: typeof payload.jobId === "string" ? payload.jobId : null,
           status: typeof payload.status === "string" ? payload.status : null,
         };
+      case "workspace.billing_updated":
+        return {
+          billingStatus: typeof payload.billingStatus === "string" ? payload.billingStatus : null,
+          changedFields: Array.isArray(payload.changedFields)
+            ? payload.changedFields.filter((field): field is string => typeof field === "string")
+            : [],
+          dailyBudgetCents: typeof payload.dailyBudgetCents === "number" ? payload.dailyBudgetCents : null,
+          dailyTokenLimit: typeof payload.dailyTokenLimit === "number" ? payload.dailyTokenLimit : null,
+          lowCreditWarningCents:
+            typeof payload.lowCreditWarningCents === "number" ? payload.lowCreditWarningCents : null,
+          managedCreditBalanceCents:
+            typeof payload.managedCreditBalanceCents === "number" ? payload.managedCreditBalanceCents : null,
+          planId: typeof payload.planId === "string" ? payload.planId : null,
+          status: typeof payload.status === "string" ? payload.status : null,
+        };
       default:
         return typeof payload === "object" && payload ? payload : {};
     }
@@ -403,6 +418,10 @@ export async function buildServer(configInput?: AppConfig) {
         return `Finished terminal command${typeof details.status === "string" ? ` as ${details.status}` : ""}`;
       case "terminal.cancel_requested":
         return "Requested terminal cancel";
+      case "workspace.billing_updated":
+        return Array.isArray(details.changedFields) && details.changedFields.length > 0
+          ? `Updated workspace billing controls: ${details.changedFields.join(", ")}`
+          : "Updated workspace billing controls";
       default:
         return event.eventType;
     }
@@ -3154,6 +3173,7 @@ export async function buildServer(configInput?: AppConfig) {
     const workspaceId = getRouteParam(request, "id");
     const { auth } = await requireWorkspaceAdmin(request, workspaceId);
     ensureStepUp(request);
+    const correlationId = createCorrelationId();
     const body =
       request.body && typeof request.body === "object" && !Array.isArray(request.body)
         ? (request.body as Record<string, unknown>)
@@ -3265,9 +3285,30 @@ export async function buildServer(configInput?: AppConfig) {
         : creditDeltaCandidate !== null
           ? currentWorkspace.managedCreditBalanceCents + creditDeltaCandidate
           : null;
+    const nextPlanId = planCandidate ?? currentWorkspace.planId;
+    const nextLowCreditWarningCents = lowCreditWarningCandidate ?? currentWorkspace.lowCreditWarningCents;
+    const nextStatus = statusCandidate ?? currentWorkspace.status;
+    const nextBillingStatus = billingStatusCandidate ?? currentWorkspace.billingStatus;
+    const nextDailyBudgetCents = budgetCandidate ?? currentWorkspace.dailyBudgetCents;
+    const nextDailyTokenLimit = tokenCandidate ?? currentWorkspace.dailyTokenLimit;
+    const effectiveManagedCreditBalanceCents =
+      nextManagedCreditBalanceCents ?? currentWorkspace.managedCreditBalanceCents;
+    const nextPlanDefinition = PLAN_CATALOG[nextPlanId];
 
     if (nextManagedCreditBalanceCents !== null && nextManagedCreditBalanceCents < 0) {
       throwApiError(request, 400, "workspace_credit_balance_invalid", "Managed credit balance cannot go below zero.");
+    }
+
+    if (
+      nextPlanDefinition.hardManagedCreditCap &&
+      nextLowCreditWarningCents > effectiveManagedCreditBalanceCents
+    ) {
+      throwApiError(
+        request,
+        400,
+        "workspace_low_credit_warning_invalid",
+        "Low-credit warning cannot exceed the managed credit balance for a managed-credit plan.",
+      );
     }
 
     let workspace = await store.updateWorkspaceLimits(workspaceId, {
@@ -3328,7 +3369,6 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     if (statusCandidate && statusCandidate !== workspace.status) {
-      const correlationId = createCorrelationId();
       if (statusCandidate === "suspended") {
         await store.suspendWorkspace(workspaceId);
         await createAuditedRiskEvent({
@@ -3374,6 +3414,48 @@ export async function buildServer(configInput?: AppConfig) {
 
     if (!workspace) {
       throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
+
+    const changedFields = [
+      workspace.planId !== currentWorkspace.planId ? "planId" : null,
+      workspace.billingStatus !== currentWorkspace.billingStatus ? "billingStatus" : null,
+      workspace.dailyBudgetCents !== currentWorkspace.dailyBudgetCents ? "dailyBudgetCents" : null,
+      workspace.dailyTokenLimit !== currentWorkspace.dailyTokenLimit ? "dailyTokenLimit" : null,
+      workspace.managedCreditBalanceCents !== currentWorkspace.managedCreditBalanceCents
+        ? "managedCreditBalanceCents"
+        : null,
+      workspace.lowCreditWarningCents !== currentWorkspace.lowCreditWarningCents ? "lowCreditWarningCents" : null,
+      workspace.status !== currentWorkspace.status ? "status" : null,
+    ].filter((field): field is string => field !== null);
+
+    if (changedFields.length > 0) {
+      await appendAuditEvent({
+        auditContext: {
+          correlationId,
+          requestId: request.id,
+          userId: auth.user.id,
+          policy: {
+            decision: "workspace_controls_updated",
+            nextBillingStatus,
+            nextPlanId,
+            nextStatus,
+          },
+        },
+        entityId: workspaceId,
+        entityType: "workspace",
+        eventType: "workspace.billing_updated",
+        payload: {
+          billingStatus: nextBillingStatus,
+          changedFields,
+          dailyBudgetCents: nextDailyBudgetCents,
+          dailyTokenLimit: nextDailyTokenLimit,
+          lowCreditWarningCents: nextLowCreditWarningCents,
+          managedCreditBalanceCents: effectiveManagedCreditBalanceCents,
+          planId: nextPlanId,
+          status: nextStatus,
+        },
+        workspaceId,
+      });
     }
 
     await store.createNotification({

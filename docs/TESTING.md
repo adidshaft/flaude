@@ -152,6 +152,8 @@ This cycle adds a commercial-operability layer on top of the existing pricing an
 - billing-status hard stops
 - admin plan and credit adjustment flows
 - mobile billing and usage posture helpers
+- operator validation for low-credit warning versus managed-credit balance
+- workspace billing audit-event emission and filtering
 
 Manual checks should confirm:
 
@@ -160,8 +162,10 @@ Manual checks should confirm:
 - BYOK wording stays distinct from managed usage wording
 - limit and upgrade messaging points users to admin or web flows instead of nonexistent in-app checkout
 - blank operator inputs never silently zero out credits, budgets, or token caps
+- low-credit warnings cannot be saved above the managed-credit balance on managed-credit plans
 - `past_due`, `restricted`, and `suspended` copy stays distinct across admin and mobile surfaces
 - launch-stage and upgrade-path labels stay visible on mobile when billing data is present
+- mobile billing notices explain both consequence and next allowed action without implying checkout in the app
 
 ## Regression Focus
 
