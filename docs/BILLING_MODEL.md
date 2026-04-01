@@ -74,6 +74,9 @@ For launch:
 - downgrade does not rewrite historical usage
 - downgrade changes future entitlement checks
 - workspace credits remain durable until consumed or explicitly adjusted
+- `beta_byok` does not expose an in-app upgrade path
+- `pilot_managed` and `team_managed` upgrade through operator-admin provisioning
+- `enterprise` stays contact-led or contract-backed
 
 ## Auditability
 

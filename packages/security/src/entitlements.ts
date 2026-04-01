@@ -25,6 +25,7 @@ export type WorkspacePlanDefinition = WorkspaceEntitlements & {
   defaultManagedCreditBalanceCents: number;
   defaultLowCreditWarningCents: number;
   hardManagedCreditCap: boolean;
+  upgradeChannel: BillingSummary["upgradeChannel"];
 };
 
 export type EntitlementAction = "build" | "chat" | "deploy" | "run";
@@ -54,9 +55,10 @@ export const PLAN_CATALOG: Record<WorkspacePlanId, WorkspacePlanDefinition> = {
     defaultLowCreditWarningCents: 300,
     defaultManagedCreditBalanceCents: 0,
     hardManagedCreditCap: false,
-    launchStage: "ready",
+    launchStage: "beta",
     planId: "beta_byok",
     planLabel: "Beta BYOK",
+    upgradeChannel: "not_available_in_app",
   },
   pilot_managed: {
     allowBuilds: true,
@@ -70,9 +72,10 @@ export const PLAN_CATALOG: Record<WorkspacePlanId, WorkspacePlanDefinition> = {
     defaultLowCreditWarningCents: 500,
     defaultManagedCreditBalanceCents: 5_000,
     hardManagedCreditCap: true,
-    launchStage: "ready",
+    launchStage: "gated",
     planId: "pilot_managed",
     planLabel: "Pilot Managed",
+    upgradeChannel: "operator_admin",
   },
   team_managed: {
     allowBuilds: true,
@@ -86,9 +89,10 @@ export const PLAN_CATALOG: Record<WorkspacePlanId, WorkspacePlanDefinition> = {
     defaultLowCreditWarningCents: 1_000,
     defaultManagedCreditBalanceCents: 40_000,
     hardManagedCreditCap: true,
-    launchStage: "ready",
+    launchStage: "gated",
     planId: "team_managed",
     planLabel: "Team Managed",
+    upgradeChannel: "operator_admin",
   },
   enterprise: {
     allowBuilds: true,
@@ -105,6 +109,7 @@ export const PLAN_CATALOG: Record<WorkspacePlanId, WorkspacePlanDefinition> = {
     launchStage: "gated",
     planId: "enterprise",
     planLabel: "Enterprise",
+    upgradeChannel: "web_contact",
   },
 };
 
@@ -194,7 +199,7 @@ export function resolveBillingSummary(input: {
       billingStatus: input.workspace.billingStatus,
       creditState: managedCreditState,
     }),
-    upgradeChannel: "operator_admin",
+    upgradeChannel: plan.upgradeChannel,
   };
 }
 

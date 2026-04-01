@@ -20,6 +20,7 @@ Includes:
 - per-thread `Planning` and `Fast`
 - usage visibility
 - operator-managed beta provisioning
+- rollout stage: beta
 
 Does not include:
 
@@ -45,6 +46,7 @@ Includes everything in `beta_byok`, plus:
 - platform-managed live provider access
 - managed-credit enforcement
 - moderate managed-credit balance
+- rollout stage: operator-gated
 
 Default limits:
 
@@ -64,6 +66,7 @@ Includes everything in `pilot_managed`, plus:
 - platform-managed live provider access
 - higher daily workspace limits
 - larger managed-credit balance
+- rollout stage: operator-gated
 
 Default limits:
 
@@ -85,6 +88,7 @@ Includes:
 - operator-admin overrides
 - higher default credit pool
 - higher daily limits
+- rollout stage: operator-gated contact path
 
 Default limits:
 

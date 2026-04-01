@@ -76,6 +76,12 @@ The cleanest launch path from current repo reality is:
 - no mobile self-serve payments
 - no store-linked upgrade CTA inside the app
 
+The runtime upgrade paths should therefore resolve as:
+
+- `beta_byok` -> `not_available_in_app`
+- `pilot_managed` and `team_managed` -> `operator_admin`
+- `enterprise` -> `web_contact`
+
 ## Highest-Risk Blockers
 
 The main monetization risks at baseline are:

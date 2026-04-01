@@ -68,6 +68,12 @@ The cleanest near-term launch package is:
 - web/admin billing changes only
 - no in-app purchase or in-app upgrade flow
 
+The user-visible upgrade and payment paths should therefore stay:
+
+- `beta_byok` -> no in-app upgrade path
+- `pilot_managed` and `team_managed` -> operator-admin provisioning only
+- `enterprise` -> contact-led or contract-backed provisioning
+
 ## Gated For Later
 
 - self-serve web checkout linked from the app

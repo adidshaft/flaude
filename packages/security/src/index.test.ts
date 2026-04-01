@@ -118,12 +118,14 @@ describe("security policy helpers", () => {
       allowByok: true,
       allowManagedProviders: false,
       billingLane: "operator_beta",
+      launchStage: "beta",
       planId: "beta_byok",
     });
 
     expect(resolveBillingSummary({ managedCreditForecastCents: 950, workspace })).toMatchObject({
       billingStatus: "beta",
       managedCreditState: "included",
+      upgradeChannel: "not_available_in_app",
     });
   });
 
@@ -194,6 +196,32 @@ describe("security policy helpers", () => {
 
     expect(decision).toMatchObject({
       allowed: true,
+    });
+  });
+
+  it("surfaces operator-admin and contact-led upgrade channels by plan", () => {
+    expect(
+      resolveBillingSummary({
+        managedCreditForecastCents: 0,
+        workspace: {
+          ...getWorkspaceDefaults("pilot_managed"),
+          status: "active",
+        },
+      }),
+    ).toMatchObject({
+      upgradeChannel: "operator_admin",
+    });
+
+    expect(
+      resolveBillingSummary({
+        managedCreditForecastCents: 0,
+        workspace: {
+          ...getWorkspaceDefaults("enterprise"),
+          status: "active",
+        },
+      }),
+    ).toMatchObject({
+      upgradeChannel: "web_contact",
     });
   });
 
