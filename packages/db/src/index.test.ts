@@ -880,10 +880,77 @@ describe("@flaude/db usage aggregation", () => {
       expect(summary).toMatchObject({
         estimatedCostCents: 30,
         estimatedTokens: 120,
+        pendingEntryCount: 1,
+        pendingEstimatedCostCents: 30,
+        pendingEstimatedTokens: 120,
+        settledEntryCount: 0,
       });
       expect(todayEntries.some((entry) => entry.id === reversedEntry.id)).toBe(true);
       expect(todayEntries.some((entry) => entry.id === "usage_yesterday")).toBe(false);
       expect(yesterdayEntries.some((entry) => entry.id === "usage_yesterday")).toBe(true);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("links usage entries to jobs and keeps the first terminal settlement outcome", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-usage-attach-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "usage-link@example.com",
+        name: "Usage Linker",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Usage Link Workspace",
+        ownerUserId: user.id,
+      });
+
+      const entry = await store.createUsageEntry({
+        category: "run",
+        estimateCostCents: 3,
+        estimateTokens: 120,
+        metadata: {
+          settlementSource: "execution_measured",
+        },
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+      await store.attachUsageEntryToJob(entry.id, "job_123");
+
+      await store.settleUsageEntry(entry.id, 120, 4, "settled", {
+        meterKind: "terminal_wall_time",
+        pricingVersion: "2026-04-01",
+      });
+      await store.settleUsageEntry(entry.id, 0, 0, "reversed", {
+        settlementSource: "canceled",
+      });
+
+      const [storedEntry] = await store.listUsageEntries(workspace.id, 10);
+      const summary = await store.getUsageSummary(workspace.id);
+
+      expect(storedEntry).toMatchObject({
+        actualCostCents: 4,
+        actualTokens: 120,
+        jobId: "job_123",
+        status: "settled",
+      });
+      expect(storedEntry.metadata).toMatchObject({
+        meterKind: "terminal_wall_time",
+        pricingVersion: "2026-04-01",
+        settlementSource: "execution_measured",
+      });
+      expect(summary).toMatchObject({
+        pendingEntryCount: 0,
+        settledCostCents: 4,
+        settledEntryCount: 1,
+        settledEstimateCostCents: 3,
+        settledEstimateTokens: 120,
+        settledTokens: 120,
+      });
     } finally {
       await store.close();
     }

@@ -657,6 +657,43 @@ export async function buildServer(configInput?: AppConfig) {
     return response;
   }
 
+  function getUsageForecast(summary: Awaited<ReturnType<FlaudeStore["getUsageSummary"]>>) {
+    if (!summary) {
+      return {
+        forecastCostCents: 0,
+        forecastTokens: 0,
+      };
+    }
+
+    const pendingEstimatedCostCents =
+      typeof summary.pendingEstimatedCostCents === "number"
+        ? summary.pendingEstimatedCostCents
+        : Math.max(summary.estimatedCostCents - summary.settledCostCents, 0);
+    const pendingEstimatedTokens =
+      typeof summary.pendingEstimatedTokens === "number"
+        ? summary.pendingEstimatedTokens
+        : Math.max(summary.estimatedTokens - summary.settledTokens, 0);
+
+    return {
+      forecastCostCents: summary.settledCostCents + pendingEstimatedCostCents,
+      forecastTokens: summary.settledTokens + pendingEstimatedTokens,
+    };
+  }
+
+  async function reverseUsageEstimateOnEnqueueFailure(usageEntryId: string, error: unknown) {
+    if (!usageEntryId) {
+      return;
+    }
+
+    await store.settleUsageEntry(usageEntryId, 0, 0, "reversed", {
+      enqueueFailureCode:
+        error && typeof error === "object" && "code" in error && typeof error.code === "string"
+          ? error.code
+          : "enqueue_failed",
+      settlementSource: "enqueue_failed",
+    });
+  }
+
   function throwApiError(
     request: FastifyRequest,
     statusCode: number,
@@ -1228,8 +1265,7 @@ export async function buildServer(configInput?: AppConfig) {
           throwApiError(request, 500, "usage_missing", "Usage summary could not be computed.");
         }
 
-        const forecastCostCents = Math.max(usageSummary.settledCostCents, usageSummary.estimatedCostCents);
-        const forecastTokens = Math.max(usageSummary.settledTokens, usageSummary.estimatedTokens);
+        const { forecastCostCents, forecastTokens } = getUsageForecast(usageSummary);
 
         const budget = checkBudget({
           dailyBudgetCents: usageSummary.dailyBudgetCents,
@@ -1293,21 +1329,28 @@ export async function buildServer(configInput?: AppConfig) {
           workspaceId: workspace.id,
         });
 
-        const job = await store.createJob({
-          chatSessionId: chatSession.id,
-          idempotencyKey: getIdempotencyKey(request),
-          modelId: chatSession.modelId,
-          payload: {
-            conversationMode: chatSession.conversationMode,
-            prompt: content,
-            usageEntryId: usageEntry.id,
-          },
-          projectId: chatSession.projectId,
-          providerId: chatSession.providerId,
-          requestedBy: auth.user.id,
-          type: "chat_turn",
-          workspaceId: workspace.id,
-        });
+        let job;
+        try {
+          job = await store.createJob({
+            chatSessionId: chatSession.id,
+            idempotencyKey: getIdempotencyKey(request),
+            modelId: chatSession.modelId,
+            payload: {
+              conversationMode: chatSession.conversationMode,
+              prompt: content,
+              usageEntryId: usageEntry.id,
+            },
+            projectId: chatSession.projectId,
+            providerId: chatSession.providerId,
+            requestedBy: auth.user.id,
+            type: "chat_turn",
+            workspaceId: workspace.id,
+          });
+        } catch (error) {
+          await reverseUsageEstimateOnEnqueueFailure(usageEntry.id, error);
+          throw error;
+        }
+        await store.attachUsageEntryToJob(usageEntry.id, job.id);
 
         await store.appendEvent({
           workspaceId: workspace.id,
@@ -2596,8 +2639,7 @@ export async function buildServer(configInput?: AppConfig) {
             : input.type === "build"
               ? estimateBuildUsage(projectFiles)
               : estimateDeployUsage(projectFiles);
-        const forecastCostCents = Math.max(usageSummary.settledCostCents, usageSummary.estimatedCostCents);
-        const forecastTokens = Math.max(usageSummary.settledTokens, usageSummary.estimatedTokens);
+        const { forecastCostCents, forecastTokens } = getUsageForecast(usageSummary);
 
         const budget = checkBudget({
           dailyBudgetCents: usageSummary.dailyBudgetCents,
@@ -2655,20 +2697,27 @@ export async function buildServer(configInput?: AppConfig) {
 
         const executionPolicy =
           input.type === "sandbox_command" ? createDenyAllExecutionPolicy("mobile_run_default") : null;
-        const job = await store.createJob({
-          command: input.command ?? null,
-          id: input.jobId,
-          idempotencyKey: getIdempotencyKey(input.request),
-          payload: {
-            ...(executionPolicy ? { executionPolicy } : {}),
-            usageEntryId: usageEntry.id,
-          },
-          projectId: scopedProject?.id ?? null,
-          requestedBy: input.auth.user.id,
-          terminalSessionId: input.terminalSessionId ?? null,
-          type: input.type,
-          workspaceId: input.workspaceId,
-        });
+        let job;
+        try {
+          job = await store.createJob({
+            command: input.command ?? null,
+            id: input.jobId,
+            idempotencyKey: getIdempotencyKey(input.request),
+            payload: {
+              ...(executionPolicy ? { executionPolicy } : {}),
+              usageEntryId: usageEntry.id,
+            },
+            projectId: scopedProject?.id ?? null,
+            requestedBy: input.auth.user.id,
+            terminalSessionId: input.terminalSessionId ?? null,
+            type: input.type,
+            workspaceId: input.workspaceId,
+          });
+        } catch (error) {
+          await reverseUsageEstimateOnEnqueueFailure(usageEntry.id, error);
+          throw error;
+        }
+        await store.attachUsageEntryToJob(usageEntry.id, job.id);
 
         await store.appendEvent({
           workspaceId: input.workspaceId,
@@ -2729,25 +2778,44 @@ export async function buildServer(configInput?: AppConfig) {
       ).values(),
     );
 
-    const pendingEntries = entries.filter((entry) => entry.status === "estimated");
+    const pendingEntriesList = entries.filter((entry) => entry.status === "estimated");
     const settledEntries = entries.filter((entry) => entry.status === "settled");
-    const forecastCostCents = Math.max(summary?.settledCostCents ?? 0, summary?.estimatedCostCents ?? 0);
-    const forecastTokens = Math.max(summary?.settledTokens ?? 0, summary?.estimatedTokens ?? 0);
+    const { forecastCostCents, forecastTokens } = getUsageForecast(summary);
     const budgetRemainingCents = summary ? Math.max(summary.dailyBudgetCents - forecastCostCents, 0) : 0;
     const tokensRemaining = summary ? Math.max(summary.dailyTokenLimit - forecastTokens, 0) : 0;
     const budgetRatio = summary && summary.dailyBudgetCents > 0 ? forecastCostCents / summary.dailyBudgetCents : 0;
     const tokenRatio = summary && summary.dailyTokenLimit > 0 ? forecastTokens / summary.dailyTokenLimit : 0;
+    const pendingEntries =
+      typeof summary?.pendingEntryCount === "number" ? summary.pendingEntryCount : pendingEntriesList.length;
+    const settledEntriesCount =
+      typeof summary?.settledEntryCount === "number" ? summary.settledEntryCount : settledEntries.length;
+    const pendingEstimatedCostCents =
+      typeof summary?.pendingEstimatedCostCents === "number"
+        ? summary.pendingEstimatedCostCents
+        : pendingEntriesList.reduce((sum, entry) => sum + entry.estimateCostCents, 0);
+    const pendingEstimatedTokens =
+      typeof summary?.pendingEstimatedTokens === "number"
+        ? summary.pendingEstimatedTokens
+        : pendingEntriesList.reduce((sum, entry) => sum + entry.estimateTokens, 0);
+    const settledEstimateCostCents =
+      typeof summary?.settledEstimateCostCents === "number"
+        ? summary.settledEstimateCostCents
+        : settledEntries.reduce((sum, entry) => sum + entry.estimateCostCents, 0);
+    const settledEstimateTokens =
+      typeof summary?.settledEstimateTokens === "number"
+        ? summary.settledEstimateTokens
+        : settledEntries.reduce((sum, entry) => sum + entry.estimateTokens, 0);
 
     return {
       breakdown,
       entries,
       reconciliation: {
-        costDriftCents: (summary?.estimatedCostCents ?? 0) - (summary?.settledCostCents ?? 0),
-        pendingEntries: pendingEntries.length,
-        pendingEstimatedCostCents: pendingEntries.reduce((sum, entry) => sum + entry.estimateCostCents, 0),
-        pendingEstimatedTokens: pendingEntries.reduce((sum, entry) => sum + entry.estimateTokens, 0),
-        settledEntries: settledEntries.length,
-        tokenDrift: (summary?.estimatedTokens ?? 0) - (summary?.settledTokens ?? 0),
+        costDriftCents: Math.abs(settledEstimateCostCents - (summary?.settledCostCents ?? 0)),
+        pendingEntries: pendingEntries,
+        pendingEstimatedCostCents,
+        pendingEstimatedTokens,
+        settledEntries: settledEntriesCount,
+        tokenDrift: Math.abs(settledEstimateTokens - (summary?.settledTokens ?? 0)),
       },
       summary,
       thresholds: {

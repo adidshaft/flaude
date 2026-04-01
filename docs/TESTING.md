@@ -111,6 +111,12 @@ Backend posture to expand in this cycle:
 - `packages/orchestrator` command/build/deploy lifecycle and failure-path coverage
 - `apps/api` route-level contract tests for runs, terminal commands, cancel/input flows, budgets, and unsupported build/deploy paths
 
+New backend assertions added in this pass should keep covering:
+
+- quota forecasting with `settled actual + pending estimate` math instead of `max(estimated, settled)` shortcuts
+- usage-ledger attribution from estimate creation through job enqueue and final settlement
+- terminal-state settlement monotonicity so late retries cannot overwrite a prior settled or reversed outcome
+
 ## Regression Focus
 
 This cycle should bias toward helper coverage for new truth models plus UI-state coverage where the interaction becomes more coupled or easier to regress.

@@ -126,3 +126,30 @@ Deferred:
 Tests added:
 
 - terminal-session compare-and-swap release coverage in `packages/db/src/index.test.ts`
+
+### Phase 81: Cost guards and runtime budgeting under stress
+
+Status: in progress
+
+What changed:
+
+- budget forecasting now uses `settled actuals + pending estimates` instead of the blunter `max(estimated, settled)` shortcut
+- usage entries are now linked back to the queued job after creation so audit trails can attribute spend to a concrete run
+- enqueue failures now reverse the provisional usage reservation instead of leaving orphaned pending spend behind
+- usage summary data now carries explicit pending-versus-settled counters and estimate totals for reconciliation views
+
+Edge cases found:
+
+- budget preflight still is not a full reservation lock under concurrency, so bursty parallel requests remain a future hardening target
+- terminal usage settlement needs to stay monotonic so late retries or cancel paths cannot overwrite an already settled outcome
+
+Deferred:
+
+- stronger transactional reservation semantics for budget checks under concurrency
+- broader retry and duplicate-submit stress coverage for chat-turn budgeting
+
+Tests added:
+
+- API coverage for `settled + pending` budget enforcement in `apps/api/src/server.test.ts`
+- API coverage for usage-entry-to-job linkage in `apps/api/src/server.test.ts`
+- DB coverage for usage-entry attachment and first-settlement preservation in `packages/db/src/index.test.ts`

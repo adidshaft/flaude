@@ -18,6 +18,7 @@
 - command risk scoring in `packages/security/src/index.ts#calculateRiskScore`
 - budget preflight in `packages/security/src/index.ts#checkBudget`
 - workspace budget summary in `packages/db/src/index.ts#getUsageSummary`
+- usage-entry reversal and job attachment in `apps/api/src/server.ts` plus `packages/db/src/index.ts`
 - idempotency scopes in API request handling via `withIdempotency`
 
 ## Current Gaps
@@ -39,8 +40,9 @@ Operators cannot yet answer cleanly enough:
 
 ### Cost guardrails are correct but not yet race-hard
 
-- preflight budget checks happen before usage-entry creation and job creation
-- usage settlement is mutable after the fact and not obviously guarded against double-settlement or concurrent reservation drift
+- preflight budget checks now use `settled actuals + pending estimates`, which is more truthful than the earlier max-of-two-totals shortcut
+- enqueue failures now reverse provisional usage entries, and queued jobs now attach usage entries back to concrete job ids for auditability
+- concurrency is still not backed by a strict reservation lock, so bursty parallel requests can remain optimistic until a stronger ledger primitive lands
 
 ### Event model is useful but thin
 

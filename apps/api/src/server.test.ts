@@ -347,6 +347,203 @@ describe("Flaude API", () => {
     await expect(closeTestServer(app)).resolves.toBeUndefined();
   }, 20_000);
 
+  it("uses settled actuals plus pending estimates when enforcing workspace command budgets", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_budget_truth_test",
+        email: "budget@example.com",
+        name: "Budget Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const meResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: "/v1/me",
+    });
+    expect(meResponse.statusCode).toBe(200);
+    const meBody = meResponse.json() as { user: { id: string } };
+    const store = (
+      app as unknown as {
+        store: {
+          createUsageEntry: (input: {
+            category: "run";
+            estimateCostCents: number;
+            estimateTokens: number;
+            userId: string;
+            workspaceId: string;
+          }) => Promise<{ id: string }>;
+          getUsageSummary: (workspaceId: string) => Promise<Record<string, unknown> | null>;
+          listUsageEntries: (workspaceId: string, limit?: number) => Promise<Array<{ id: string }>>;
+          settleUsageEntry: (
+            usageId: string,
+            actualTokens: number,
+            actualCostCents: number,
+            status?: "estimated" | "settled" | "reversed",
+            metadata?: Record<string, unknown>,
+          ) => Promise<void>;
+          updateWorkspaceLimits: (
+            workspaceId: string,
+            input: { dailyBudgetCents?: number; dailyTokenLimit?: number },
+          ) => Promise<unknown>;
+        };
+      }
+    ).store;
+
+    await store.updateWorkspaceLimits(registerBody.currentWorkspaceId, {
+      dailyBudgetCents: 50,
+      dailyTokenLimit: 100_000,
+    });
+    const settledEntry = await store.createUsageEntry({
+      category: "run",
+      estimateCostCents: 10,
+      estimateTokens: 100,
+      userId: meBody.user.id,
+      workspaceId: registerBody.currentWorkspaceId,
+    });
+    await store.settleUsageEntry(settledEntry.id, 100, 45, "settled", {
+      settlementSource: "execution_measured",
+    });
+    await store.createUsageEntry({
+      category: "run",
+      estimateCostCents: 5,
+      estimateTokens: 50,
+      userId: meBody.user.id,
+      workspaceId: registerBody.currentWorkspaceId,
+    });
+
+    const summaryBefore = await store.getUsageSummary(registerBody.currentWorkspaceId);
+    expect(summaryBefore).toMatchObject({
+      pendingEstimatedCostCents: 5,
+      settledCostCents: 45,
+    });
+
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "budget-terminal-session-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Budget tab",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    const blockedCommandResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "budget-terminal-command-1",
+      },
+      method: "POST",
+      payload: {
+        command: "pwd",
+      },
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(blockedCommandResponse.statusCode).toBe(402);
+    expect(blockedCommandResponse.json()).toMatchObject({
+      error: {
+        code: "quota_exceeded",
+        details: expect.objectContaining({
+          nextCost: 52,
+        }),
+      },
+    });
+
+    const usageEntries = await store.listUsageEntries(registerBody.currentWorkspaceId, 20);
+    expect(usageEntries).toHaveLength(2);
+  });
+
+  it("links usage entries back to queued jobs for audit trails", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_usage_link_test",
+        email: "usage-link@example.com",
+        name: "Usage Link Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "usage-link-terminal-session-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Linked audit tab",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    const sendCommandResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "usage-link-terminal-command-1",
+      },
+      method: "POST",
+      payload: {
+        command: "pwd",
+      },
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(sendCommandResponse.statusCode).toBe(200);
+    const sendCommandBody = sendCommandResponse.json() as {
+      job: { id: string };
+    };
+
+    const usageResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/usage/live?workspaceId=${registerBody.currentWorkspaceId}`,
+    });
+    expect(usageResponse.statusCode).toBe(200);
+    const usageBody = usageResponse.json() as {
+      entries: Array<{ category: string; jobId: string | null }>;
+    };
+    expect(
+      usageBody.entries.some(
+        (entry) => entry.category === "run" && entry.jobId === sendCommandBody.job.id,
+      ),
+    ).toBe(true);
+  });
+
   it("blocks interpreter commands on the local terminal executor", async () => {
     const app = await createTestServer();
 
