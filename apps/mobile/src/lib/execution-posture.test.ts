@@ -35,15 +35,15 @@ describe("execution posture helpers", () => {
         executorKind: "managed_vendor",
         remoteServiceConfigured: true,
       }),
-    ).toBe("remote sandbox");
+    ).toBe("isolated sandbox");
     expect(
       getExecutionPostureLabel({
         adapterKind: "managed_vendor",
         allowlistEgressSupported: false,
         executorKind: "local_process",
-        remoteServiceConfigured: false,
+        remoteServiceConfigured: true,
       }),
-    ).toBe("remote misconfigured");
+    ).toBe("remote service");
     expect(
       getExecutionPostureLabel({
         adapterKind: "local_process",
@@ -94,6 +94,14 @@ describe("execution posture helpers", () => {
         remoteServiceConfigured: true,
       }),
     ).toBe("success");
+    expect(
+      getExecutionPostureTone({
+        adapterKind: "managed_vendor",
+        allowlistEgressSupported: false,
+        executorKind: "local_process",
+        remoteServiceConfigured: true,
+      }),
+    ).toBe("warning");
   });
 
   it("summarizes live provider rollout posture", () => {

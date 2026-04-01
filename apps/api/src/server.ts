@@ -10,7 +10,15 @@ import { remoteExecutionJournalSchema } from "@flaude/contracts";
 import type { ProviderId, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
 import { createDenyAllExecutionPolicy } from "@flaude/execution";
-import { getModelCatalog, getProviderReadiness, getRuntimeMode, estimateTokens } from "@flaude/runtime";
+import {
+  estimateBuildUsage,
+  estimateChatRequestUsage,
+  estimateDeployUsage,
+  estimateTerminalCommandUsage,
+  getModelCatalog,
+  getProviderReadiness,
+  getRuntimeMode,
+} from "@flaude/runtime";
 import { startWorkerLoop } from "@flaude/orchestrator";
 import {
   calculateRiskScore,
@@ -293,6 +301,37 @@ export async function buildServer(configInput?: AppConfig) {
     return new Set(keys.map((entry) => entry.providerId));
   }
 
+  function getProjectArtifactCapability(projectType: string | null | undefined) {
+    switch (projectType) {
+      case "website":
+        return {
+          buildSupported: true,
+          deploySupported: true,
+          detail: "Static website projects can build signed previews and create deploy artifacts from the current mobile pipeline.",
+        };
+      case "cloud-service":
+        return {
+          buildSupported: false,
+          deploySupported: false,
+          detail:
+            "Cloud service projects keep files, chat, and terminal context on mobile, but Flaude does not package or deploy services from this flow yet.",
+        };
+      case "mobile-app":
+        return {
+          buildSupported: false,
+          deploySupported: false,
+          detail:
+            "Mobile app projects keep files, chat, and terminal context on mobile, but Flaude does not produce app bundles or releases from this flow yet.",
+        };
+      default:
+        return {
+          buildSupported: false,
+          deploySupported: false,
+          detail: "This project type does not expose mobile build or deploy artifact support yet.",
+        };
+    }
+  }
+
   async function ensureProviderReadyForWorkspace(
     request: FastifyRequest,
     workspaceId: string,
@@ -349,6 +388,14 @@ export async function buildServer(configInput?: AppConfig) {
       allowlistEgressSupported: Boolean(config.executionConfig.managedVendor?.allowlistEgressSupported),
       executorKind: config.executionConfig.managedVendor?.executorKind ?? "local_process",
       remoteServiceConfigured: Boolean(config.executionConfig.managedVendor),
+    } as const;
+  }
+
+  function getCommandClassificationOptions() {
+    return {
+      adapterKind: config.executionConfig.adapterKind,
+      allowlistEgressSupported: Boolean(config.executionConfig.managedVendor?.allowlistEgressSupported),
+      executorKind: config.executionConfig.managedVendor?.executorKind ?? "local_process",
     } as const;
   }
 
@@ -731,8 +778,14 @@ export async function buildServer(configInput?: AppConfig) {
       password: "password",
     });
 
+    request.log.info({
+      deviceId: String(body.deviceId),
+      email: String(body.email),
+    }, "auth login attempt");
+
     const existing = await store.getUserByEmail(String(body.email));
     if (!existing || !verifyPassword(String(body.password), existing.passwordHash)) {
+      request.log.warn({ email: String(body.email) }, "auth login failed");
       throwApiError(request, 401, "auth_invalid", "Email or password was incorrect.");
     }
 
@@ -749,6 +802,12 @@ export async function buildServer(configInput?: AppConfig) {
       request.ip,
       request.headers["user-agent"] ?? null,
     );
+
+    request.log.info({
+      sessionId: tokens.sessionId,
+      userId: existing.user.id,
+      workspaceId: starterWorkspace.id,
+    }, "auth login succeeded");
 
     return {
       currentWorkspaceId: starterWorkspace.id,
@@ -883,10 +942,11 @@ export async function buildServer(configInput?: AppConfig) {
     const auth = await authenticate(request);
     const workspaceId = getRouteParam(request, "id");
     const { workspace } = await requireWorkspace(request, workspaceId);
-    const [projects, jobs, chatSessions, usageSummary, notifications] = await Promise.all([
+    const [projects, jobs, chatSessions, terminalSessions, usageSummary, notifications] = await Promise.all([
       store.listProjects(workspace.id),
       store.listJobs(workspace.id),
       store.listChatSessions(workspace.id),
+      store.listTerminalSessions(workspace.id, { includeArchived: false, limit: 20 }),
       store.getUsageSummary(workspace.id),
       store.listNotifications(auth.user.id, workspace.id),
     ]);
@@ -896,6 +956,7 @@ export async function buildServer(configInput?: AppConfig) {
       jobs,
       notifications: notifications.slice(0, 10),
       projects,
+      terminalSessions,
       usageSummary,
       workspace,
     };
@@ -1095,19 +1156,32 @@ export async function buildServer(configInput?: AppConfig) {
       body,
       async () => {
         const history = await store.listChatMessages(chatSession.id);
-        const estimate = estimateTokens([content, ...history.map((message) => message.content)]);
+        const estimate = estimateChatRequestUsage({
+          history: history.map((message) => ({
+            content: message.content,
+            role: message.role,
+          })),
+          modelId: chatSession.modelId,
+          projectName: chatSession.projectId ? (await store.getProject(chatSession.projectId))?.name ?? null : null,
+          prompt: content,
+          providerId: chatSession.providerId,
+          workspaceName: workspace.name,
+        });
         const usageSummary = await store.getUsageSummary(workspace.id);
         if (!usageSummary) {
           throwApiError(request, 500, "usage_missing", "Usage summary could not be computed.");
         }
 
+        const forecastCostCents = Math.max(usageSummary.settledCostCents, usageSummary.estimatedCostCents);
+        const forecastTokens = Math.max(usageSummary.settledTokens, usageSummary.estimatedTokens);
+
         const budget = checkBudget({
           dailyBudgetCents: usageSummary.dailyBudgetCents,
           dailyTokenLimit: usageSummary.dailyTokenLimit,
-          estimatedCostCents: Math.ceil(estimate.estimatedTotalTokens / 1000),
-          estimatedTokens: estimate.estimatedTotalTokens,
-          settledCostCents: usageSummary.settledCostCents,
-          settledTokens: usageSummary.settledTokens,
+          estimatedCostCents: estimate.estimatedCostCents,
+          estimatedTokens: estimate.estimate.estimatedTotalTokens,
+          settledCostCents: forecastCostCents,
+          settledTokens: forecastTokens,
         });
         if (!budget.allowed) {
           throwApiError(request, 402, "quota_exceeded", "Daily workspace limit would be exceeded.", budget);
@@ -1115,7 +1189,7 @@ export async function buildServer(configInput?: AppConfig) {
 
         const risk = calculateRiskScore({
           concurrentJobs: await store.countActiveJobs(workspace.id),
-          estimatedTokens: estimate.estimatedTotalTokens,
+          estimatedTokens: estimate.estimate.estimatedTotalTokens,
           isStepUpFresh: Boolean(
             auth.session.stepUpUntil && Date.parse(auth.session.stepUpUntil) > Date.now(),
           ),
@@ -1144,13 +1218,16 @@ export async function buildServer(configInput?: AppConfig) {
 
         const usageEntry = await store.createUsageEntry({
           category: "chat",
-          estimateCostCents: Math.ceil(estimate.estimatedTotalTokens / 1000),
-          estimateTokens: estimate.estimatedTotalTokens,
+          estimateCostCents: estimate.estimatedCostCents,
+          estimateTokens: estimate.estimate.estimatedTotalTokens,
           jobId: null,
           metadata: {
-            estimateConfidence: estimate.confidence,
-            estimatedInputTokens: estimate.estimatedInputTokens,
-            estimatedOutputTokens: estimate.estimatedOutputTokens,
+            billingBasis: estimate.billingBasis,
+            estimateConfidence: estimate.estimate.confidence,
+            estimatedInputTokens: estimate.estimate.estimatedInputTokens,
+            estimatedOutputTokens: estimate.estimate.estimatedOutputTokens,
+            meterKind: estimate.meterKind,
+            pricingVersion: estimate.pricingVersion,
             settlementSource: "pending_provider",
           },
           modelId: chatSession.modelId,
@@ -1191,6 +1268,322 @@ export async function buildServer(configInput?: AppConfig) {
     return response;
   });
 
+  app.get("/v1/terminal/sessions", async (request) => {
+    await authenticate(request);
+    const workspaceId = getQueryParam(request, "workspaceId");
+    await requireWorkspace(request, workspaceId);
+    const includeArchived = getQueryParam(request, "includeArchived", "false") === "true";
+    const requestedLimit = Number.parseInt(getQueryParam(request, "limit", "30"), 10);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 100) : 30;
+
+    return {
+      terminalSessions: await store.listTerminalSessions(workspaceId, {
+        includeArchived,
+        limit,
+      }),
+    };
+  });
+
+  app.post("/v1/terminal/sessions", async (request) => {
+    await authenticate(request);
+    const body = parseBody(request.body, {
+      workspaceId: "workspaceId",
+    });
+    const workspaceId = String(body.workspaceId);
+    const projectId =
+      typeof (body as Record<string, unknown>).projectId === "string"
+        ? String((body as Record<string, unknown>).projectId)
+        : null;
+    const requestedTitle =
+      typeof (body as Record<string, unknown>).title === "string"
+        ? String((body as Record<string, unknown>).title).trim()
+        : "";
+
+    await requireWorkspace(request, workspaceId);
+    const project = projectId ? await store.getProject(projectId) : null;
+    if (projectId && (!project || project.workspaceId !== workspaceId)) {
+      throwApiError(request, 404, "project_not_found", "Project does not exist.");
+    }
+
+    const response = await withIdempotency(
+      request,
+      `terminal-session:${workspaceId}`,
+      body,
+      async () => {
+        const existingSessions = await store.listTerminalSessions(workspaceId, { includeArchived: true, limit: 100 });
+        const title = requestedTitle || (project ? `${project.name} terminal` : `Terminal ${existingSessions.length + 1}`);
+        const terminalSession = await store.createTerminalSession({
+          projectId,
+          title,
+          workspaceId,
+        });
+
+        await store.appendEvent({
+          workspaceId,
+          entityId: terminalSession.id,
+          entityType: "terminal_session",
+          eventType: "terminal.session_created",
+          payload: {
+            projectId: terminalSession.projectId,
+            status: terminalSession.status,
+            title: terminalSession.title,
+          },
+        });
+
+        return { terminalSession };
+      },
+    );
+
+    return response;
+  });
+
+  app.get("/v1/terminal/sessions/:id", async (request) => {
+    await authenticate(request);
+    const terminalSession = await store.getTerminalSession(getRouteParam(request, "id"));
+    if (!terminalSession) {
+      throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
+    }
+    await requireWorkspace(request, terminalSession.workspaceId);
+
+    return {
+      currentJob: terminalSession.currentJobId ? await store.getJob(terminalSession.currentJobId) : null,
+      jobs: await store.listJobsByTerminalSession(terminalSession.id, 40),
+      terminalSession,
+    };
+  });
+
+  app.patch("/v1/terminal/sessions/:id", async (request) => {
+    await authenticate(request);
+    const terminalSession = await store.getTerminalSession(getRouteParam(request, "id"));
+    if (!terminalSession) {
+      throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
+    }
+    await requireWorkspace(request, terminalSession.workspaceId);
+
+    const body =
+      request.body && typeof request.body === "object" && !Array.isArray(request.body)
+        ? (request.body as Record<string, unknown>)
+        : {};
+    const title = typeof body.title === "string" ? body.title.trim() : undefined;
+    const projectId = typeof body.projectId === "string" ? body.projectId : undefined;
+
+    if ((title !== undefined && !title) || (projectId !== undefined && !projectId.trim())) {
+      throwApiError(request, 400, "terminal_session_invalid", "Terminal session updates must contain non-empty values.");
+    }
+
+    const activeJob = terminalSession.currentJobId ? await store.getJob(terminalSession.currentJobId) : null;
+    const hasActiveCommand =
+      activeJob && !["succeeded", "failed", "canceled", "timed_out", "blocked_by_policy"].includes(activeJob.status);
+    if (projectId !== undefined && hasActiveCommand) {
+      throwApiError(
+        request,
+        409,
+        "terminal_session_busy",
+        "Retargeting a terminal tab is only supported when it is idle.",
+      );
+    }
+
+    let nextProjectId = terminalSession.projectId;
+    if (projectId !== undefined) {
+      const nextProject = await store.getProject(projectId);
+      if (!nextProject || nextProject.workspaceId !== terminalSession.workspaceId) {
+        throwApiError(request, 404, "project_not_found", "Project does not exist.");
+      }
+      nextProjectId = nextProject.id;
+    }
+
+    const updated = await store.updateTerminalSession(terminalSession.id, {
+      projectId: nextProjectId,
+      title: title ?? terminalSession.title,
+    });
+    if (!updated) {
+      throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
+    }
+
+    await store.appendEvent({
+      workspaceId: updated.workspaceId,
+      entityId: updated.id,
+      entityType: "terminal_session",
+      eventType: "terminal.session_updated",
+      payload: {
+        projectId: updated.projectId,
+        status: updated.status,
+        title: updated.title,
+      },
+    });
+
+    return { terminalSession: updated };
+  });
+
+  app.post("/v1/terminal/sessions/:id/archive", async (request) => {
+    await authenticate(request);
+    const terminalSession = await store.getTerminalSession(getRouteParam(request, "id"));
+    if (!terminalSession) {
+      throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
+    }
+    await requireWorkspace(request, terminalSession.workspaceId);
+
+    const activeJob = terminalSession.currentJobId ? await store.getJob(terminalSession.currentJobId) : null;
+    if (activeJob && !["succeeded", "failed", "canceled", "timed_out", "blocked_by_policy"].includes(activeJob.status)) {
+      throwApiError(
+        request,
+        409,
+        "terminal_session_busy",
+        "Terminal tabs can only be archived after the active command finishes or is canceled.",
+      );
+    }
+
+    const archived = await store.updateTerminalSession(terminalSession.id, {
+      currentJobId: null,
+      status: "archived",
+    });
+    if (!archived) {
+      throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
+    }
+
+    await store.appendEvent({
+      workspaceId: archived.workspaceId,
+      entityId: archived.id,
+      entityType: "terminal_session",
+      eventType: "terminal.session_updated",
+      payload: {
+        status: archived.status,
+      },
+    });
+
+    return { terminalSession: archived };
+  });
+
+  app.post("/v1/terminal/sessions/:id/commands", async (request) => {
+    const auth = await authenticate(request);
+    const terminalSession = await store.getTerminalSession(getRouteParam(request, "id"));
+    if (!terminalSession) {
+      throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
+    }
+    await requireWorkspace(request, terminalSession.workspaceId);
+    if (terminalSession.status === "archived") {
+      throwApiError(request, 409, "terminal_session_archived", "Archived terminal tabs cannot accept new commands.");
+    }
+
+    const body = parseBody(request.body, {
+      command: "command",
+    });
+    const command = String(body.command);
+    const requestedProjectId =
+      typeof (body as Record<string, unknown>).projectId === "string"
+        ? String((body as Record<string, unknown>).projectId)
+        : terminalSession.projectId;
+    const targetProject = requestedProjectId ? await store.getProject(requestedProjectId) : null;
+    if (requestedProjectId && (!targetProject || targetProject.workspaceId !== terminalSession.workspaceId)) {
+      throwApiError(request, 404, "project_not_found", "Project does not exist.");
+    }
+
+    const classification = classifyCommand(command, getCommandClassificationOptions());
+    if (!classification.allowed) {
+      await store.createRiskEvent({
+        action: "block",
+        reason: classification.reason ?? "Command blocked.",
+        score: 90,
+        severity: "high",
+        userId: auth.user.id,
+        workspaceId: terminalSession.workspaceId,
+      });
+      throwApiError(request, 403, "policy_blocked", classification.reason ?? "Command blocked.");
+    }
+
+    if (classification.requiresApproval) {
+      ensureStepUp(request);
+    }
+
+    return withIdempotency(
+      request,
+      `terminal-command:${terminalSession.id}`,
+      {
+        command,
+        projectId: requestedProjectId ?? null,
+      },
+      async () => {
+        const reservedJobId = `job_${randomUUID()}`;
+        const acceptedAt = new Date().toISOString();
+        const reservedSession = await store.reserveTerminalSessionCommand({
+          currentJobId: reservedJobId,
+          lastCommandAt: acceptedAt,
+          projectId: requestedProjectId ?? null,
+          terminalSessionId: terminalSession.id,
+        });
+        if (!reservedSession) {
+          throwApiError(
+            request,
+            409,
+            "terminal_session_busy",
+            "This terminal tab already has an active command. Open another tab or wait for it to finish.",
+          );
+        }
+
+        let jobResponse;
+        try {
+          jobResponse = await createJobMutation({
+            auth,
+            body: {
+              command,
+              projectId: requestedProjectId,
+              workspaceId: terminalSession.workspaceId,
+            },
+            category: "run",
+            command,
+            jobId: reservedJobId,
+            request,
+            terminalSessionId: terminalSession.id,
+            type: "sandbox_command",
+            workspaceId: terminalSession.workspaceId,
+          });
+        } catch (error) {
+          await store.updateTerminalSession(terminalSession.id, {
+            currentJobId: null,
+            status: "idle",
+            updatedAt: new Date().toISOString(),
+          });
+          throw error;
+        }
+
+        await store.appendEvent({
+          workspaceId: terminalSession.workspaceId,
+          entityId: terminalSession.id,
+          entityType: "terminal_session",
+          eventType: "terminal.command_accepted",
+          payload: {
+            command,
+            jobId: reservedJobId,
+            projectId: requestedProjectId ?? null,
+            status: reservedSession.status,
+          },
+        });
+
+        return {
+          ...jobResponse,
+          terminalSession: reservedSession,
+        };
+      },
+    );
+  });
+
+  app.get("/v1/terminal/sessions/:id/events", async (request) => {
+    await authenticate(request);
+    const terminalSession = await store.getTerminalSession(getRouteParam(request, "id"));
+    if (!terminalSession) {
+      throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
+    }
+    await requireWorkspace(request, terminalSession.workspaceId);
+    const cursor = Number(getQueryParam(request, "cursor", "-1"));
+
+    return {
+      currentJob: terminalSession.currentJobId ? await store.getJob(terminalSession.currentJobId) : null,
+      events: await store.listEvents("terminal_session", terminalSession.id, Number.isNaN(cursor) ? -1 : cursor),
+      jobs: await store.listJobsByTerminalSession(terminalSession.id, 40),
+      terminalSession,
+    };
+  });
+
   app.post("/v1/runs", async (request) => {
     const auth = await authenticate(request);
     const body = parseBody(request.body, {
@@ -1202,7 +1595,7 @@ export async function buildServer(configInput?: AppConfig) {
     await requireWorkspace(request, workspaceId);
 
     const command = String(body.command);
-    const classification = classifyCommand(command);
+    const classification = classifyCommand(command, getCommandClassificationOptions());
     if (!classification.allowed) {
       await store.createRiskEvent({
         action: "block",
@@ -1312,6 +1705,13 @@ export async function buildServer(configInput?: AppConfig) {
         finishedAt: new Date().toISOString(),
         status: "canceled",
       });
+      if (job.terminalSessionId) {
+        await store.updateTerminalSession(job.terminalSessionId, {
+          currentJobId: null,
+          status: "idle",
+          updatedAt: updated?.finishedAt ?? updated?.updatedAt,
+        });
+      }
       await store.appendEvent({
         workspaceId: job.workspaceId,
         entityId: job.id,
@@ -1326,6 +1726,38 @@ export async function buildServer(configInput?: AppConfig) {
         eventType: "job.canceled",
         payload: { status: "canceled" },
       });
+      if (job.terminalSessionId) {
+        await store.appendEvent({
+          workspaceId: job.workspaceId,
+          entityId: job.terminalSessionId,
+          entityType: "terminal_session",
+          eventType: "terminal.cancel_requested",
+          payload: {
+            jobId: job.id,
+            status: "canceled",
+          },
+        });
+        await store.appendEvent({
+          workspaceId: job.workspaceId,
+          entityId: job.terminalSessionId,
+          entityType: "terminal_session",
+          eventType: "terminal.command_finished",
+          payload: {
+            jobId: job.id,
+            status: "canceled",
+          },
+        });
+        await store.appendEvent({
+          workspaceId: job.workspaceId,
+          entityId: job.terminalSessionId,
+          entityType: "terminal_session",
+          eventType: "terminal.session_updated",
+          payload: {
+            currentJobId: null,
+            status: "idle",
+          },
+        });
+      }
       return { job: updated };
     }
 
@@ -1380,6 +1812,19 @@ export async function buildServer(configInput?: AppConfig) {
         status: updated?.status ?? "canceling",
       },
     });
+    if (job.terminalSessionId) {
+      await store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityId: job.terminalSessionId,
+        entityType: "terminal_session",
+        eventType: "terminal.cancel_requested",
+        payload: {
+          cancelRequestedAt,
+          jobId: job.id,
+          status: updated?.status ?? "canceling",
+        },
+      });
+    }
     return { job: updated };
   });
 
@@ -1871,7 +2316,10 @@ export async function buildServer(configInput?: AppConfig) {
       return;
     }
 
-    const subscriptions = new Map<string, { cursor: number; entityId: string; entityType: "chat_session" | "job" | "notification" }>();
+    const subscriptions = new Map<
+      string,
+      { cursor: number; entityId: string; entityType: "chat_session" | "job" | "notification" | "terminal_session" }
+    >();
     const poll = setInterval(async () => {
       for (const [key, value] of subscriptions) {
         const events = await store.listEvents(value.entityType, value.entityId, value.cursor);
@@ -1890,7 +2338,7 @@ export async function buildServer(configInput?: AppConfig) {
         const message = JSON.parse(buffer.toString("utf8")) as {
           cursor?: number;
           entityId?: string;
-          entityType?: "chat_session" | "job" | "notification";
+          entityType?: "chat_session" | "job" | "notification" | "terminal_session";
           type?: string;
         };
 
@@ -1922,7 +2370,9 @@ export async function buildServer(configInput?: AppConfig) {
     body: Record<string, unknown>;
     category: "run" | "build" | "deploy";
     command?: string;
+    jobId?: string;
     request: FastifyRequest;
+    terminalSessionId?: string | null;
     type: "sandbox_command" | "build" | "deploy";
     workspaceId: string;
   }) {
@@ -1936,25 +2386,65 @@ export async function buildServer(configInput?: AppConfig) {
           throwApiError(input.request, 500, "usage_missing", "Usage summary could not be computed.");
         }
 
-        const estimateCostCents = input.type === "deploy" ? 25 : input.type === "build" ? 12 : 2;
-        const estimateTokenCount = Math.max(JSON.stringify(input.body).length / 4, 64);
+        const projectId = typeof input.body.projectId === "string" ? String(input.body.projectId) : null;
+        const project = projectId ? await store.getProject(projectId) : null;
+        const scopedProject = project && project.workspaceId === input.workspaceId ? project : null;
+
+        if (input.type === "build" || input.type === "deploy") {
+          if (!scopedProject) {
+            throwApiError(input.request, 404, "project_not_found", "Project does not exist.");
+          }
+
+          const capability = getProjectArtifactCapability(scopedProject.type);
+          const action = input.type === "build" ? "build" : "deploy";
+          const actionSupported = input.type === "build" ? capability.buildSupported : capability.deploySupported;
+          if (!actionSupported) {
+            throwApiError(
+              input.request,
+              409,
+              "project_type_unsupported",
+              input.type === "build"
+                ? "Only website projects can build mobile preview artifacts right now."
+                : "Only website projects can create deploy artifacts right now.",
+              {
+                action,
+                projectId: scopedProject.id,
+                projectType: scopedProject.type,
+                supportDetail: capability.detail,
+                supportedProjectTypes: ["website"],
+              },
+            );
+          }
+        }
+
+        const projectFiles = scopedProject ? await store.listProjectFiles(scopedProject.id) : [];
+        const usageEstimate =
+          input.type === "sandbox_command"
+            ? estimateTerminalCommandUsage(input.command ?? "")
+            : input.type === "build"
+              ? estimateBuildUsage(projectFiles)
+              : estimateDeployUsage(projectFiles);
+        const forecastCostCents = Math.max(usageSummary.settledCostCents, usageSummary.estimatedCostCents);
+        const forecastTokens = Math.max(usageSummary.settledTokens, usageSummary.estimatedTokens);
 
         const budget = checkBudget({
           dailyBudgetCents: usageSummary.dailyBudgetCents,
           dailyTokenLimit: usageSummary.dailyTokenLimit,
-          estimatedCostCents: estimateCostCents,
-          estimatedTokens: estimateTokenCount,
-          settledCostCents: usageSummary.settledCostCents,
-          settledTokens: usageSummary.settledTokens,
+          estimatedCostCents: usageEstimate.estimateCostCents,
+          estimatedTokens: usageEstimate.estimateTokens,
+          settledCostCents: forecastCostCents,
+          settledTokens: forecastTokens,
         });
         if (!budget.allowed) {
           throwApiError(input.request, 402, "quota_exceeded", "Daily workspace limit would be exceeded.", budget);
         }
 
         const risk = calculateRiskScore({
-          commandClassification: input.command ? classifyCommand(input.command) : undefined,
+          commandClassification: input.command
+            ? classifyCommand(input.command, getCommandClassificationOptions())
+            : undefined,
           concurrentJobs: await store.countActiveJobs(input.workspaceId),
-          estimatedTokens: estimateTokenCount,
+          estimatedTokens: usageEstimate.estimateTokens,
           isStepUpFresh: Boolean(
             input.auth.session.stepUpUntil && Date.parse(input.auth.session.stepUpUntil) > Date.now(),
           ),
@@ -1977,11 +2467,14 @@ export async function buildServer(configInput?: AppConfig) {
 
         const usageEntry = await store.createUsageEntry({
           category: input.category,
-          estimateCostCents,
-          estimateTokens: estimateTokenCount,
+          estimateCostCents: usageEstimate.estimateCostCents,
+          estimateTokens: usageEstimate.estimateTokens,
           jobId: null,
           metadata: {
-            estimateConfidence: "medium",
+            billingBasis: usageEstimate.billingBasis,
+            estimateConfidence: usageEstimate.estimateConfidence,
+            meterKind: usageEstimate.meterKind,
+            pricingVersion: usageEstimate.pricingVersion,
             settlementSource: input.type === "sandbox_command" ? "execution_measured" : "internal_fixed",
           },
           userId: input.auth.user.id,
@@ -1992,14 +2485,15 @@ export async function buildServer(configInput?: AppConfig) {
           input.type === "sandbox_command" ? createDenyAllExecutionPolicy("mobile_run_default") : null;
         const job = await store.createJob({
           command: input.command ?? null,
+          id: input.jobId,
           idempotencyKey: getIdempotencyKey(input.request),
           payload: {
             ...(executionPolicy ? { executionPolicy } : {}),
             usageEntryId: usageEntry.id,
           },
-          projectId:
-            typeof input.body.projectId === "string" ? String(input.body.projectId) : null,
+          projectId: scopedProject?.id ?? null,
           requestedBy: input.auth.user.id,
+          terminalSessionId: input.terminalSessionId ?? null,
           type: input.type,
           workspaceId: input.workspaceId,
         });
@@ -2065,10 +2559,12 @@ export async function buildServer(configInput?: AppConfig) {
 
     const pendingEntries = entries.filter((entry) => entry.status === "estimated");
     const settledEntries = entries.filter((entry) => entry.status === "settled");
-    const budgetRemainingCents = summary ? Math.max(summary.dailyBudgetCents - summary.settledCostCents, 0) : 0;
-    const tokensRemaining = summary ? Math.max(summary.dailyTokenLimit - summary.settledTokens, 0) : 0;
-    const budgetRatio = summary && summary.dailyBudgetCents > 0 ? summary.settledCostCents / summary.dailyBudgetCents : 0;
-    const tokenRatio = summary && summary.dailyTokenLimit > 0 ? summary.settledTokens / summary.dailyTokenLimit : 0;
+    const forecastCostCents = Math.max(summary?.settledCostCents ?? 0, summary?.estimatedCostCents ?? 0);
+    const forecastTokens = Math.max(summary?.settledTokens ?? 0, summary?.estimatedTokens ?? 0);
+    const budgetRemainingCents = summary ? Math.max(summary.dailyBudgetCents - forecastCostCents, 0) : 0;
+    const tokensRemaining = summary ? Math.max(summary.dailyTokenLimit - forecastTokens, 0) : 0;
+    const budgetRatio = summary && summary.dailyBudgetCents > 0 ? forecastCostCents / summary.dailyBudgetCents : 0;
+    const tokenRatio = summary && summary.dailyTokenLimit > 0 ? forecastTokens / summary.dailyTokenLimit : 0;
 
     return {
       breakdown,

@@ -35,6 +35,9 @@ export type Role = z.infer<typeof roleSchema>;
 export const workspaceStatusSchema = z.enum(["active", "suspended"]);
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 
+export const terminalSessionStatusSchema = z.enum(["idle", "running", "archived"]);
+export type TerminalSessionStatus = z.infer<typeof terminalSessionStatusSchema>;
+
 export const jobTypeSchema = z.enum(["chat_turn", "sandbox_command", "build", "deploy"]);
 export type JobType = z.infer<typeof jobTypeSchema>;
 
@@ -81,6 +84,12 @@ export const eventTypeSchema = z.enum([
   "usage.updated",
   "notification.created",
   "policy.blocked",
+  "terminal.session_created",
+  "terminal.session_updated",
+  "terminal.command_accepted",
+  "terminal.output",
+  "terminal.command_finished",
+  "terminal.cancel_requested",
 ]);
 export type EventType = z.infer<typeof eventTypeSchema>;
 
@@ -197,6 +206,19 @@ export const chatSessionSchema = z.object({
 });
 export type ChatSession = z.infer<typeof chatSessionSchema>;
 
+export const terminalSessionSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  projectId: z.string().nullable(),
+  title: z.string(),
+  status: terminalSessionStatusSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  lastCommandAt: z.string().nullable(),
+  currentJobId: z.string().nullable(),
+});
+export type TerminalSession = z.infer<typeof terminalSessionSchema>;
+
 export const messageRoleSchema = z.enum(["system", "user", "assistant", "tool"]);
 export type MessageRole = z.infer<typeof messageRoleSchema>;
 
@@ -236,6 +258,7 @@ export const jobSchema = z.object({
   workspaceId: z.string(),
   projectId: z.string().nullable(),
   chatSessionId: z.string().nullable(),
+  terminalSessionId: z.string().nullable(),
   type: jobTypeSchema,
   status: jobStatusSchema,
   approvalState: approvalStateSchema,
@@ -261,7 +284,7 @@ export const streamEventSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
   entityId: z.string(),
-  entityType: z.enum(["chat_session", "job", "notification"]),
+  entityType: z.enum(["chat_session", "job", "notification", "terminal_session"]),
   seq: z.number().int().nonnegative(),
   eventType: eventTypeSchema,
   createdAt: z.string(),
@@ -289,12 +312,13 @@ export type UsageLedgerEntry = z.infer<typeof usageLedgerEntrySchema>;
 
 export const notificationRoutePayloadSchema = z.object({
   path: z.string().optional(),
-  screen: z.enum(["usage", "inbox", "runs", "chat", "project", "more"]).optional(),
+  screen: z.enum(["usage", "inbox", "runs", "terminal", "chat", "project", "more"]).optional(),
   workspaceId: z.string().optional(),
-  entityType: z.enum(["job", "workspace", "chat_session", "notification"]).optional(),
+  entityType: z.enum(["job", "workspace", "chat_session", "terminal_session", "notification"]).optional(),
   entityId: z.string().optional(),
   jobId: z.string().optional(),
   chatSessionId: z.string().optional(),
+  terminalSessionId: z.string().optional(),
   projectId: z.string().optional(),
   notificationId: z.string().optional(),
 });
@@ -307,7 +331,7 @@ export const notificationSchema = z.object({
   title: z.string(),
   body: z.string(),
   kind: z.enum(["job", "usage", "policy", "security"]),
-  entityType: z.enum(["job", "workspace", "chat_session"]),
+  entityType: z.enum(["job", "workspace", "chat_session", "terminal_session"]),
   entityId: z.string(),
   readAt: z.string().nullable(),
   createdAt: z.string(),

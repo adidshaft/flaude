@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import type {
   ChatMessage,
+  ProjectFile,
   ProviderCredentialSource,
   ProviderId,
   ProviderModel,
@@ -55,7 +56,7 @@ export type RuntimeChatRequest = {
   providerId: ProviderId;
   modelId: string;
   prompt: string;
-  history: ChatMessage[];
+  history: Array<Pick<ChatMessage, "content" | "role">>;
   workspaceName: string;
   projectName?: string | null;
 };
@@ -73,6 +74,21 @@ export type RuntimeChatResult = {
     providerRequestId: string | null;
     settlementSource: "provider_reported" | "estimated_fallback";
   };
+};
+
+export type PricingMeterKind =
+  | "chat_tokens"
+  | "terminal_wall_time"
+  | "build_static_preview"
+  | "deploy_artifact";
+
+export type PricingEstimate = {
+  billingBasis: "execution_measured" | "internal_fixed" | "provider_settled";
+  estimateConfidence: TokenEstimate["confidence"];
+  estimateCostCents: number;
+  estimateTokens: number;
+  meterKind: PricingMeterKind;
+  pricingVersion: string;
 };
 
 const MODEL_CATALOG: ProviderModel[] = [
@@ -150,11 +166,34 @@ const MODEL_CATALOG: ProviderModel[] = [
   },
 ];
 
-const COST_RATES_PER_1K_TOKENS_CENTS: Record<string, number> = {
+export const PRICING_VERSION = "2026-04-01";
+
+const CHAT_COST_RATES_PER_1K_TOKENS_CENTS: Record<string, number> = {
   "mock/ship-fast": 1,
   "openai/gpt-5.4": 8,
   "anthropic/claude-sonnet": 7,
   "google/gemini-2.5-pro": 5,
+};
+
+const DEFAULT_CHAT_RATE_PER_1K_TOKENS_CENTS = 3;
+
+const TERMINAL_EXECUTION_PRICING = {
+  billingBasis: "execution_measured" as const,
+  centsPer15SecondBlock: 1,
+  defaultEstimatedDurationMs: 30_000,
+  meterKind: "terminal_wall_time" as const,
+};
+
+const BUILD_STATIC_PREVIEW_PRICING = {
+  billingBasis: "internal_fixed" as const,
+  fixedCostCents: 12,
+  meterKind: "build_static_preview" as const,
+};
+
+const DEPLOY_ARTIFACT_PRICING = {
+  billingBasis: "internal_fixed" as const,
+  fixedCostCents: 25,
+  meterKind: "deploy_artifact" as const,
 };
 
 const DEFAULT_LIVE_PROVIDER_ALLOWLIST: ProviderId[] = ["openai"];
@@ -412,7 +451,84 @@ export function estimateTokens(parts: string[], reservedOutput = 900): TokenEsti
   };
 }
 
-export function compactConversation(messages: ChatMessage[], limit = 10) {
+export function getChatRatePer1kTokensCents(modelId: string) {
+  return CHAT_COST_RATES_PER_1K_TOKENS_CENTS[modelId] ?? DEFAULT_CHAT_RATE_PER_1K_TOKENS_CENTS;
+}
+
+export function priceChatTokens(modelId: string, totalTokens: number) {
+  return Math.ceil((Math.max(totalTokens, 0) / 1000) * getChatRatePer1kTokensCents(modelId));
+}
+
+export function estimateChatRequestUsage(request: RuntimeChatRequest) {
+  const prompt = buildRuntimePrompt(request);
+  const estimate = estimateTokens([prompt]);
+
+  return {
+    billingBasis: "provider_settled" as const,
+    estimate,
+    estimatedCostCents: priceChatTokens(request.modelId, estimate.estimatedTotalTokens),
+    meterKind: "chat_tokens" as const,
+    pricingVersion: PRICING_VERSION,
+    prompt,
+  };
+}
+
+function calculateCommandTokenEstimate(command: string) {
+  return Math.max(command.length * 2, 32);
+}
+
+function calculateProjectFileTokenEstimate(files: ProjectFile[]) {
+  return Math.max(Math.ceil(files.reduce((sum, file) => sum + file.content.length, 0) / 4), 64);
+}
+
+function calculateExecutionCostCents(durationMs: number) {
+  return Math.max(1, Math.ceil(Math.max(durationMs, 0) / 15_000) * TERMINAL_EXECUTION_PRICING.centsPer15SecondBlock);
+}
+
+export function estimateTerminalCommandUsage(command: string): PricingEstimate {
+  return {
+    billingBasis: TERMINAL_EXECUTION_PRICING.billingBasis,
+    estimateConfidence: "medium",
+    estimateCostCents: calculateExecutionCostCents(TERMINAL_EXECUTION_PRICING.defaultEstimatedDurationMs),
+    estimateTokens: calculateCommandTokenEstimate(command),
+    meterKind: TERMINAL_EXECUTION_PRICING.meterKind,
+    pricingVersion: PRICING_VERSION,
+  };
+}
+
+export function settleTerminalCommandUsage(command: string, durationMs: number) {
+  return {
+    actualCostCents: calculateExecutionCostCents(durationMs),
+    actualTokens: calculateCommandTokenEstimate(command),
+    billingBasis: TERMINAL_EXECUTION_PRICING.billingBasis,
+    meterKind: TERMINAL_EXECUTION_PRICING.meterKind,
+    pricingVersion: PRICING_VERSION,
+  };
+}
+
+export function estimateBuildUsage(files: ProjectFile[]): PricingEstimate {
+  return {
+    billingBasis: BUILD_STATIC_PREVIEW_PRICING.billingBasis,
+    estimateConfidence: "high",
+    estimateCostCents: BUILD_STATIC_PREVIEW_PRICING.fixedCostCents,
+    estimateTokens: calculateProjectFileTokenEstimate(files),
+    meterKind: BUILD_STATIC_PREVIEW_PRICING.meterKind,
+    pricingVersion: PRICING_VERSION,
+  };
+}
+
+export function estimateDeployUsage(files: ProjectFile[]): PricingEstimate {
+  return {
+    billingBasis: DEPLOY_ARTIFACT_PRICING.billingBasis,
+    estimateConfidence: "high",
+    estimateCostCents: DEPLOY_ARTIFACT_PRICING.fixedCostCents,
+    estimateTokens: calculateProjectFileTokenEstimate(files),
+    meterKind: DEPLOY_ARTIFACT_PRICING.meterKind,
+    pricingVersion: PRICING_VERSION,
+  };
+}
+
+export function compactConversation(messages: Array<Pick<ChatMessage, "content" | "role">>, limit = 10) {
   const keep = messages.slice(-limit);
   const summaryNeeded = messages.length > limit;
   return {
@@ -449,8 +565,9 @@ export async function streamChatResponse(
   onDelta: (chunk: string) => Promise<void> | void,
   credentialInput: ProviderCredentialInput = {},
 ): Promise<RuntimeChatResult> {
-  const prompt = buildRuntimePrompt(request);
-  const estimate = estimateTokens([prompt]);
+  const pricedEstimate = estimateChatRequestUsage(request);
+  const prompt = pricedEstimate.prompt;
+  const estimate = pricedEstimate.estimate;
   const catalog = getModelCatalog(config, credentialInput);
   const model = catalog.find(
     (entry) => entry.providerId === request.providerId && entry.modelId === request.modelId,
@@ -476,9 +593,8 @@ export async function streamChatResponse(
   const actualInputTokens = result.usage?.actualInputTokens ?? estimate.estimatedInputTokens;
   const actualOutputTokens = result.usage?.actualOutputTokens ?? Math.ceil(result.content.length / 4);
   const actualTotalTokens = result.usage?.actualTotalTokens ?? actualInputTokens + actualOutputTokens;
-  const ratePer1k = COST_RATES_PER_1K_TOKENS_CENTS[model.modelId] ?? 3;
-  const estimatedCostCents = Math.ceil((estimate.estimatedTotalTokens / 1000) * ratePer1k);
-  const actualCostCents = Math.ceil((actualTotalTokens / 1000) * ratePer1k);
+  const estimatedCostCents = pricedEstimate.estimatedCostCents;
+  const actualCostCents = priceChatTokens(model.modelId, actualTotalTokens);
 
   return {
     content: result.content.trim(),

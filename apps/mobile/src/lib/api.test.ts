@@ -327,6 +327,117 @@ describe("mobile api delivery history", () => {
     expect(result.providerKeys[0]?.updatedAt).toBe("2026-03-31T00:05:00.000Z");
   });
 
+  it("fetches terminal sessions for the selected workspace", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        terminalSessions: [
+          {
+            createdAt: "2026-04-01T00:00:00.000Z",
+            currentJobId: "job_1",
+            id: "terminal_1",
+            lastCommandAt: "2026-04-01T00:01:00.000Z",
+            projectId: "project_1",
+            status: "running",
+            title: "Project terminal",
+            updatedAt: "2026-04-01T00:01:00.000Z",
+            workspaceId: "workspace_1",
+          },
+        ],
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.fetchTerminalSessions("workspace_1", { includeArchived: true, limit: 7 });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/terminal/sessions?workspaceId=workspace_1&includeArchived=true&limit=7",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+      }),
+    );
+    expect(result.terminalSessions[0]?.status).toBe("running");
+  });
+
+  it("submits a command to a terminal session with an idempotency key", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        job: {
+          approvalState: "not_required",
+          attemptCount: 0,
+          chatSessionId: null,
+          command: "git status",
+          createdAt: "2026-04-01T00:01:00.000Z",
+          errorCode: null,
+          errorMessage: null,
+          finishedAt: null,
+          id: "job_1",
+          lastHeartbeatAt: null,
+          leaseExpiresAt: null,
+          leaseOwner: null,
+          modelId: null,
+          payload: {},
+          projectId: "project_1",
+          providerId: null,
+          requestedBy: "user_1",
+          startedAt: null,
+          status: "queued",
+          terminalSessionId: "terminal_1",
+          type: "sandbox_command",
+          updatedAt: "2026-04-01T00:01:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        terminalSession: {
+          createdAt: "2026-04-01T00:00:00.000Z",
+          currentJobId: "job_1",
+          id: "terminal_1",
+          lastCommandAt: "2026-04-01T00:01:00.000Z",
+          projectId: "project_1",
+          status: "running",
+          title: "Project terminal",
+          updatedAt: "2026-04-01T00:01:00.000Z",
+          workspaceId: "workspace_1",
+        },
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.sendTerminalCommand(
+      "terminal_1",
+      {
+        command: "git status",
+        projectId: "project_1",
+      },
+      "terminal_cmd_1",
+    );
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/terminal/sessions/terminal_1/commands",
+      expect.objectContaining({
+        body: JSON.stringify({
+          command: "git status",
+          projectId: "project_1",
+        }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+          "Idempotency-Key": "terminal_cmd_1",
+        }),
+        method: "POST",
+      }),
+    );
+    expect(result.job.terminalSessionId).toBe("terminal_1");
+    expect(result.terminalSession.currentJobId).toBe("job_1");
+  });
+
   it("revokes a workspace provider key", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: async () => ({
@@ -582,5 +693,40 @@ describe("mobile api delivery history", () => {
       }),
     );
     expect(result.url).toBe("https://api.example/v1/artifacts/artifact_1/content?previewToken=preview-token-1");
+  });
+
+  it("parses successful auth responses only once", async () => {
+    const json = vi.fn().mockResolvedValue({
+      currentWorkspaceId: "workspace_1",
+      tokens: {
+        accessToken: "access-token-next",
+        refreshToken: "refresh-token-next",
+        sessionId: "session_1",
+      },
+      user: {
+        email: "demo@flaude.app",
+        id: "user_1",
+        name: "Flaude Builder",
+        role: "owner",
+      },
+      workspaces: [{ id: "workspace_1", name: "Workspace", status: "active" }],
+    });
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json,
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.login({
+      deviceId: "device_1",
+      email: "demo@flaude.app",
+      password: "mobile-first",
+    });
+
+    expect(result.tokens.sessionId).toBe("session_1");
+    expect(json).toHaveBeenCalledTimes(1);
   });
 });

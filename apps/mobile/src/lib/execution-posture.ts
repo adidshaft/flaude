@@ -9,7 +9,7 @@ export function getExecutionPostureLabel(health?: ExecutionHealth | null) {
   }
 
   if (health.adapterKind === "managed_vendor" && health.remoteServiceConfigured) {
-    return "remote sandbox";
+    return health.executorKind === "managed_vendor" ? "isolated sandbox" : "remote service";
   }
 
   if (health.adapterKind === "managed_vendor") {
@@ -156,7 +156,7 @@ export function getExecutionPostureTone(
   }
 
   if (health.adapterKind === "managed_vendor" && health.remoteServiceConfigured) {
-    return "success";
+    return health.executorKind === "managed_vendor" ? "success" : "warning";
   }
 
   if (health.adapterKind === "managed_vendor") {
@@ -172,10 +172,14 @@ export function getExecutionRuntimeDescription(health?: ApiHealth | null) {
   }
 
   if (health.execution.adapterKind === "managed_vendor" && health.execution.remoteServiceConfigured) {
-    const egress = health.execution.allowlistEgressSupported
-      ? "approved outbound access is available when the policy allows it."
-      : "Outbound access stays blocked by default in this setup.";
-    return `Commands run through the remote sandbox service. ${egress}`;
+    if (health.execution.executorKind === "managed_vendor") {
+      const egress = health.execution.allowlistEgressSupported
+        ? "Allowlisted outbound access can be enforced when the policy enables it."
+        : "This executor does not advertise allowlisted outbound access.";
+      return `Commands run through a remote isolated executor. ${egress}`;
+    }
+
+    return "Commands traverse the remote execution service, but the active executor is still local-process. Durable replay exists, yet outbound isolation is not guaranteed on this executor.";
   }
 
   if (health.execution.adapterKind === "managed_vendor") {
@@ -190,9 +194,13 @@ export function getRunScreenTitle(health?: ApiHealth | null) {
     return "Checking execution runtime";
   }
 
-  return health.execution.adapterKind === "managed_vendor" && health.execution.remoteServiceConfigured
-    ? "Remote sandbox commands"
-    : "Local fallback commands";
+  if (health.execution.adapterKind === "managed_vendor" && health.execution.remoteServiceConfigured) {
+    return health.execution.executorKind === "managed_vendor"
+      ? "Isolated sandbox commands"
+      : "Remote service commands";
+  }
+
+  return "Local fallback commands";
 }
 
 export function getRunErrorLabel(errorCode: string | null, status: string) {

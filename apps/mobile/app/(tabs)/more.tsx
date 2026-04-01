@@ -52,12 +52,15 @@ import {
 } from "../../src/lib/inbox";
 import { normalizeNotificationRegistrationState } from "../../src/lib/notification-registration";
 import { resolveNotificationRoute } from "../../src/lib/notification-routing";
+import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
 import { getProjectPreviewState, getProjectRelatedJobs } from "../../src/lib/project-detail";
 import {
   getProviderActionLabel,
   getProviderAvailabilityLabel,
   getProviderAvailabilityTone,
   getProviderBillingPostureLabel,
+  getProviderCapabilityBadges,
+  getProviderCapabilitySummary,
   getProviderCredentialPostureLabel,
   getProviderCredentialSourceLabel,
   getProviderRequestPathLabel,
@@ -66,6 +69,12 @@ import {
   getRuntimeModeLabel,
   summarizeProviderCatalog,
 } from "../../src/lib/provider-readiness";
+import {
+  getBillingChannelLabel,
+  getReleaseChannelLabel,
+  getReleasePostureConstraints,
+  getReleasePostureSummary,
+} from "../../src/lib/release-posture";
 import {
   assessStartupTiming,
   buildStartupDiagnosticsSnapshot,
@@ -675,8 +684,8 @@ export default function MoreScreen() {
           <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="secondary">
             Chat
           </ActionButton>
-          <ActionButton onPress={() => router.push("/(tabs)/runs")} size="compact" tone="secondary">
-            Runs
+          <ActionButton onPress={() => router.push("/(tabs)/terminal")} size="compact" tone="secondary">
+            Terminal
           </ActionButton>
         </InlineRow>
       </Card>
@@ -758,12 +767,13 @@ export default function MoreScreen() {
         {overviewProjects.map((project) => {
           const relatedJobs = getProjectRelatedJobs(project.id, jobs);
           const previewState = getProjectPreviewState(project, relatedJobs);
+          const projectSummary = getProjectSurfaceSummary(project);
           const latestProjectJob = relatedJobs[0] ?? null;
           return (
             <Card key={project.id}>
               <InlineRow>
                 <Pill tone={previewState.tone}>{previewState.label}</Pill>
-                <Pill tone="neutral">{project.type}</Pill>
+                <Pill tone={projectSummary.typeTone}>{projectSummary.typeLabel}</Pill>
               </InlineRow>
               <Heading level={3}>{project.name}</Heading>
               <Muted>{previewState.detail}</Muted>
@@ -971,7 +981,7 @@ export default function MoreScreen() {
               detail={`${job.type.replaceAll("_", " ")} · ${formatRelativeTime(job.createdAt)}`}
               onPress={() =>
                 router.push({
-                  pathname: "/(tabs)/runs",
+                  pathname: "/(tabs)/terminal",
                   params: { jobId: job.id },
                 })
               }
@@ -1055,6 +1065,16 @@ export default function MoreScreen() {
                 </ActionButton>
               ))}
               {!otherWorkspaces.length ? <Muted>No alternate workspaces available.</Muted> : null}
+            </Card>
+
+            <Card>
+              <Heading level={3}>Release posture</Heading>
+              <InlineRow>
+                <Pill tone="warning">{getReleaseChannelLabel()}</Pill>
+                <Pill tone="neutral">{getBillingChannelLabel()}</Pill>
+              </InlineRow>
+              <Muted>{getReleasePostureSummary()}</Muted>
+              <Muted>{getReleasePostureConstraints()}</Muted>
             </Card>
 
             <Card>
@@ -1147,7 +1167,15 @@ export default function MoreScreen() {
                         <Pill tone={getProviderAvailabilityTone(provider.readiness)}>{getProviderRequestPathLabel(provider.readiness.requestPath)}</Pill>
                       </InlineRow>
                       <Heading level={3}>{provider.label}</Heading>
+                      <InlineRow>
+                        {getProviderCapabilityBadges(provider).map((badge) => (
+                          <Pill key={`${provider.modelId}-${badge}`} tone="neutral">
+                            {badge}
+                          </Pill>
+                        ))}
+                      </InlineRow>
                       <Muted>{getProviderActionLabel(provider.readiness)}</Muted>
+                      <Muted>{getProviderCapabilitySummary(provider)}</Muted>
                       <Muted>{getProviderCredentialPostureLabel(provider)} · {getProviderBillingPostureLabel(provider.readiness)}</Muted>
                       <Muted>{getProviderRolloutLabel(provider.readiness)} · {getProviderCredentialSourceLabel(provider.credentialSource)}</Muted>
                     </Card>

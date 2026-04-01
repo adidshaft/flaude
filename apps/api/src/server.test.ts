@@ -59,6 +59,394 @@ describe("Flaude API", () => {
     });
   });
 
+  it("supports durable terminal session tabs with replayable command state", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_terminal_test",
+        email: "terminal@example.com",
+        name: "Terminal Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-session-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "CLI tab",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string; status: string };
+    };
+    expect(terminalSessionBody.terminalSession.status).toBe("idle");
+
+    const sendCommandResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-command-1",
+      },
+      method: "POST",
+      payload: {
+        command: "pwd",
+      },
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(sendCommandResponse.statusCode).toBe(200);
+    const sendCommandBody = sendCommandResponse.json() as {
+      job: { id: string; terminalSessionId: string | null };
+      terminalSession: { currentJobId: string | null; status: string };
+    };
+    expect(sendCommandBody.job.terminalSessionId).toBe(terminalSessionBody.terminalSession.id);
+    expect(sendCommandBody.terminalSession.currentJobId).toBe(sendCommandBody.job.id);
+    expect(sendCommandBody.terminalSession.status).toBe("running");
+
+    const duplicateSendCommandResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-command-1",
+      },
+      method: "POST",
+      payload: {
+        command: "pwd",
+      },
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(duplicateSendCommandResponse.statusCode).toBe(200);
+    const duplicateSendCommandBody = duplicateSendCommandResponse.json() as {
+      job: { id: string };
+      terminalSession: { currentJobId: string | null; status: string };
+    };
+    expect(duplicateSendCommandBody.job.id).toBe(sendCommandBody.job.id);
+    expect(duplicateSendCommandBody.terminalSession.currentJobId).toBe(sendCommandBody.job.id);
+    expect(duplicateSendCommandBody.terminalSession.status).toBe("running");
+
+    await waitFor(async () => {
+      const response = await app.inject({
+        headers: authHeaders,
+        method: "GET",
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}`,
+      });
+      const body = response.json() as {
+        currentJob: { status: string } | null;
+        jobs: Array<{ id: string; status: string }>;
+        terminalSession: { currentJobId: string | null; status: string };
+      };
+      return (
+        body.currentJob === null &&
+        body.terminalSession.currentJobId === null &&
+        body.terminalSession.status === "idle" &&
+        body.jobs.some((job) => job.id === sendCommandBody.job.id && job.status === "succeeded")
+      );
+    }, 10_000);
+
+    const terminalEventsResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/events`,
+    });
+    expect(terminalEventsResponse.statusCode).toBe(200);
+    const terminalEventsBody = terminalEventsResponse.json() as {
+      events: Array<{ eventType: string }>;
+      jobs: Array<{ id: string }>;
+      terminalSession: { id: string };
+    };
+    expect(terminalEventsBody.terminalSession.id).toBe(terminalSessionBody.terminalSession.id);
+    expect(terminalEventsBody.jobs.some((job) => job.id === sendCommandBody.job.id)).toBe(true);
+    expect(terminalEventsBody.events.some((event) => event.eventType === "terminal.command_accepted")).toBe(true);
+    expect(terminalEventsBody.events.some((event) => event.eventType === "terminal.command_finished")).toBe(true);
+
+    const archiveResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/archive`,
+    });
+    expect(archiveResponse.statusCode).toBe(200);
+    expect(archiveResponse.json()).toMatchObject({
+      terminalSession: {
+        status: "archived",
+      },
+    });
+
+    const sessionsResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/terminal/sessions?workspaceId=${registerBody.currentWorkspaceId}&includeArchived=true`,
+    });
+    expect(sessionsResponse.statusCode).toBe(200);
+    expect(sessionsResponse.json()).toMatchObject({
+      terminalSessions: expect.arrayContaining([
+        expect.objectContaining({
+          id: terminalSessionBody.terminalSession.id,
+          status: "archived",
+        }),
+      ]),
+    });
+  }, 20_000);
+
+  it("enforces one active command per terminal tab across concurrent submits", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_terminal_concurrency_test",
+        email: "terminal-concurrency@example.com",
+        name: "Terminal Concurrency Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-concurrency-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Busy tab",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    const [firstResponse, secondResponse] = await Promise.all([
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "terminal-concurrency-command-1",
+        },
+        method: "POST",
+        payload: {
+          command: "sleep 0.2",
+        },
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+      }),
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "terminal-concurrency-command-2",
+        },
+        method: "POST",
+        payload: {
+          command: "sleep 0.2",
+        },
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+      }),
+    ]);
+
+    const statusCodes = [firstResponse.statusCode, secondResponse.statusCode].sort((left, right) => left - right);
+    expect(statusCodes).toEqual([200, 409]);
+    const rejectedResponse = firstResponse.statusCode === 409 ? firstResponse : secondResponse;
+    expect(rejectedResponse.json()).toMatchObject({
+      error: {
+        code: "terminal_session_busy",
+      },
+    });
+  });
+
+  it("blocks interpreter commands on the local terminal executor", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_terminal_policy_test",
+        email: "terminal-policy@example.com",
+        name: "Terminal Policy Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-policy-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Guarded tab",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    const blockedResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-policy-command-1",
+      },
+      method: "POST",
+      payload: {
+        command: 'node -e "console.log(1)"',
+      },
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(blockedResponse.statusCode).toBe(403);
+    expect(blockedResponse.json()).toMatchObject({
+      error: {
+        code: "policy_blocked",
+      },
+    });
+  });
+
+  it("fails closed when build or deploy targets a missing or unsupported project type", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_project_gate_test",
+        email: "project-gate@example.com",
+        name: "Project Gate Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+
+    const missingProjectBuildResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "missing-project-build-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: "project_missing",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/builds",
+    });
+    expect(missingProjectBuildResponse.statusCode).toBe(404);
+    expect(missingProjectBuildResponse.json()).toMatchObject({
+      error: {
+        code: "project_not_found",
+      },
+    });
+
+    const createProjectResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        name: "Worker runtime",
+        type: "cloud-service",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/projects",
+    });
+    expect(createProjectResponse.statusCode).toBe(200);
+    const createProjectBody = createProjectResponse.json() as { project: { id: string } };
+
+    const unsupportedBuildResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "unsupported-build-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: createProjectBody.project.id,
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/builds",
+    });
+    expect(unsupportedBuildResponse.statusCode).toBe(409);
+    expect(unsupportedBuildResponse.json()).toMatchObject({
+      error: {
+        code: "project_type_unsupported",
+        details: {
+          action: "build",
+          projectType: "cloud-service",
+          supportedProjectTypes: ["website"],
+        },
+      },
+    });
+
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const unsupportedDeployResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "unsupported-deploy-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: createProjectBody.project.id,
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/deploys",
+    });
+    expect(unsupportedDeployResponse.statusCode).toBe(409);
+    expect(unsupportedDeployResponse.json()).toMatchObject({
+      error: {
+        code: "project_type_unsupported",
+        details: {
+          action: "deploy",
+          projectType: "cloud-service",
+          supportedProjectTypes: ["website"],
+        },
+      },
+    });
+  });
+
   it("supports auth, chat, build, and usage flows end-to-end", async () => {
     const app = await createTestServer();
 
@@ -195,6 +583,14 @@ describe("Flaude API", () => {
     expect(
       usageBody.entries.some(
         (entry) => entry.category === "chat" && typeof entry.metadata.estimateConfidence === "string",
+      ),
+    ).toBe(true);
+    expect(
+      usageBody.entries.some(
+        (entry) =>
+          typeof entry.metadata.pricingVersion === "string" &&
+          typeof entry.metadata.meterKind === "string" &&
+          typeof entry.metadata.billingBasis === "string",
       ),
     ).toBe(true);
 

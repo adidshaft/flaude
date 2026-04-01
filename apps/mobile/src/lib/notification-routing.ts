@@ -1,3 +1,5 @@
+import { buildSurfaceHref, resolveCanonicalHref } from "./work-context";
+
 export type NotificationRouteTarget = {
   href: string;
 };
@@ -29,12 +31,12 @@ function getStringValue(value: unknown) {
 }
 
 function normalizeRouteHref(href: string) {
-  const candidate = href.trim();
-  if (!candidate || candidate.startsWith("http://") || candidate.startsWith("https://")) {
+  const canonicalHref = resolveCanonicalHref(href);
+  if (!canonicalHref) {
     return null;
   }
 
-  const url = new URL(candidate.startsWith("/") ? candidate : `/${candidate}`, "https://flaude.local");
+  const url = new URL(canonicalHref, "https://flaude.local");
   const retainedEntries = [...url.searchParams.entries()].filter(([key]) => !sensitiveQueryParams.has(key));
   retainedEntries.sort(([left], [right]) => left.localeCompare(right));
   url.search = "";
@@ -124,9 +126,21 @@ export function resolveNotificationRoute(data: NotificationData): NotificationRo
   const jobId =
     getStringValue(data.jobId) ??
     (getStringValue(data.entityType) === "job" ? getStringValue(data.entityId) : null);
+  const terminalSessionId =
+    getStringValue(data.terminalSessionId) ??
+    (getStringValue(data.entityType) === "terminal_session" ? getStringValue(data.entityId) : null);
+  if (terminalSessionId) {
+    return {
+      href: buildSurfaceHref("terminal", {
+        jobId: jobId ?? undefined,
+        terminalSessionId,
+      }),
+    };
+  }
+
   if (jobId) {
     return {
-      href: `/(tabs)/runs?jobId=${encodeURIComponent(jobId)}`,
+      href: buildSurfaceHref("terminal", { jobId }),
     };
   }
 
@@ -135,7 +149,7 @@ export function resolveNotificationRoute(data: NotificationData): NotificationRo
     (getStringValue(data.entityType) === "chat_session" ? getStringValue(data.entityId) : null);
   if (chatSessionId) {
     return {
-      href: `/(tabs)/chat?chatSessionId=${encodeURIComponent(chatSessionId)}`,
+      href: buildSurfaceHref("chat", { chatSessionId }),
     };
   }
 
@@ -150,13 +164,19 @@ export function resolveNotificationRoute(data: NotificationData): NotificationRo
   const entityId = getStringValue(data.entityId);
   if (entityType === "job" && entityId) {
     return {
-      href: `/(tabs)/runs?jobId=${encodeURIComponent(entityId)}`,
+      href: buildSurfaceHref("terminal", { jobId: entityId }),
+    };
+  }
+
+  if (entityType === "terminal_session" && entityId) {
+    return {
+      href: buildSurfaceHref("terminal", { terminalSessionId: entityId }),
     };
   }
 
   if (entityType === "chat_session" && entityId) {
     return {
-      href: `/(tabs)/chat?chatSessionId=${encodeURIComponent(entityId)}`,
+      href: buildSurfaceHref("chat", { chatSessionId: entityId }),
     };
   }
 
@@ -175,19 +195,22 @@ export function resolveNotificationRoute(data: NotificationData): NotificationRo
 
   const screen = getStringValue(data.screen);
   if (screen === "usage") {
-    return { href: "/(tabs)/usage" };
+    return { href: buildSurfaceHref("usage") };
   }
-  if (screen === "runs") {
-    return { href: "/(tabs)/runs" };
+  if (screen === "runs" || screen === "terminal") {
+    return { href: buildSurfaceHref("terminal") };
   }
   if (screen === "chat") {
-    return { href: "/(tabs)/chat" };
+    return { href: buildSurfaceHref("chat") };
+  }
+  if (screen === "projects") {
+    return { href: buildSurfaceHref("projects") };
   }
   if (screen === "inbox") {
-    return { href: "/(tabs)/inbox" };
+    return { href: buildSurfaceHref("inbox") };
   }
   if (screen === "more") {
-    return { href: "/(tabs)/more" };
+    return { href: buildSurfaceHref("more") };
   }
 
   return null;

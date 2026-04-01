@@ -7,7 +7,7 @@ type StartupMark =
   | "root_layout_ready"
   | "session_bootstrap_complete";
 
-type ScreenKey = "chat" | "home" | "inbox" | "more" | "project" | "runs" | "usage";
+type ScreenKey = "chat" | "home" | "inbox" | "more" | "project" | "projects" | "terminal" | "usage";
 
 type ScreenFocusMetric = {
   firstFocusedAt: number | null;

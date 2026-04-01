@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProjectActivityPosture, getProjectJobs } from "./project";
+import { buildProjectActivityPosture, filterProjects, getProjectJobs } from "./project";
 
 describe("project helpers", () => {
   it("filters project jobs newest-first", () => {
@@ -18,7 +18,7 @@ describe("project helpers", () => {
   it("keeps preview truth honest while a newer build is still running", () => {
     expect(
       buildProjectActivityPosture(
-        { previewUrl: "/v1/artifacts/artifact_1/content" },
+        { previewUrl: "/v1/artifacts/artifact_1/content", type: "website" },
         [
           {
             createdAt: "2026-03-31T12:00:00.000Z",
@@ -38,7 +38,7 @@ describe("project helpers", () => {
   it("surfaces a failed build as preview unavailable when nothing settled", () => {
     expect(
       buildProjectActivityPosture(
-        { previewUrl: null },
+        { previewUrl: null, type: "website" },
         [
           {
             createdAt: "2026-03-31T12:00:00.000Z",
@@ -53,6 +53,32 @@ describe("project helpers", () => {
       previewDetail: "Bundler failed.",
       previewLabel: "Preview unavailable",
       previewTone: "danger",
+    });
+  });
+
+  it("filters projects by name and type fragments", () => {
+    expect(
+      filterProjects(
+        [
+          { name: "Landing site", previewUrl: "/preview", type: "website" },
+          { name: "Worker runtime", previewUrl: null, type: "cloud-service" },
+        ],
+        "worker cloud",
+      ).map((project) => project.name),
+    ).toEqual(["Worker runtime"]);
+  });
+
+  it("treats non-website projects as unsupported for mobile artifact actions", () => {
+    expect(
+      buildProjectActivityPosture(
+        { previewUrl: null, type: "cloud-service" },
+        [],
+      ),
+    ).toMatchObject({
+      buildLabel: "Preview unsupported",
+      deployLabel: "Deploy unsupported",
+      previewLabel: "Preview unsupported",
+      previewTone: "warning",
     });
   });
 });

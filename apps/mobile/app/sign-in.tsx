@@ -1,13 +1,32 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { Field, Screen, useThemeStyles } from "../src/components/primitives";
 import { api } from "../src/lib/api";
 import { useSessionStore } from "../src/state/session";
 
-const DEFAULT_EMAIL = __DEV__ ? "demo@flaude.app" : "";
-const DEFAULT_NAME = __DEV__ ? "Flaude Builder" : "";
-const DEFAULT_PASSWORD = __DEV__ ? "mobile-first" : "";
+const IS_DEV = typeof __DEV__ !== "undefined" && __DEV__;
+const DEFAULT_EMAIL = IS_DEV ? "demo@flaude.app" : "";
+const DEFAULT_NAME = IS_DEV ? "Flaude Builder" : "";
+const DEFAULT_PASSWORD = IS_DEV ? "mobile-first" : "";
+
+function isAuthMessage(value: string | null) {
+  if (!value) {
+    return false;
+  }
+
+  const normalizedValue = value.toLowerCase();
+  return (
+    normalizedValue.includes("sign in") ||
+    normalizedValue.includes("session") ||
+    normalizedValue.includes("password") ||
+    normalizedValue.includes("expired") ||
+    normalizedValue.includes("email") ||
+    normalizedValue.includes("incorrect") ||
+    normalizedValue.includes("connection") ||
+    normalizedValue.includes("network")
+  );
+}
 
 export default function SignInScreen() {
   const { tokens } = useThemeStyles();
@@ -26,16 +45,34 @@ export default function SignInScreen() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const visibleSessionNotice = isAuthMessage(sessionNotice) ? sessionNotice : null;
+  const visibleError = error;
+
+  useEffect(() => {
+    if (!sessionNotice) {
+      return;
+    }
+
+    if (!isAuthMessage(sessionNotice)) {
+      setSessionNotice(null);
+    }
+  }, [sessionNotice, setSessionNotice]);
 
   async function submit() {
     try {
       setPending(true);
       setError(null);
+      if (IS_DEV) {
+        console.info("[sign-in] submit", { apiBaseUrl, deviceId, email, mode });
+      }
       const response =
         mode === "login"
           ? await api.login({ deviceId, email, password })
           : await api.register({ deviceId, email, name, password });
 
+      if (IS_DEV) {
+        console.info("[sign-in] success", { sessionId: response.tokens.sessionId, workspaceId: response.currentWorkspaceId });
+      }
       setSessionNotice(null);
       await setSession(response.tokens, {
         currentWorkspaceId: response.currentWorkspaceId,
@@ -44,6 +81,9 @@ export default function SignInScreen() {
       setUser(response.user);
       router.replace("/(tabs)");
     } catch (submissionError) {
+      if (IS_DEV) {
+        console.error("[sign-in] failed", submissionError);
+      }
       setError(submissionError instanceof Error ? submissionError.message : "Sign-in failed.");
     } finally {
       setPending(false);
@@ -104,14 +144,14 @@ export default function SignInScreen() {
 
         {/* Bottom: Chunky Form Area */}
         <View style={{ paddingHorizontal: 24, paddingBottom: 56, gap: 24 }}>
-          {sessionNotice ? (
+          {visibleSessionNotice ? (
             <Text style={{ color: tokens.pillWarningText, fontFamily: tokens.fontStrong, fontWeight: "600", paddingHorizontal: 4 }}>
-              {sessionNotice}
+              {visibleSessionNotice}
             </Text>
           ) : null}
-          {error ? (
+          {visibleError ? (
             <Text style={{ color: tokens.pillDangerText, fontFamily: tokens.fontStrong, fontWeight: "600", paddingHorizontal: 4 }}>
-              {error}
+              {visibleError}
             </Text>
           ) : null}
 

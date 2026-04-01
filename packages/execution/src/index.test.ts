@@ -742,7 +742,7 @@ describe("@flaude/execution", () => {
     const result = await executeSandboxCommand(
       config,
       {
-        command: 'node -e "setTimeout(() => {}, 5000)"',
+        command: "sleep 5",
         executionPolicy: createDenyAllExecutionPolicy("user_command_default"),
         files: [],
         jobId: "job_cancel",

@@ -660,7 +660,11 @@ export async function executeSandboxCommand(
 ): Promise<SandboxRunResult> {
   const resolved = getConfig(config);
   const executionPolicy = normalizeExecutionPolicy(resolved.adapterKind, input.executionPolicy);
-  const classification = classifyCommand(input.command);
+  const classification = classifyCommand(input.command, {
+    adapterKind: resolved.adapterKind,
+    allowlistEgressSupported: Boolean(resolved.managedVendor?.allowlistEgressSupported),
+    executorKind: resolved.managedVendor?.executorKind ?? "local_process",
+  });
   if (!classification.allowed) {
     throw Object.assign(new Error(classification.reason ?? "Command blocked by policy."), {
       code: "policy_blocked",

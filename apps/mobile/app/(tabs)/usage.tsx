@@ -17,6 +17,7 @@ import {
   ScreenList,
   SectionTitle,
 } from "../../src/components/primitives";
+import { WorkContextCard } from "../../src/components/work-context";
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime } from "../../src/lib/dashboard";
 import { getFreshnessState, getSurfaceErrorSummary } from "../../src/lib/surface-feedback";
@@ -35,6 +36,8 @@ import {
 } from "../../src/lib/usage";
 import { getUsageRefetchInterval } from "../../src/lib/query-policy";
 import { useSessionStore } from "../../src/state/session";
+import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
+import { router } from "expo-router";
 
 type UsageView = "breakdown" | "ledger";
 type UsageListItem = (ReturnType<typeof sortBreakdownRows>[number]) | (Awaited<ReturnType<typeof api.fetchUsage>>["entries"][number]);
@@ -42,6 +45,7 @@ type UsageListItem = (ReturnType<typeof sortBreakdownRows>[number]) | (Awaited<R
 export default function UsageScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("usage");
+  const workContext = useWorkContextStore((state) => getWorkspaceSelection(state.selectionsByWorkspace, workspaceId));
   const [showReconciliation, setShowReconciliation] = useState(false);
   const [usageView, setUsageView] = useState<UsageView>("breakdown");
   const query = useQuery({
@@ -93,6 +97,51 @@ export default function UsageScreen() {
             eyebrow="Usage"
             title="Spend and settlement"
             detail="Settled cost, pending estimates, and token posture stay separate so the mobile view reads like billing truth instead of raw ledger rows."
+          />
+
+          <WorkContextCard
+            actions={
+              <>
+                <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="secondary">
+                  Chat
+                </ActionButton>
+                <ActionButton onPress={() => router.push("/(tabs)/terminal")} size="compact" tone="secondary">
+                  Terminal
+                </ActionButton>
+                <ActionButton onPress={() => router.push("/(tabs)/projects")} size="compact" tone="secondary">
+                  Projects
+                </ActionButton>
+              </>
+            }
+            detail="Usage stays tied to the same workspace and project context as the work surfaces, so spend review feels connected to what caused it."
+            items={[
+              {
+                detail: workspaceId ?? "Switch workspaces from More before trusting the totals below.",
+                label: "Workspace",
+                statusLabel: data?.thresholds?.budgetState ?? "checking",
+                statusTone: getThresholdTone(data?.thresholds?.budgetState ?? "healthy"),
+                value: workspaceId ?? "No workspace",
+              },
+              {
+                detail: workContext.projectId
+                  ? "Selected project context from chat, terminal, or projects."
+                  : "Usage is currently showing workspace-wide totals.",
+                label: "Project scope",
+                statusLabel: workContext.projectId ? "focused" : "workspace",
+                statusTone: workContext.projectId ? "primary" : "neutral",
+                value: workContext.projectId ?? "All projects",
+              },
+              {
+                detail: hasSettlementAttention
+                  ? "Estimated and settled entries still need attention."
+                  : "No drift or pending entries need follow-up right now.",
+                label: "Settlement",
+                statusLabel: hasSettlementAttention ? "active" : "clear",
+                statusTone: hasSettlementAttention ? "warning" : "success",
+                value: hasSettlementAttention ? "Review pending entries" : "Quiet",
+              },
+            ]}
+            title="Current context"
           />
 
           {!workspaceId ? (

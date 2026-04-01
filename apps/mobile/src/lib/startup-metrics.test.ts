@@ -18,7 +18,7 @@ describe("startup metrics", () => {
             focusCount: 2,
             lastFocusedAt: 1_700,
           },
-          runs: {
+          terminal: {
             firstFocusedAt: 1_650,
             focusCount: 1,
             lastFocusedAt: 1_650,
@@ -28,11 +28,11 @@ describe("startup metrics", () => {
     ).toEqual({
       firstScreenFocusMs: {
         home: 250,
-        runs: 650,
+        terminal: 650,
       },
       focusCount: {
         home: 2,
-        runs: 1,
+        terminal: 1,
       },
       fontsLoadedMs: 310,
       sessionBootstrapMs: 190,

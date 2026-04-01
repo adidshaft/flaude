@@ -40,7 +40,7 @@ describe("inbox helpers", () => {
 
   it("maps project routes into a clear action label", () => {
     expect(getInboxNotificationTargetLabel({ path: "/project/project_1" })).toBe("Open project");
-    expect(getInboxNotificationActionLabel({ payload: { jobId: "job_1" } })).toBe("Open run");
+    expect(getInboxNotificationActionLabel({ payload: { jobId: "job_1" } })).toBe("Open terminal");
   });
 
   it("changes follow-up copy once the notification was read", () => {
@@ -50,7 +50,7 @@ describe("inbox helpers", () => {
         payload: { jobId: "job_1" },
         readAt: null,
       }),
-    ).toContain("Open run");
+    ).toContain("Open terminal");
 
     expect(
       getInboxNotificationSummary({

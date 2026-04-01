@@ -1,0 +1,70 @@
+# Capability Matrix
+
+This matrix is the closure-program source of truth for what Flaude can actually do today and what language the UI is allowed to use.
+
+## Terminal
+
+| Capability | Current code truth | Allowed user-facing claim |
+| --- | --- | --- |
+| Durable terminal session record | Yes. `terminal_sessions` exists in the DB and API. | `Persistent session` |
+| Multi-tab switching | Yes. Multiple sessions can be open in parallel on mobile. | `Multiple tabs` |
+| Parallel work across tabs | Yes, with a durable session reservation that allows only one active command per session. | `Parallel tabs, one active command per tab` |
+| Scrollback replay after reconnect | Yes, via terminal events and session detail APIs. | `Reconnect-safe replay` |
+| PTY semantics | No. Commands are job-backed and non-PTY. | `Not a full shell` |
+| Post-spawn stdin | No first-class stdin stream exists. | `stdin unsupported` |
+| Interactive prompt support | Limited to command output visibility only. | `Interactive prompts limited` |
+| Interrupt/cancel | Partial. Command jobs can be canceled, but not as a full PTY signal model. | `Cancel supported when the linked job is cancelable` |
+| Command history | Yes in the mobile workbench draft/history layer. | `Recent commands` |
+| Durable background process hosting | No. Long-lived background process semantics are not a supported product claim. | `Unsupported` |
+
+## Execution Isolation
+
+| Execution posture | Current code truth | Allowed user-facing claim |
+| --- | --- | --- |
+| `adapterKind=local_process` | Command runs on a local-process executor with app-level command policy only. | `Local fallback runner` |
+| `adapterKind=managed_vendor` plus `executorKind=local_process` | Remote service boundary exists, but the executor is still local-process. This is not managed isolation. | `Remote execution service with local-process executor` |
+| `adapterKind=managed_vendor` plus `executorKind=managed_vendor` | Intended strong-isolation path. Full claim allowed only when actually present and healthy. | `Managed isolated sandbox` |
+| Deny-all egress | Only truthful when enforced by executor, not just by policy metadata. | `Blocked by policy` only if enforced by the active executor |
+| Allowlist egress | Only truthful when the executor explicitly supports and enforces it. | `Approved outbound access` only when `allowlistEgressSupported=true` and the executor is not local-process |
+
+## Commands
+
+| Capability class | Current audit status | Closure direction |
+| --- | --- | --- |
+| Read-only workspace inspection (`pwd`, `ls`, `cat`, `find`, `rg`, `sed`) | broadly supported | keep |
+| Script and interpreter execution (`node`, `python`, `python3`, `sh`) | blocked on the local-process executor path | keep blocked unless a stronger executor is active |
+| Package management (`npm`, `pnpm`) | blocked on the local-process executor path | keep blocked unless a stronger executor enforces egress/isolation |
+| Network tooling (`curl`, `wget`, `ssh`, `scp`, `nc`) | blocked by policy | keep blocked |
+| Container and infra tooling (`docker`, `kubectl`) | blocked by policy | keep blocked |
+| Deploy/publish style commands | approval-required or blocked depending on pattern | keep approval and narrow further where needed |
+| `git` mutating subcommands (`push`, `clone`, write-style flows) | blocked on the local-process executor path | keep blocked |
+| `git` read-only subcommands (`status`, `diff`, `log`, `show`, `branch`, `rev-parse`) | allowed | keep |
+
+## Build and Deploy
+
+| Project type | Current code truth | Allowed claim |
+| --- | --- | --- |
+| Website | Static preview build and deploy artifact creation are supported. API accepts build/deploy for this type. | `Build preview` and `Deploy artifact` |
+| Cloud service | No broad framework/service build pipeline exists yet. API returns `project_type_unsupported`. | `Files, chat, and terminal only` |
+| Mobile app | No real mobile build pipeline exists in this repo path. API returns `project_type_unsupported`. | `Files, chat, and terminal only` |
+
+## Providers
+
+| Dimension | Truth source | Required UX posture |
+| --- | --- | --- |
+| Capability profile | `packages/runtime/src/index.ts` model catalog | show streaming, tool use, structured output, image support, and context size |
+| Live-callability | provider readiness | never flatten into generic ready state |
+| Credential source | provider readiness | distinguish BYOK, platform-managed, mock, unavailable |
+| Request path | provider readiness | distinguish live, mock, disabled |
+| Rollout posture | provider readiness | distinguish staged off from missing credentials |
+| Cost posture | provider catalog and pricing registry | distinguish cheap/balanced/expensive and live billing posture |
+| Mobile glanceable UI | `apps/mobile/src/lib/provider-readiness.ts` | show capability pills plus billing/request-path posture in Chat and More |
+
+## Release and Billing
+
+| Area | Current truth |
+| --- | --- |
+| Mobile billing | outside app |
+| In-app credit packs | unsupported |
+| Release mode | operator-gated beta companion |
+| Consumer remote-desktop positioning | unsupported |

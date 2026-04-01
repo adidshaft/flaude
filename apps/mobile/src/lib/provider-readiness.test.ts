@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   getProviderActionLabel,
   getProviderAvailabilityLabel,
+  getProviderCapabilityBadges,
+  getProviderCapabilitySummary,
   getProviderBillingPostureLabel,
+  getProviderContextWindowLabel,
   getProviderCredentialSourceLabel,
   getProviderCredentialPostureLabel,
   getProviderPickerLabel,
   getProviderRequestPathLabel,
   getProviderRolloutLabel,
+  getProviderToolUseLabel,
+  getProviderVisionLabel,
   getRuntimeModeLabel,
   summarizeProviderCatalog,
 } from "./provider-readiness";
@@ -126,6 +131,18 @@ describe("provider readiness helpers", () => {
 
     expect(getProviderPickerLabel(provider)).toBe("OpenAI · Needs key");
     expect(getProviderCredentialPostureLabel(provider)).toBe("Platform-managed or BYOK");
+    expect(getProviderToolUseLabel(provider.capabilities.toolUse)).toBe("Native tools");
+    expect(getProviderVisionLabel(provider.capabilities)).toBe("Image input");
+    expect(getProviderContextWindowLabel(provider.capabilities)).toBe("400k in · 128k out");
+    expect(getProviderCapabilityBadges(provider)).toEqual([
+      "Streaming",
+      "Native tools",
+      "Structured output",
+      "Image input",
+    ]);
+    expect(getProviderCapabilitySummary(provider)).toBe(
+      "Streaming · Native tools · Structured output · Image input · 400k in · 128k out",
+    );
   });
 
   it("makes rollout, billing, and credential posture glanceable", () => {

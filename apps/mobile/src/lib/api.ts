@@ -1,5 +1,7 @@
 import { useSessionStore } from "../state/session";
 
+const IS_DEV = typeof __DEV__ !== "undefined" && __DEV__;
+
 type RequestOptions = {
   body?: Record<string, unknown>;
   headers?: Record<string, string>;
@@ -34,6 +36,7 @@ export type ApiJob = {
   requestedBy: string;
   startedAt: string | null;
   status: string;
+  terminalSessionId: string | null;
   type: string;
   updatedAt: string;
   workspaceId: string;
@@ -42,7 +45,7 @@ export type ApiJob = {
 export type ApiRealtimeEvent = {
   createdAt: string;
   entityId: string;
-  entityType: "chat_session" | "job" | "notification";
+  entityType: "chat_session" | "job" | "notification" | "terminal_session";
   eventType: string;
   id: string;
   payload: Record<string, unknown>;
@@ -103,6 +106,54 @@ export type ApiUsageSummary = {
   workspaceId: string;
   day: string;
 } | null;
+
+export type ApiWorkspaceSummary = {
+  id: string;
+  name: string;
+  status: string;
+};
+
+export type ApiProjectSummary = {
+  createdAt: string;
+  id: string;
+  name: string;
+  previewUrl: string | null;
+  type: "website" | "cloud-service" | "mobile-app";
+  workspaceId: string;
+};
+
+export type ApiChatSessionSummary = {
+  createdAt: string;
+  id: string;
+  modelId: string;
+  projectId: string | null;
+  providerId: string;
+  title: string;
+  updatedAt: string;
+  workspaceId: string;
+};
+
+export type ApiTerminalSession = {
+  createdAt: string;
+  currentJobId: string | null;
+  id: string;
+  lastCommandAt: string | null;
+  projectId: string | null;
+  status: "idle" | "running" | "archived";
+  title: string;
+  updatedAt: string;
+  workspaceId: string;
+};
+
+export type ApiWorkspaceOverview = {
+  chatSessions: ApiChatSessionSummary[];
+  jobs: ApiJob[];
+  notifications: Array<{ body: string; id: string; payload?: Record<string, unknown>; title: string }>;
+  projects: ApiProjectSummary[];
+  terminalSessions: ApiTerminalSession[];
+  usageSummary: ApiUsageSummary;
+  workspace: ApiWorkspaceSummary;
+};
 
 export type ApiAdminWorkspace = {
   activeJobCount: number;
@@ -450,6 +501,15 @@ async function refreshSession() {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}, allowRefresh = true): Promise<T> {
+  if (IS_DEV && path.startsWith("/v1/auth/")) {
+    console.info("[api] request", {
+      apiBaseUrl: useSessionStore.getState().apiBaseUrl,
+      method: options.method ?? "GET",
+      path,
+      withAuth: options.withAuth !== false,
+    });
+  }
+
   let response: Response;
   try {
     response = await fetch(buildUrl(path), {
@@ -458,6 +518,9 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
       method: options.method ?? "GET",
     });
   } catch (error) {
+    if (IS_DEV && path.startsWith("/v1/auth/")) {
+      console.error("[api] request failed before response", { path, error });
+    }
     const requestError = error instanceof Error ? error : new Error("Network request failed.");
     (requestError as RequestError).code = "network_unavailable";
     (requestError as RequestError).retryable = true;
@@ -469,20 +532,27 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
     return request<T>(path, options, false);
   }
 
-  const payload = (await response.json().catch(() => null)) as
-    | { error?: { code?: string; details?: Record<string, unknown>; message?: string } }
-    | null;
+  const payload = (await response.json().catch(() => null)) as T | null;
+  const errorPayload = payload as { error?: { code?: string; details?: Record<string, unknown>; message?: string } } | null;
 
   if (response.status === 401 && options.withAuth !== false) {
     await useSessionStore
       .getState()
-      .clearSession(payload?.error?.message ?? "Session expired. Sign in again to keep working.");
+      .clearSession(errorPayload?.error?.message ?? "Session expired. Sign in again to keep working.");
   }
 
   if (!response.ok) {
-    const error = new Error(payload?.error?.message ?? `Request failed with ${response.status}`) as RequestError;
-    error.code = payload?.error?.code;
-    error.details = payload?.error?.details ?? null;
+    if (IS_DEV && path.startsWith("/v1/auth/")) {
+      console.error("[api] non-ok response", {
+        code: errorPayload?.error?.code,
+        message: errorPayload?.error?.message,
+        path,
+        status: response.status,
+      });
+    }
+    const error = new Error(errorPayload?.error?.message ?? `Request failed with ${response.status}`) as RequestError;
+    error.code = errorPayload?.error?.code;
+    error.details = errorPayload?.error?.details ?? null;
     error.retryable = response.status >= 500 || response.status === 429;
     error.status = response.status;
 
@@ -492,7 +562,7 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
     throw error;
   }
 
-  return (await response.json()) as T;
+  return payload as T;
 }
 
 export const api = {
@@ -599,6 +669,36 @@ export const api = {
       jobs: ApiJob[];
     }>(`/v1/jobs?${params.toString()}`);
   },
+  fetchTerminalSession: (terminalSessionId: string) =>
+    request<{
+      currentJob: ApiJob | null;
+      jobs: ApiJob[];
+      terminalSession: ApiTerminalSession;
+    }>(`/v1/terminal/sessions/${terminalSessionId}`),
+  fetchTerminalSessionEvents: (terminalSessionId: string, cursor?: number) =>
+    request<{
+      currentJob: ApiJob | null;
+      events: ApiRealtimeEvent[];
+      jobs: ApiJob[];
+      terminalSession: ApiTerminalSession;
+    }>(
+      `/v1/terminal/sessions/${terminalSessionId}/events${typeof cursor === "number" ? `?cursor=${cursor}` : ""}`,
+    ),
+  fetchTerminalSessions: (
+    workspaceId: string,
+    options?: { includeArchived?: boolean; limit?: number },
+  ) => {
+    const params = new URLSearchParams({ workspaceId });
+    if (options?.includeArchived) {
+      params.set("includeArchived", "true");
+    }
+    if (typeof options?.limit === "number") {
+      params.set("limit", String(options.limit));
+    }
+    return request<{
+      terminalSessions: ApiTerminalSession[];
+    }>(`/v1/terminal/sessions?${params.toString()}`);
+  },
   fetchNotificationDevices: () =>
     request<{
       devices: Array<{
@@ -614,21 +714,7 @@ export const api = {
       }>;
     }>("/v1/devices/notifications"),
   fetchOverview: (workspaceId: string) =>
-    request<{
-      chatSessions: Array<{ id: string; title: string; updatedAt: string }>;
-      jobs: Array<{ command: string | null; createdAt: string; id: string; status: string; type: string }>;
-      notifications: Array<{ body: string; id: string; title: string }>;
-      projects: Array<{ id: string; name: string; previewUrl: string | null; type: string }>;
-      usageSummary: {
-        dailyBudgetCents: number;
-        estimatedCostCents: number;
-        estimatedTokens: number;
-        settledTokens: number;
-        settledCostCents: number;
-        dailyTokenLimit: number;
-      } | null;
-      workspace: { id: string; name: string; status: string };
-    }>(`/v1/workspaces/${workspaceId}/overview`),
+    request<ApiWorkspaceOverview>(`/v1/workspaces/${workspaceId}/overview`),
   fetchAdminWorkspace: (workspaceId: string) =>
     request<ApiAdminWorkspace>(`/v1/admin/workspaces/${workspaceId}`),
   fetchAdminRuntimePosture: (workspaceId: string) =>
@@ -637,7 +723,13 @@ export const api = {
     request<{
       artifacts: Array<{ id: string; kind: string }>;
       files: Array<{ id: string; path: string; updatedAt: string }>;
-      project: { id: string; name: string; previewUrl: string | null; workspaceId: string };
+      project: {
+        id: string;
+        name: string;
+        previewUrl: string | null;
+        type: "website" | "cloud-service" | "mobile-app";
+        workspaceId: string;
+      };
     }>(`/v1/projects/${projectId}`),
   fetchProjectFile: (projectId: string, path: string) =>
     request<{
@@ -732,12 +824,46 @@ export const api = {
     request<{ job: ApiJob }>(`/v1/jobs/${jobId}/cancel`, {
       method: "POST",
     }),
+  archiveTerminalSession: (terminalSessionId: string) =>
+    request<{ terminalSession: ApiTerminalSession }>(`/v1/terminal/sessions/${terminalSessionId}/archive`, {
+      method: "POST",
+    }),
+  createTerminalSession: (
+    workspaceId: string,
+    input: { projectId?: string | null; title?: string | null },
+    idempotencyKey: string,
+  ) =>
+    request<{ terminalSession: ApiTerminalSession }>("/v1/terminal/sessions", {
+      body: {
+        projectId: input.projectId ?? undefined,
+        title: input.title ?? undefined,
+        workspaceId,
+      },
+      headers: { "Idempotency-Key": idempotencyKey },
+      method: "POST",
+    }),
   runCommand: (workspaceId: string, projectId: string, command: string, idempotencyKey: string) =>
     request<{ job: ApiJob }>("/v1/runs", {
       body: { command, projectId, workspaceId },
       headers: { "Idempotency-Key": idempotencyKey },
       method: "POST",
     }),
+  sendTerminalCommand: (
+    terminalSessionId: string,
+    input: { command: string; projectId?: string | null },
+    idempotencyKey: string,
+  ) =>
+    request<{ job: ApiJob; terminalSession: ApiTerminalSession }>(
+      `/v1/terminal/sessions/${terminalSessionId}/commands`,
+      {
+        body: {
+          command: input.command,
+          projectId: input.projectId ?? undefined,
+        },
+        headers: { "Idempotency-Key": idempotencyKey },
+        method: "POST",
+      },
+    ),
   saveFile: (projectId: string, path: string, content: string) =>
     request<{ file: { id: string } }>(`/v1/projects/${projectId}/files`, {
       body: { content, path },
@@ -772,6 +898,17 @@ export const api = {
     request<{ ok: boolean; stepUpUntil: string }>("/v1/auth/step-up", {
       body: { password },
       method: "POST",
+    }),
+  updateTerminalSession: (
+    terminalSessionId: string,
+    input: { projectId?: string | null; title?: string | null },
+  ) =>
+    request<{ terminalSession: ApiTerminalSession }>(`/v1/terminal/sessions/${terminalSessionId}`, {
+      body: {
+        projectId: input.projectId ?? undefined,
+        title: input.title ?? undefined,
+      },
+      method: "PATCH",
     }),
   suspendWorkspace: (workspaceId: string) =>
     request<{ ok: boolean }>(`/v1/admin/workspaces/${workspaceId}/suspend`, {

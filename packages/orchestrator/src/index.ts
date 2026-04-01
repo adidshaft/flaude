@@ -10,7 +10,13 @@ import {
   type SandboxExecutionPolicy,
 } from "@flaude/execution";
 import type { RemoteExecutionJournal } from "@flaude/contracts";
-import { streamChatResponse, type RuntimeProviderConfig } from "@flaude/runtime";
+import {
+  estimateBuildUsage,
+  estimateDeployUsage,
+  settleTerminalCommandUsage,
+  streamChatResponse,
+  type RuntimeProviderConfig,
+} from "@flaude/runtime";
 import { decryptSecret } from "@flaude/security";
 import type { ArtifactStore } from "@flaude/storage";
 
@@ -204,6 +210,34 @@ export async function processNextJob(config: OrchestratorConfig) {
       return true;
     }
 
+    if (job.type === "sandbox_command" && job.terminalSessionId) {
+      await config.store.updateTerminalSession(job.terminalSessionId, {
+        currentJobId: null,
+        status: "idle",
+        updatedAt: completed.finishedAt ?? completed.updatedAt,
+      });
+      await config.store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityType: "terminal_session",
+        entityId: job.terminalSessionId,
+        eventType: "terminal.command_finished",
+        payload: {
+          jobId: job.id,
+          status: completed.status,
+        },
+      });
+      await config.store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityType: "terminal_session",
+        entityId: job.terminalSessionId,
+        eventType: "terminal.session_updated",
+        payload: {
+          currentJobId: null,
+          status: "idle",
+        },
+      });
+    }
+
     await config.store.appendEvent({
       workspaceId: job.workspaceId,
       entityType: "job",
@@ -258,6 +292,35 @@ export async function processNextJob(config: OrchestratorConfig) {
     });
     if (!failed) {
       return true;
+    }
+
+    if (job.type === "sandbox_command" && job.terminalSessionId) {
+      await config.store.updateTerminalSession(job.terminalSessionId, {
+        currentJobId: null,
+        status: "idle",
+        updatedAt: failed.finishedAt ?? failed.updatedAt,
+      });
+      await config.store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityType: "terminal_session",
+        entityId: job.terminalSessionId,
+        eventType: "terminal.command_finished",
+        payload: {
+          code,
+          jobId: job.id,
+          status,
+        },
+      });
+      await config.store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityType: "terminal_session",
+        entityId: job.terminalSessionId,
+        eventType: "terminal.session_updated",
+        payload: {
+          currentJobId: null,
+          status: "idle",
+        },
+      });
     }
 
     await config.store.appendEvent({
@@ -468,6 +531,18 @@ async function handleCommandJob(
         eventType: "run.log",
         payload: { line },
       });
+      if (job.terminalSessionId) {
+        await config.store.appendEvent({
+          workspaceId: job.workspaceId,
+          entityType: "terminal_session",
+          entityId: job.terminalSessionId,
+          eventType: "terminal.output",
+          payload: {
+            jobId: job.id,
+            line,
+          },
+        });
+      }
     },
     async () => isJobCancelRequested(await config.store.getJob(job.id)),
     {
@@ -510,14 +585,17 @@ async function handleCommandJob(
     throw Object.assign(new Error(`Command exited with status ${result.exitCode}.`), { code: "sandbox_failed" });
   }
 
-  const actualCostCents = Math.max(1, Math.ceil((Date.now() - startedAt) / 15_000));
+  const settledUsage = settleTerminalCommandUsage(job.command ?? "", Date.now() - startedAt);
   if (usageEntryId) {
     await config.store.settleUsageEntry(
       usageEntryId,
-      Math.max((job.command ?? "").length * 2, 32),
-      actualCostCents,
+      settledUsage.actualTokens,
+      settledUsage.actualCostCents,
       "settled",
       {
+        billingBasis: settledUsage.billingBasis,
+        meterKind: settledUsage.meterKind,
+        pricingVersion: settledUsage.pricingVersion,
         settlementSource: "execution_measured",
       },
     );
@@ -661,12 +739,16 @@ async function handleBuildJob(
 
   const usageEntryId = String(job.payload.usageEntryId ?? "");
   if (usageEntryId) {
+    const settledUsage = deploy ? estimateDeployUsage(files) : estimateBuildUsage(files);
     await config.store.settleUsageEntry(
       usageEntryId,
-      Math.max(Math.ceil(files.reduce((sum, file) => sum + file.content.length, 0) / 4), 64),
-      deploy ? 25 : 12,
+      settledUsage.estimateTokens,
+      settledUsage.estimateCostCents,
       "settled",
       {
+        billingBasis: settledUsage.billingBasis,
+        meterKind: settledUsage.meterKind,
+        pricingVersion: settledUsage.pricingVersion,
         settlementSource: deploy ? "deploy_fixed" : "build_fixed",
       },
     );
@@ -721,6 +803,19 @@ function buildJobNotificationPayload(
       entityType: "chat_session",
       path: `/(tabs)/chat?chatSessionId=${encodeURIComponent(job.chatSessionId)}`,
       screen: "chat",
+      workspaceId: job.workspaceId,
+    };
+  }
+
+  if (job.type === "sandbox_command" && job.terminalSessionId) {
+    return {
+      entityId: job.terminalSessionId,
+      entityType: "terminal_session",
+      jobId: job.id,
+      path: `/(tabs)/terminal?terminalSessionId=${encodeURIComponent(job.terminalSessionId)}&jobId=${encodeURIComponent(job.id)}`,
+      projectId: job.projectId ?? undefined,
+      screen: "terminal",
+      terminalSessionId: job.terminalSessionId,
       workspaceId: job.workspaceId,
     };
   }

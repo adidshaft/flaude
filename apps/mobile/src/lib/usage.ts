@@ -122,6 +122,10 @@ export function getUsageEntryTruthLabel(entry: {
     return `${formatCurrencyCents(entry.actualCostCents)} settled`;
   }
 
+  if (entry.status === "reversed") {
+    return "Reversed";
+  }
+
   return `${formatCurrencyCents(entry.estimateCostCents)} estimated`;
 }
 
@@ -160,12 +164,20 @@ export function getUsageEntryStatusLabel(entry: UsageEntryLike) {
     return settlementSource === "estimated_fallback" ? "Estimated fallback" : "Pending settlement";
   }
 
+  if (entry.status === "reversed") {
+    return "Reversed";
+  }
+
   return entry.status.replaceAll("_", " ");
 }
 
 export function getUsageEntryAmountLabel(entry: UsageEntryLike) {
   if (entry.status === "settled") {
     return `${formatCurrencyCents(entry.actualCostCents)} settled`;
+  }
+
+  if (entry.status === "reversed") {
+    return "Removed from forecast";
   }
 
   return `${formatCurrencyCents(entry.estimateCostCents)} estimated`;

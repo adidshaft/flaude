@@ -41,16 +41,32 @@ const allowedExecutables = new Set([
   "pwd",
   "cat",
   "echo",
-  "node",
-  "npm",
-  "pnpm",
-  "python",
-  "python3",
   "git",
   "find",
   "rg",
   "sed",
+  "sleep",
+]);
+
+const readOnlyGitSubcommands = new Set([
+  "status",
+  "diff",
+  "log",
+  "show",
+  "branch",
+  "rev-parse",
+]);
+
+const isolatedExecutorOnlyExecutables = new Set([
+  "node",
+  "python",
+  "python3",
   "sh",
+]);
+
+const allowlistedEgressExecutables = new Set([
+  "npm",
+  "pnpm",
 ]);
 
 export const defaultWorkspaceLimits = {
@@ -68,6 +84,12 @@ export type CommandClassification = {
   requiresApproval: boolean;
   riskFlags: string[];
   reason?: string;
+};
+
+export type CommandClassificationOptions = {
+  adapterKind?: "local_process" | "managed_vendor";
+  executorKind?: "local_process" | "managed_vendor";
+  allowlistEgressSupported?: boolean;
 };
 
 export function fingerprintIdempotency(
@@ -182,7 +204,29 @@ export function verifyPassword(password: string, stored: string): boolean {
   return candidate === hash;
 }
 
-export function classifyCommand(command: string): CommandClassification {
+function tokenizeCommand(command: string) {
+  return command.match(/(?:[^\s"]+|"[^"]*")+/g)?.map((part) => part.replaceAll('"', "")) ?? [];
+}
+
+function hasAbsoluteOrTraversalArg(tokens: string[]) {
+  return tokens.some((token) => {
+    if (token.startsWith("-")) {
+      return false;
+    }
+
+    if (token.startsWith("/")) {
+      return true;
+    }
+
+    return token.split("/").includes("..");
+  });
+}
+
+function hasManagedIsolatedExecutor(options?: CommandClassificationOptions) {
+  return options?.adapterKind === "managed_vendor" && options.executorKind === "managed_vendor";
+}
+
+export function classifyCommand(command: string, options: CommandClassificationOptions = {}): CommandClassification {
   const trimmed = command.trim();
   const riskFlags: string[] = [];
 
@@ -215,14 +259,72 @@ export function classifyCommand(command: string): CommandClassification {
     }
   }
 
-  const executable = trimmed.split(/\s+/)[0] ?? "";
+  const [executable = "", ...tokens] = tokenizeCommand(trimmed);
   if (!allowedExecutables.has(executable)) {
+    if (isolatedExecutorOnlyExecutables.has(executable)) {
+      if (hasManagedIsolatedExecutor(options)) {
+        return {
+          allowed: true,
+          requiresApproval: false,
+          riskFlags,
+        };
+      }
+
+      return {
+        allowed: false,
+        requiresApproval: false,
+        riskFlags: ["requires_isolated_executor"],
+        reason: `Executable '${executable}' is disabled on the current executor. Use a managed isolated sandbox before running interpreters or shell scripts.`,
+      };
+    }
+
+    if (allowlistedEgressExecutables.has(executable)) {
+      if (hasManagedIsolatedExecutor(options) && options.allowlistEgressSupported) {
+        return {
+          allowed: true,
+          requiresApproval: false,
+          riskFlags: [...riskFlags, "allowlisted_egress_required"],
+        };
+      }
+
+      const reason = hasManagedIsolatedExecutor(options)
+        ? `Executable '${executable}' requires outbound package-install capability, which is not enabled on this executor.`
+        : `Executable '${executable}' is disabled on the current executor because package-manager workflows need a stronger isolated sandbox.`;
+      return {
+        allowed: false,
+        requiresApproval: false,
+        riskFlags: ["package_manager_blocked"],
+        reason,
+      };
+    }
+
     return {
       allowed: false,
       requiresApproval: false,
       riskFlags: ["unknown_executable"],
       reason: `Executable '${executable}' is not permitted in the MVP sandbox policy.`,
     };
+  }
+
+  if (hasAbsoluteOrTraversalArg(tokens)) {
+    return {
+      allowed: false,
+      requiresApproval: false,
+      riskFlags: ["path_escape"],
+      reason: "Commands must stay inside the project workspace. Absolute paths and parent-directory traversal are blocked.",
+    };
+  }
+
+  if (executable === "git") {
+    const subcommand = tokens.find((token) => !token.startsWith("-"));
+    if (!subcommand || !readOnlyGitSubcommands.has(subcommand)) {
+      return {
+        allowed: false,
+        requiresApproval: false,
+        riskFlags: ["git_capability_blocked"],
+        reason: "Only read-only git inspection commands are supported in the current terminal posture.",
+      };
+    }
   }
 
   const requiresApproval = approvalCommandPatterns.some((pattern) => pattern.test(trimmed));

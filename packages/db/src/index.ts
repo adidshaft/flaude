@@ -25,6 +25,8 @@ import type {
   RiskEvent,
   Role,
   StreamEvent,
+  TerminalSession,
+  TerminalSessionStatus,
   UsageLedgerEntry,
   UsageStatus,
   User,
@@ -190,10 +192,27 @@ type CreateChatSessionInput = {
   modelId: string;
 };
 
+type CreateTerminalSessionInput = {
+  workspaceId: string;
+  projectId?: string | null;
+  title: string;
+};
+
+type UpdateTerminalSessionInput = {
+  currentJobId?: string | null;
+  lastCommandAt?: string | null;
+  projectId?: string | null;
+  status?: TerminalSessionStatus;
+  title?: string;
+  updatedAt?: string;
+};
+
 type CreateJobInput = {
+  id?: string;
   workspaceId: string;
   projectId?: string | null;
   chatSessionId?: string | null;
+  terminalSessionId?: string | null;
   type: JobType;
   requestedBy: string;
   command?: string | null;
@@ -228,6 +247,7 @@ type JobRow = {
   workspace_id: string;
   project_id: string | null;
   chat_session_id: string | null;
+  terminal_session_id: string | null;
   type: JobType;
   status: JobStatus;
   approval_state: ApprovalState;
@@ -625,6 +645,21 @@ export class FlaudeStore {
         updated_at text not null
       );
 
+      create table if not exists terminal_sessions (
+        id text primary key,
+        workspace_id text not null,
+        project_id text,
+        title text not null,
+        status text not null,
+        created_at text not null,
+        updated_at text not null,
+        last_command_at text,
+        current_job_id text
+      );
+
+      create index if not exists idx_terminal_sessions_workspace_updated_at
+        on terminal_sessions(workspace_id, updated_at);
+
       create table if not exists messages (
         id text primary key,
         chat_session_id text not null,
@@ -639,6 +674,7 @@ export class FlaudeStore {
         workspace_id text not null,
         project_id text,
         chat_session_id text,
+        terminal_session_id text,
         type text not null,
         status text not null,
         approval_state text not null,
@@ -664,10 +700,12 @@ export class FlaudeStore {
       alter table jobs add column if not exists lease_expires_at text;
       alter table jobs add column if not exists last_heartbeat_at text;
       alter table jobs add column if not exists attempt_count integer not null default 0;
+      alter table jobs add column if not exists terminal_session_id text;
 
       create index if not exists idx_jobs_status_created_at on jobs(status, created_at);
       create index if not exists idx_jobs_workspace_created_at on jobs(workspace_id, created_at);
       create index if not exists idx_jobs_lease_expires_at on jobs(lease_expires_at);
+      create index if not exists idx_jobs_terminal_session_created_at on jobs(terminal_session_id, created_at);
 
       create table if not exists events (
         id text primary key,
@@ -849,8 +887,16 @@ export class FlaudeStore {
       add column if not exists attempt_count integer not null default 0;
     `);
     await this.db.exec(`
+      alter table jobs
+      add column if not exists terminal_session_id text;
+    `);
+    await this.db.exec(`
       create index if not exists idx_jobs_running_leases
       on jobs(status, type, lease_expires_at, created_at);
+    `);
+    await this.db.exec(`
+      create index if not exists idx_jobs_terminal_session_created_at
+      on jobs(terminal_session_id, created_at);
     `);
 
     await this.db.exec(`
@@ -1404,6 +1450,165 @@ export class FlaudeStore {
     return result.rows.map((row) => this.mapChatSession(row));
   }
 
+  async createTerminalSession(input: CreateTerminalSessionInput) {
+    const createdAt = nowIso();
+    const session: TerminalSession = {
+      id: `terminal_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      projectId: input.projectId ?? null,
+      title: input.title,
+      status: "idle",
+      createdAt,
+      updatedAt: createdAt,
+      lastCommandAt: null,
+      currentJobId: null,
+    };
+
+    await this.db.query(
+      `insert into terminal_sessions (
+        id, workspace_id, project_id, title, status, created_at, updated_at, last_command_at, current_job_id
+      ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        session.id,
+        session.workspaceId,
+        session.projectId,
+        session.title,
+        session.status,
+        session.createdAt,
+        session.updatedAt,
+        session.lastCommandAt,
+        session.currentJobId,
+      ],
+    );
+
+    return session;
+  }
+
+  async getTerminalSession(terminalSessionId: string) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      title: string;
+      status: TerminalSessionStatus;
+      created_at: string;
+      updated_at: string;
+      last_command_at: string | null;
+      current_job_id: string | null;
+    }>(`select * from terminal_sessions where id = $1 limit 1`, [terminalSessionId]);
+    const row = result.rows[0];
+    return row ? this.mapTerminalSession(row) : null;
+  }
+
+  async listTerminalSessions(workspaceId: string, options?: { includeArchived?: boolean; limit?: number }) {
+    const includeArchived = Boolean(options?.includeArchived);
+    const limit = typeof options?.limit === "number" ? Math.max(1, Math.min(options.limit, 100)) : 50;
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      title: string;
+      status: TerminalSessionStatus;
+      created_at: string;
+      updated_at: string;
+      last_command_at: string | null;
+      current_job_id: string | null;
+    }>(
+      includeArchived
+        ? `select * from terminal_sessions where workspace_id = $1 order by updated_at desc limit $2`
+        : `select * from terminal_sessions where workspace_id = $1 and status <> 'archived' order by updated_at desc limit $2`,
+      [workspaceId, limit],
+    );
+
+    return result.rows.map((row) => this.mapTerminalSession(row));
+  }
+
+  async updateTerminalSession(terminalSessionId: string, input: UpdateTerminalSessionInput) {
+    const current = await this.getTerminalSession(terminalSessionId);
+    if (!current) {
+      return null;
+    }
+
+    const nextUpdatedAt = input.updatedAt ?? nowIso();
+    await this.db.query(
+      `update terminal_sessions
+          set project_id = $2,
+              title = $3,
+              status = $4,
+              updated_at = $5,
+              last_command_at = $6,
+              current_job_id = $7
+        where id = $1`,
+      [
+        terminalSessionId,
+        input.projectId !== undefined ? input.projectId : current.projectId,
+        input.title ?? current.title,
+        input.status ?? current.status,
+        nextUpdatedAt,
+        input.lastCommandAt !== undefined ? input.lastCommandAt : current.lastCommandAt,
+        input.currentJobId !== undefined ? input.currentJobId : current.currentJobId,
+      ],
+    );
+
+    return this.getTerminalSession(terminalSessionId);
+  }
+
+  async reserveTerminalSessionCommand(input: {
+    currentJobId: string;
+    lastCommandAt: string;
+    projectId: string | null;
+    terminalSessionId: string;
+  }) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      title: string;
+      status: TerminalSessionStatus;
+      created_at: string;
+      updated_at: string;
+      last_command_at: string | null;
+      current_job_id: string | null;
+    }>(
+      `update terminal_sessions
+          set current_job_id = $2,
+              last_command_at = $3,
+              project_id = $4,
+              status = 'running',
+              updated_at = $3
+        where id = $1
+          and status <> 'archived'
+          and (
+            current_job_id is null
+            or not exists (
+              select 1
+                from jobs
+               where jobs.id = terminal_sessions.current_job_id
+                 and jobs.status in ('queued', 'running', 'canceling', 'awaiting_input')
+            )
+          )
+      returning *`,
+      [input.terminalSessionId, input.currentJobId, input.lastCommandAt, input.projectId],
+    );
+
+    const row = result.rows[0];
+    return row ? this.mapTerminalSession(row) : null;
+  }
+
+  async listJobsByTerminalSession(terminalSessionId: string, limit = 40) {
+    const boundedLimit = Math.max(1, Math.min(limit, 100));
+    const result = await this.db.query<JobRow>(
+      `select *
+         from jobs
+        where terminal_session_id = $1
+        order by created_at desc
+        limit $2`,
+      [terminalSessionId, boundedLimit],
+    );
+
+    return result.rows.map((row) => this.mapJob(row));
+  }
+
   async listChatMessages(chatSessionId: string) {
     const result = await this.db.query<{
       id: string;
@@ -1453,10 +1658,11 @@ export class FlaudeStore {
   async createJob(input: CreateJobInput) {
     const timestamp = nowIso();
     const job: Job = {
-      id: `job_${randomUUID()}`,
+      id: input.id ?? `job_${randomUUID()}`,
       workspaceId: input.workspaceId,
       projectId: input.projectId ?? null,
       chatSessionId: input.chatSessionId ?? null,
+      terminalSessionId: input.terminalSessionId ?? null,
       type: input.type,
       status: "queued",
       approvalState: input.approvalState ?? "not_required",
@@ -1479,21 +1685,22 @@ export class FlaudeStore {
 
     await this.db.query(
       `insert into jobs (
-        id, workspace_id, project_id, chat_session_id, type, status, approval_state,
+        id, workspace_id, project_id, chat_session_id, terminal_session_id, type, status, approval_state,
         command, provider_id, model_id, requested_by, idempotency_key, payload,
         created_at, updated_at, started_at, finished_at, lease_owner, lease_expires_at,
         last_heartbeat_at, attempt_count, error_code, error_message
       ) values (
-        $1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $12, $13::jsonb,
-        $14, $15, $16, $17, $18, $19,
-        $20, $21, $22, $23
+        $1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12, $13, $14::jsonb,
+        $15, $16, $17, $18, $19, $20,
+        $21, $22, $23, $24
       )`,
       [
         job.id,
         job.workspaceId,
         job.projectId,
         job.chatSessionId,
+        job.terminalSessionId,
         job.type,
         job.status,
         job.approvalState,
@@ -1520,30 +1727,7 @@ export class FlaudeStore {
   }
 
   async findJobByIdempotency(workspaceId: string, idempotencyKey: string) {
-    const result = await this.db.query<{
-      id: string;
-      workspace_id: string;
-      project_id: string | null;
-      chat_session_id: string | null;
-      type: JobType;
-      status: JobStatus;
-      approval_state: ApprovalState;
-      command: string | null;
-      provider_id: ProviderId | null;
-      model_id: string | null;
-      requested_by: string;
-      payload: unknown;
-      created_at: string;
-      updated_at: string;
-      started_at: string | null;
-      finished_at: string | null;
-      lease_owner: string | null;
-      lease_expires_at: string | null;
-      last_heartbeat_at: string | null;
-      attempt_count: number;
-      error_code: string | null;
-      error_message: string | null;
-    }>(
+    const result = await this.db.query<JobRow>(
       `select * from jobs where workspace_id = $1 and idempotency_key = $2 order by created_at desc limit 1`,
       [workspaceId, idempotencyKey],
     );
@@ -1553,59 +1737,13 @@ export class FlaudeStore {
   }
 
   async getJob(jobId: string) {
-    const result = await this.db.query<{
-      id: string;
-      workspace_id: string;
-      project_id: string | null;
-      chat_session_id: string | null;
-      type: JobType;
-      status: JobStatus;
-      approval_state: ApprovalState;
-      command: string | null;
-      provider_id: ProviderId | null;
-      model_id: string | null;
-      requested_by: string;
-      payload: unknown;
-      created_at: string;
-      updated_at: string;
-      started_at: string | null;
-      finished_at: string | null;
-      lease_owner: string | null;
-      lease_expires_at: string | null;
-      last_heartbeat_at: string | null;
-      attempt_count: number;
-      error_code: string | null;
-      error_message: string | null;
-    }>(`select * from jobs where id = $1 limit 1`, [jobId]);
+    const result = await this.db.query<JobRow>(`select * from jobs where id = $1 limit 1`, [jobId]);
     const row = result.rows[0];
     return row ? this.mapJob(row) : null;
   }
 
   async listJobs(workspaceId: string) {
-    const result = await this.db.query<{
-      id: string;
-      workspace_id: string;
-      project_id: string | null;
-      chat_session_id: string | null;
-      type: JobType;
-      status: JobStatus;
-      approval_state: ApprovalState;
-      command: string | null;
-      provider_id: ProviderId | null;
-      model_id: string | null;
-      requested_by: string;
-      payload: unknown;
-      created_at: string;
-      updated_at: string;
-      started_at: string | null;
-      finished_at: string | null;
-      lease_owner: string | null;
-      lease_expires_at: string | null;
-      last_heartbeat_at: string | null;
-      attempt_count: number;
-      error_code: string | null;
-      error_message: string | null;
-    }>(
+    const result = await this.db.query<JobRow>(
       `select * from jobs where workspace_id = $1 order by created_at desc limit 100`,
       [workspaceId],
     );
@@ -2030,7 +2168,9 @@ export class FlaudeStore {
     );
   }
 
-  async listUsageEntries(workspaceId: string, limit = 100) {
+  async listUsageEntries(workspaceId: string, limit = 100, day = dateKey()) {
+    const start = `${day}T00:00:00.000Z`;
+    const end = `${day}T23:59:59.999Z`;
     const result = await this.db.query<{
       id: string;
       workspace_id: string;
@@ -2049,10 +2189,10 @@ export class FlaudeStore {
     }>(
       `select *
          from usage_entries
-        where workspace_id = $1
+        where workspace_id = $1 and created_at >= $2 and created_at <= $3
         order by created_at desc
-        limit $2`,
-      [workspaceId, limit],
+        limit $4`,
+      [workspaceId, start, end, limit],
     );
 
     return result.rows.map((row) => ({
@@ -2083,9 +2223,9 @@ export class FlaudeStore {
       settled_tokens: number;
     }>(
       `select
-         coalesce(sum(estimate_cost_cents), 0)::int as estimated_cost_cents,
+         coalesce(sum(case when status = 'reversed' then 0 else estimate_cost_cents end), 0)::int as estimated_cost_cents,
          coalesce(sum(actual_cost_cents), 0)::int as settled_cost_cents,
-         coalesce(sum(estimate_tokens), 0)::int as estimated_tokens,
+         coalesce(sum(case when status = 'reversed' then 0 else estimate_tokens end), 0)::int as estimated_tokens,
          coalesce(sum(actual_tokens), 0)::int as settled_tokens
        from usage_entries
        where workspace_id = $1 and created_at >= $2 and created_at <= $3`,
@@ -3660,11 +3800,36 @@ export class FlaudeStore {
     };
   }
 
+  private mapTerminalSession(row: {
+    id: string;
+    workspace_id: string;
+    project_id: string | null;
+    title: string;
+    status: TerminalSessionStatus;
+    created_at: string;
+    updated_at: string;
+    last_command_at: string | null;
+    current_job_id: string | null;
+  }): TerminalSession {
+    return {
+      id: row.id,
+      workspaceId: row.workspace_id,
+      projectId: row.project_id,
+      title: row.title,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      lastCommandAt: row.last_command_at,
+      currentJobId: row.current_job_id,
+    };
+  }
+
   private mapJob(row: {
     id: string;
     workspace_id: string;
     project_id: string | null;
     chat_session_id: string | null;
+    terminal_session_id: string | null;
     type: JobType;
     status: JobStatus;
     approval_state: ApprovalState;
@@ -3689,6 +3854,7 @@ export class FlaudeStore {
       workspaceId: row.workspace_id,
       projectId: row.project_id,
       chatSessionId: row.chat_session_id,
+      terminalSessionId: row.terminal_session_id,
       type: row.type,
       status: row.status,
       approvalState: row.approval_state,

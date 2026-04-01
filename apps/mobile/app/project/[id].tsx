@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Linking } from "react-native";
@@ -16,16 +16,63 @@ import {
   Screen,
   SectionTitle,
 } from "../../src/components/primitives";
+import { WorkContextCard } from "../../src/components/work-context";
 import { api, createNonce, type RequestError } from "../../src/lib/api";
 import { formatRelativeTime } from "../../src/lib/dashboard";
-import { getProjectActionLabel, getProjectPreviewState, getProjectRelatedJobs } from "../../src/lib/project-detail";
+import { draftStore } from "../../src/lib/drafts";
+import { getProjectArtifactSupport, getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
+import {
+  addRecentProjectPath,
+  filterProjectFiles,
+  getProjectActionLabel,
+  getProjectPreviewState,
+  getProjectQuickAccessPaths,
+  getProjectRelatedJobs,
+  normalizeProjectRecentPaths,
+  pruneProjectFileDrafts,
+  resolveProjectEditorContent,
+  summarizeProjectFileMetadata,
+  updateProjectFileDrafts,
+} from "../../src/lib/project-detail";
 import { getFreshnessState, getSurfaceErrorSummary } from "../../src/lib/surface-feedback";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
+import { useWorkContextStore } from "../../src/state/work-context";
+
+const draftPersistDelayMs = 350;
+
+function stringArraysEqual(left: string[], right: string[]) {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function fileDraftsEqual(left: Record<string, string>, right: Record<string, string>) {
+  const leftEntries = Object.entries(left).sort(([leftPath], [rightPath]) => leftPath.localeCompare(rightPath));
+  const rightEntries = Object.entries(right).sort(([leftPath], [rightPath]) => leftPath.localeCompare(rightPath));
+  return (
+    leftEntries.length === rightEntries.length &&
+    leftEntries.every(
+      ([path, value], index) =>
+        path === rightEntries[index]?.[0] && value === rightEntries[index]?.[1],
+    )
+  );
+}
 
 function getProjectActionMessage(error: unknown) {
   if ((error as RequestError | undefined)?.code === "step_up_required") {
     return "Deploy requires fresh step-up auth. Open More, then Workspace access and unlock, refresh the unlock window with your password, and try deploy again.";
+  }
+
+  if ((error as RequestError | undefined)?.code === "project_type_unsupported") {
+    const requestError = error as RequestError;
+    const action = requestError.details?.action === "deploy" ? "deploy artifacts" : "preview builds";
+    const projectType = typeof requestError.details?.projectType === "string" ? requestError.details.projectType : "this";
+    if (projectType === "cloud-service") {
+      return `Cloud service projects keep files, chat, and terminal context on mobile, but ${action} are currently limited to website projects.`;
+    }
+    if (projectType === "mobile-app") {
+      return `Mobile app projects keep files, chat, and terminal context on mobile, but ${action} are currently limited to website projects.`;
+    }
+    return `This project type does not support ${action} from the current mobile artifact pipeline yet.`;
   }
 
   return error instanceof Error ? error.message : "That action could not be completed right now.";
@@ -36,12 +83,16 @@ export default function ProjectDetailScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("project");
+  const setProjectId = useWorkContextStore((state) => state.setProjectId);
   const [busyAction, setBusyAction] = useState<"build" | "deploy" | "preview" | "save" | null>(null);
   const [lane, setLane] = useState<"editor" | "files">("files");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [fileSearchQuery, setFileSearchQuery] = useState("");
+  const [localFileDrafts, setLocalFileDrafts] = useState<Record<string, string>>({});
+  const [projectDraftRestored, setProjectDraftRestored] = useState(false);
+  const [recentPaths, setRecentPaths] = useState<string[]>([]);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [draftContent, setDraftContent] = useState("");
-  const lastLoadedFileRef = useRef<{ content: string; path: string } | null>(null);
 
   const projectQuery = useQuery({
     enabled: screenActive && Boolean(params.id),
@@ -67,61 +118,161 @@ export default function ProjectDetailScreen() {
   });
 
   useEffect(() => {
+    let cancelled = false;
+
     setSelectedPath(null);
     setDraftContent("");
-    lastLoadedFileRef.current = null;
+    setLocalFileDrafts({});
+    setRecentPaths([]);
+    setFileSearchQuery("");
+    setProjectDraftRestored(false);
+
+    if (!workspaceId || !params.id) {
+      setProjectDraftRestored(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void draftStore.readProjectDraft(workspaceId, params.id).then((storedDraft) => {
+      if (cancelled) {
+        return;
+      }
+
+      setLocalFileDrafts(storedDraft?.fileDrafts ?? {});
+      setRecentPaths(storedDraft?.recentPaths ?? []);
+      setSelectedPath(storedDraft?.selectedPath ?? null);
+      setProjectDraftRestored(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [params.id, workspaceId]);
 
   useEffect(() => {
-    const files = projectQuery.data?.files ?? [];
+    if (workspaceId && params.id) {
+      setProjectId(workspaceId, params.id);
+    }
+  }, [params.id, setProjectId, workspaceId]);
 
-    if (!files.length) {
+  const availablePaths = useMemo(
+    () => projectQuery.data?.files.map((file) => file.path) ?? [],
+    [projectQuery.data?.files],
+  );
+
+  useEffect(() => {
+    const normalizedRecentPaths = normalizeProjectRecentPaths(recentPaths, availablePaths);
+    if (!stringArraysEqual(recentPaths, normalizedRecentPaths)) {
+      setRecentPaths(normalizedRecentPaths);
+      return;
+    }
+
+    const prunedDrafts = pruneProjectFileDrafts(localFileDrafts, availablePaths);
+    if (!fileDraftsEqual(localFileDrafts, prunedDrafts)) {
+      setLocalFileDrafts(prunedDrafts);
+      return;
+    }
+
+    if (!availablePaths.length) {
       if (selectedPath !== null) {
         setSelectedPath(null);
       }
       return;
     }
 
-    if (selectedPath && files.some((file) => file.path === selectedPath)) {
+    if (selectedPath && availablePaths.includes(selectedPath)) {
       return;
     }
 
-    setSelectedPath(files[0]?.path ?? null);
-  }, [projectQuery.data?.files, selectedPath]);
+    setSelectedPath(normalizedRecentPaths[0] ?? availablePaths[0] ?? null);
+  }, [availablePaths, localFileDrafts, recentPaths, selectedPath]);
 
   useEffect(() => {
-    if (!selectedPath || !fileQuery.data?.file) {
+    if (!selectedPath) {
       if (draftContent !== "") {
         setDraftContent("");
       }
-      lastLoadedFileRef.current = null;
       return;
     }
 
-    if (
-      lastLoadedFileRef.current?.path !== selectedPath ||
-      lastLoadedFileRef.current.content !== fileQuery.data.file.content
-    ) {
-      setDraftContent(fileQuery.data.file.content);
-      lastLoadedFileRef.current = {
-        content: fileQuery.data.file.content,
-        path: selectedPath,
-      };
+    const nextRecentPaths = addRecentProjectPath(recentPaths, selectedPath, availablePaths);
+    if (!stringArraysEqual(recentPaths, nextRecentPaths)) {
+      setRecentPaths(nextRecentPaths);
     }
-  }, [draftContent, fileQuery.data?.file, selectedPath]);
-  const selectedFile = projectQuery.data?.files.find((file) => file.path === selectedPath) ?? projectQuery.data?.files[0] ?? null;
-  const hasUnsavedChanges =
-    selectedFile !== null &&
-    fileQuery.data?.file.content !== undefined &&
-    draftContent !== fileQuery.data.file.content;
+  }, [availablePaths, recentPaths, selectedPath]);
+
+  useEffect(() => {
+    const nextDraftContent = resolveProjectEditorContent({
+      fileDrafts: localFileDrafts,
+      path: selectedPath,
+      serverContent: fileQuery.data?.file?.path === selectedPath ? fileQuery.data.file.content : null,
+    });
+
+    if (draftContent !== nextDraftContent) {
+      setDraftContent(nextDraftContent);
+    }
+  }, [draftContent, fileQuery.data?.file?.content, fileQuery.data?.file?.path, localFileDrafts, selectedPath]);
+
+  useEffect(() => {
+    if (!workspaceId || !params.id || !projectDraftRestored) {
+      return;
+    }
+
+    const timeout = setTimeout(() => {
+      void draftStore.saveProjectDraft(workspaceId, params.id, {
+        fileDrafts: localFileDrafts,
+        recentPaths,
+        selectedPath,
+      });
+    }, draftPersistDelayMs);
+
+    return () => {
+      clearTimeout(timeout);
+    };
+  }, [localFileDrafts, params.id, projectDraftRestored, recentPaths, selectedPath, workspaceId]);
+
+  const selectedFile =
+    projectQuery.data?.files.find((file) => file.path === selectedPath) ?? projectQuery.data?.files[0] ?? null;
+  const hasUnsavedChanges = selectedFile ? Object.prototype.hasOwnProperty.call(localFileDrafts, selectedFile.path) : false;
   const previewPath = projectQuery.data?.project.previewUrl ?? null;
   const relatedJobs = getProjectRelatedJobs(params.id, jobsQuery.data?.jobs ?? []);
   const previewSummary = getProjectPreviewState(projectQuery.data?.project ?? null, relatedJobs);
+  const projectSurfaceSummary = getProjectSurfaceSummary(projectQuery.data?.project ?? { previewUrl: null, type: undefined });
+  const artifactSupport = getProjectArtifactSupport(projectQuery.data?.project.type);
   const latestProjectJob = relatedJobs[0] ?? null;
   const projectFreshness = getFreshnessState(projectQuery.dataUpdatedAt);
   const fileFreshness = getFreshnessState(fileQuery.dataUpdatedAt);
   const projectErrorSummary = projectQuery.error ? getSurfaceErrorSummary(projectQuery.error) : null;
   const fileErrorSummary = fileQuery.error ? getSurfaceErrorSummary(fileQuery.error) : null;
+  const filteredFiles = useMemo(
+    () => filterProjectFiles(projectQuery.data?.files ?? [], fileSearchQuery),
+    [fileSearchQuery, projectQuery.data?.files],
+  );
+  const quickAccessPaths = useMemo(
+    () =>
+      getProjectQuickAccessPaths({
+        availablePaths,
+        fileDrafts: localFileDrafts,
+        recentPaths,
+        selectedPath,
+      }),
+    [availablePaths, localFileDrafts, recentPaths, selectedPath],
+  );
+  const quickAccessFiles = useMemo(
+    () =>
+      quickAccessPaths
+        .map((path) => projectQuery.data?.files.find((file) => file.path === path) ?? null)
+        .filter((file): file is NonNullable<typeof projectQuery.data>["files"][number] => Boolean(file)),
+    [projectQuery.data?.files, quickAccessPaths],
+  );
+  const selectedFileMetadata = selectedFile
+    ? summarizeProjectFileMetadata({
+        content: draftContent,
+        path: selectedFile.path,
+        updatedAt: selectedFile.updatedAt,
+      })
+    : null;
 
   return (
     <Screen>
@@ -129,6 +280,57 @@ export default function ProjectDetailScreen() {
         eyebrow="Project"
         title={projectQuery.data?.project.name ?? "Loading project"}
         detail="Files, preview posture, build state, and deploy history stay attached to a durable project record so the phone can reopen honest state after interruption."
+      />
+
+      <WorkContextCard
+        actions={
+          <>
+            <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="secondary">
+              Open chat
+            </ActionButton>
+            <ActionButton
+              onPress={() =>
+                router.push({
+                  params: { projectId: params.id },
+                  pathname: "/(tabs)/terminal",
+                })
+              }
+              size="compact"
+              tone="secondary"
+            >
+              Open terminal
+            </ActionButton>
+          </>
+        }
+        detail="Project detail now keeps the current workspace and file context obvious before you save, build, or deploy."
+        items={[
+          {
+            detail: workspaceId ?? "Switch workspaces from More before reopening this project.",
+            label: "Workspace",
+            statusLabel: projectQuery.data?.project.workspaceId === workspaceId ? "matched" : "checking",
+            statusTone: projectQuery.data?.project.workspaceId === workspaceId ? "success" : "warning",
+            value: workspaceId ?? "No workspace",
+          },
+          {
+            detail: previewSummary.detail,
+            label: "Project",
+            statusLabel: previewSummary.label,
+            statusTone: previewSummary.tone,
+            value: projectQuery.data?.project.name ?? "Loading project",
+          },
+          {
+            detail: selectedFile
+              ? hasUnsavedChanges
+                ? "Local draft preserved on this device until you save or discard it."
+                : `Updated ${formatRelativeTime(selectedFile.updatedAt)}`
+              : "Choose a file to inspect or edit.",
+            label: "File",
+            statusLabel: hasUnsavedChanges ? "unsaved" : lane,
+            statusTone: hasUnsavedChanges ? "warning" : "neutral",
+            value: selectedFile?.path ?? "Select file",
+          },
+        ]}
+        title="Current context"
       />
 
       {!workspaceId ? (
@@ -158,6 +360,7 @@ export default function ProjectDetailScreen() {
       <Card variant="raised">
         <InlineRow>
           <Pill tone={previewSummary.tone}>{previewSummary.label}</Pill>
+          <Pill tone={artifactSupport.tone}>{artifactSupport.statusLabel}</Pill>
           <Pill tone={projectQuery.data?.files.length ? "primary" : "neutral"}>
             {projectQuery.data?.files.length ?? 0} files
           </Pill>
@@ -176,10 +379,10 @@ export default function ProjectDetailScreen() {
         {relatedJobs.length ? (
           <InlineRow>
             <Pill tone={relatedJobs.some((job) => job.type === "build" && !["blocked_by_policy", "canceled", "failed", "succeeded", "timed_out"].includes(job.status)) ? "warning" : "neutral"}>
-              {getProjectActionLabel("build", relatedJobs)}
+              {getProjectActionLabel("build", relatedJobs, projectQuery.data?.project.type)}
             </Pill>
             <Pill tone={relatedJobs.some((job) => job.type === "deploy" && job.status === "succeeded") ? "success" : "neutral"}>
-              {getProjectActionLabel("deploy", relatedJobs)}
+              {getProjectActionLabel("deploy", relatedJobs, projectQuery.data?.project.type)}
             </Pill>
           </InlineRow>
         ) : null}
@@ -207,17 +410,17 @@ export default function ProjectDetailScreen() {
         </ActionButton>
         <InlineRow>
           <ActionButton
-            disabled={busyAction !== null}
+            disabled={busyAction !== null || !artifactSupport.buildSupported}
             onPress={() =>
-              workspaceId && params.id
+              workspaceId && params.id && artifactSupport.buildSupported
                 ? void (async () => {
                     setBusyAction("build");
                     try {
                       const response = await api.build(workspaceId, params.id, createNonce("build"));
-                      setStatusMessage("Build queued. Opening the runs screen so you can follow logs and status.");
+                      setStatusMessage("Build queued. Opening terminal so you can follow logs and status.");
                       await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
                       router.push({
-                        pathname: "/(tabs)/runs",
+                        pathname: "/(tabs)/terminal",
                         params: { jobId: response.job.id },
                       });
                     } catch (error) {
@@ -231,20 +434,20 @@ export default function ProjectDetailScreen() {
             size="compact"
             tone="secondary"
           >
-            {busyAction === "build" ? "Building..." : getProjectActionLabel("build", relatedJobs)}
+            {busyAction === "build" ? "Building..." : getProjectActionLabel("build", relatedJobs, projectQuery.data?.project.type)}
           </ActionButton>
           <ActionButton
-            disabled={busyAction !== null}
+            disabled={busyAction !== null || !artifactSupport.deploySupported}
             onPress={() =>
-              workspaceId && params.id
+              workspaceId && params.id && artifactSupport.deploySupported
                 ? void (async () => {
                     setBusyAction("deploy");
                     try {
                       const response = await api.deploy(workspaceId, params.id, createNonce("deploy"));
-                      setStatusMessage("Deploy queued. Opening the runs screen so you can monitor the artifact flow.");
+                      setStatusMessage("Deploy queued. Opening terminal so you can monitor the artifact flow.");
                       await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
                       router.push({
-                        pathname: "/(tabs)/runs",
+                        pathname: "/(tabs)/terminal",
                         params: { jobId: response.job.id },
                       });
                     } catch (error) {
@@ -258,9 +461,14 @@ export default function ProjectDetailScreen() {
             size="compact"
             tone="secondary"
           >
-            {busyAction === "deploy" ? "Deploying..." : getProjectActionLabel("deploy", relatedJobs)}
+            {busyAction === "deploy" ? "Deploying..." : getProjectActionLabel("deploy", relatedJobs, projectQuery.data?.project.type)}
           </ActionButton>
         </InlineRow>
+        {!artifactSupport.buildSupported || !artifactSupport.deploySupported ? (
+          <NoticeCard title="Artifacts unavailable for this project type" tone="warning">
+            {projectSurfaceSummary.detail}. You can still edit files, keep chat scoped to this project, and use terminal tabs here.
+          </NoticeCard>
+        ) : null}
       </Card>
 
       <Card>
@@ -279,7 +487,7 @@ export default function ProjectDetailScreen() {
             detail={`${job.type.replaceAll("_", " ")} · ${formatRelativeTime(job.createdAt)}`}
             onPress={() =>
               router.push({
-                pathname: "/(tabs)/runs",
+                pathname: "/(tabs)/terminal",
                 params: { jobId: job.id },
               })
             }
@@ -295,8 +503,13 @@ export default function ProjectDetailScreen() {
           <Pill tone={lane === "files" ? "primary" : "neutral"}>
             {lane === "files" ? "browse" : "edit"}
           </Pill>
+          <Pill tone={Object.keys(localFileDrafts).length > 0 ? "warning" : "neutral"}>
+            {Object.keys(localFileDrafts).length} unsaved
+          </Pill>
         </InlineRow>
-        <Muted>Browse file paths first, then open the editor only when you need it.</Muted>
+        <Muted>
+          Search files, reopen recent paths, and keep local drafts attached to the project so switching around a phone-sized editor feels less brittle.
+        </Muted>
         <InlineRow>
           <ActionButton
             onPress={() => setLane("files")}
@@ -316,19 +529,25 @@ export default function ProjectDetailScreen() {
         </InlineRow>
       </Card>
 
-      {lane === "files" ? (
+      {quickAccessFiles.length ? (
         <Card>
-          <Heading>Files</Heading>
-          <Muted>File paths load first. The editor fetches body content only when you open a file, which keeps the project screen lighter on a phone.</Muted>
-          {projectQuery.data?.files.map((file) => (
+          <InlineRow>
+            <Heading>Quick access</Heading>
+            <Pill tone="primary">{quickAccessFiles.length} ready</Pill>
+          </InlineRow>
+          <Muted>
+            Recent paths and unsaved files stay close so you can bounce between edits without losing place.
+          </Muted>
+          {quickAccessFiles.slice(0, 5).map((file) => (
             <ListRow
-              key={file.id}
+              key={`quick:${file.id}`}
               accessory={
-                selectedPath === file.path
-                  ? hasUnsavedChanges && selectedFile?.path === file.path
-                    ? "Unsaved"
-                    : "Selected"
-                  : undefined
+                <InlineRow>
+                  {Object.prototype.hasOwnProperty.call(localFileDrafts, file.path) ? (
+                    <Pill tone="warning">unsaved</Pill>
+                  ) : null}
+                  {selectedPath === file.path ? <Pill tone="primary">current</Pill> : null}
+                </InlineRow>
               }
               detail={`Updated ${formatRelativeTime(file.updatedAt)}`}
               onPress={() => {
@@ -339,6 +558,51 @@ export default function ProjectDetailScreen() {
               titleMono
             />
           ))}
+        </Card>
+      ) : null}
+
+      {lane === "files" ? (
+        <Card>
+          <Heading>Files</Heading>
+          <Muted>
+            File paths load first. Search stays local, and the editor still fetches body content lazily when you open a file.
+          </Muted>
+          <Field
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setFileSearchQuery}
+            placeholder="Search files"
+            returnKeyType="search"
+            value={fileSearchQuery}
+          />
+          <Muted>
+            Showing {filteredFiles.length} of {projectQuery.data?.files.length ?? 0} files.
+          </Muted>
+          {filteredFiles.map((file) => (
+            <ListRow
+              key={file.id}
+              accessory={
+                <InlineRow>
+                  {Object.prototype.hasOwnProperty.call(localFileDrafts, file.path) ? (
+                    <Pill tone="warning">unsaved</Pill>
+                  ) : null}
+                  {selectedPath === file.path ? <Pill tone="primary">selected</Pill> : null}
+                </InlineRow>
+              }
+              detail={`Updated ${formatRelativeTime(file.updatedAt)}`}
+              onPress={() => {
+                setSelectedPath(file.path);
+                setLane("editor");
+              }}
+              title={file.path}
+              titleMono
+            />
+          ))}
+          {projectQuery.data?.files.length && filteredFiles.length === 0 ? (
+            <NoticeCard title="No files match this search" tone="warning">
+              Try a shorter path fragment or clear the search to see every project file again.
+            </NoticeCard>
+          ) : null}
           {!projectQuery.data?.files.length ? (
             <NoticeCard title="No files yet" tone="warning">
               This project record exists, but there are no files to inspect from mobile yet.
@@ -348,17 +612,23 @@ export default function ProjectDetailScreen() {
       ) : (
         <>
           <Card>
-          <Heading>Editor</Heading>
-          {selectedFile ? <Muted mono>{selectedFile.path}</Muted> : <Muted>Select a file to edit.</Muted>}
-          {selectedFile ? (
-            <InlineRow>
-              <Pill tone={fileFreshness.tone}>{fileFreshness.label}</Pill>
-              {fileQuery.isFetching && fileQuery.data ? <Pill tone="primary">refreshing</Pill> : null}
-            </InlineRow>
-          ) : null}
-          {selectedFile && !fileQuery.isLoading && !hasUnsavedChanges ? (
-            <Muted>No local edits yet.</Muted>
-          ) : null}
+            <Heading>Editor</Heading>
+            {selectedFile ? <Muted mono>{selectedFile.path}</Muted> : <Muted>Select a file to edit.</Muted>}
+            {selectedFile ? (
+              <InlineRow>
+                <Pill tone={fileFreshness.tone}>{fileFreshness.label}</Pill>
+                {hasUnsavedChanges ? <Pill tone="warning">unsaved draft</Pill> : null}
+                {fileQuery.isFetching && fileQuery.data ? <Pill tone="primary">refreshing</Pill> : null}
+              </InlineRow>
+            ) : null}
+            {selectedFile && !fileQuery.isLoading && !hasUnsavedChanges ? (
+              <Muted>No local edits yet.</Muted>
+            ) : null}
+            {selectedFile && hasUnsavedChanges ? (
+              <Muted>
+                Your local draft stays in place even if the server refreshes this file while the app is open.
+              </Muted>
+            ) : null}
             {fileQuery.isLoading ? (
               <NoticeCard title="Loading file" tone="primary">
                 Pulling the latest file body for this path.
@@ -377,11 +647,44 @@ export default function ProjectDetailScreen() {
                 {fileErrorSummary.detail}
               </NoticeCard>
             ) : null}
-            {selectedFile && fileQuery.data?.file ? (
-              <Field multiline onChangeText={setDraftContent} style={{ minHeight: 260, textAlignVertical: "top" }} value={draftContent} />
+            {selectedFile && (fileQuery.data?.file || hasUnsavedChanges) ? (
+              <Field
+                multiline
+                onChangeText={(nextValue) => {
+                  setDraftContent(nextValue);
+                  setLocalFileDrafts((current) =>
+                    updateProjectFileDrafts({
+                      fileDrafts: current,
+                      nextContent: nextValue,
+                      path: selectedFile.path,
+                      serverContent: fileQuery.data?.file?.content,
+                    }),
+                  );
+                }}
+                style={{ minHeight: 260, textAlignVertical: "top" }}
+                value={draftContent}
+              />
             ) : null}
           </Card>
-          {selectedFile && fileQuery.data?.file ? (
+          {selectedFileMetadata ? (
+            <Card compact variant="subtle">
+              <InlineRow>
+                <Heading level={3}>File metadata</Heading>
+                <Pill tone={hasUnsavedChanges ? "warning" : "neutral"}>
+                  {selectedFileMetadata.lineCount} lines
+                </Pill>
+              </InlineRow>
+              <Muted>
+                {selectedFileMetadata.fileName} ·{" "}
+                {selectedFileMetadata.extension === "none"
+                  ? "no extension"
+                  : `.${selectedFileMetadata.extension}`}{" "}
+                · {selectedFileMetadata.directory}
+              </Muted>
+              <Muted>Updated {formatRelativeTime(selectedFileMetadata.updatedAt)}</Muted>
+            </Card>
+          ) : null}
+          {selectedFile && (fileQuery.data?.file || hasUnsavedChanges) ? (
             <BottomDock>
               <InlineRow>
                 <ActionButton onPress={() => setLane("files")} size="compact" tone="secondary">
@@ -394,10 +697,48 @@ export default function ProjectDetailScreen() {
                       setBusyAction("save");
                       try {
                         await api.saveFile(projectQuery.data!.project.id, selectedFile.path, draftContent);
-                        lastLoadedFileRef.current = {
-                          content: draftContent,
-                          path: selectedFile.path,
-                        };
+                        const savedAt = new Date().toISOString();
+                        setLocalFileDrafts((current) => {
+                          const nextDrafts = { ...current };
+                          delete nextDrafts[selectedFile.path];
+                          return nextDrafts;
+                        });
+                        queryClient.setQueryData(
+                          ["project-file", params.id, selectedFile.path],
+                          (current:
+                            | {
+                                file: { content: string; id: string; path: string; updatedAt: string };
+                              }
+                            | undefined) =>
+                            current
+                              ? {
+                                  ...current,
+                                  file: {
+                                    ...current.file,
+                                    content: draftContent,
+                                    updatedAt: savedAt,
+                                  },
+                                }
+                              : current,
+                        );
+                        queryClient.setQueryData(
+                          ["project", params.id],
+                          (current:
+                            | {
+                                artifacts: Array<{ id: string; kind: string }>;
+                                files: Array<{ id: string; path: string; updatedAt: string }>;
+                                project: { id: string; name: string; previewUrl: string | null; workspaceId: string };
+                              }
+                            | undefined) =>
+                            current
+                              ? {
+                                  ...current,
+                                  files: current.files.map((file) =>
+                                    file.path === selectedFile.path ? { ...file, updatedAt: savedAt } : file,
+                                  ),
+                                }
+                              : current,
+                        );
                         await Promise.all([
                           queryClient.invalidateQueries({ queryKey: ["project", params.id] }),
                           queryClient.invalidateQueries({ queryKey: ["project-file", params.id, selectedFile.path] }),

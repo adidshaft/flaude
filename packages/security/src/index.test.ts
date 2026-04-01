@@ -20,6 +20,29 @@ describe("security policy helpers", () => {
     expect(result.requiresApproval).toBe(false);
   });
 
+  it("blocks interpreters on the local-process executor", () => {
+    const result = classifyCommand('node -e "console.log(1)"');
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("managed isolated sandbox");
+  });
+
+  it("allows a small safe idle primitive for cancel tests", () => {
+    const result = classifyCommand("sleep 5");
+    expect(result.allowed).toBe(true);
+  });
+
+  it("blocks unsafe git and absolute-path access", () => {
+    expect(classifyCommand("git clone https://example.com/repo.git")).toMatchObject({
+      allowed: false,
+      riskFlags: ["git_capability_blocked"],
+    });
+
+    expect(classifyCommand("cat /etc/passwd")).toMatchObject({
+      allowed: false,
+      riskFlags: ["path_escape"],
+    });
+  });
+
   it("escalates high token and concurrency risk", () => {
     const risk = calculateRiskScore({
       concurrentJobs: 4,

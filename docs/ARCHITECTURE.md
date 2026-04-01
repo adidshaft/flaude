@@ -68,14 +68,20 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - Usage reporting now exposes estimated versus settled cost, reconciliation drift, category breakdowns, and live thresholds so mobile surfaces can show budget posture instead of a single opaque total.
 - Notification-device records are persisted per user and device, with revocation support, workspace scoping, Expo-token registration, and receipt-aware delivery tracking.
 - Notification payloads now use a canonical route contract. When the backend can provide an exact `path`, the mobile client reopens that exact context; otherwise it falls back through typed entity and screen routing. Mobile routing also strips sensitive query params and suppresses duplicate reopen attempts so foreground/background/cold-start taps do not stack the same route twice.
-- The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Runs, Usage, Inbox, and More, plus a project detail screen for files, preview, build, and deploy actions.
+- The mobile client is implemented in `apps/mobile` with Expo Router tabs for Home, Chat, Terminal, Projects, Usage, and More, plus hidden compatibility routes for legacy `runs` and `inbox` links and a project detail screen for files, preview, build, and deploy actions.
 - The mobile shell uses a semantic theme-token system with Light, Dark, and Cypherpunk modes, shared primitives, and a custom floating tab bar. High-frequency actions are padded against the tab bar and keyboard through shared bottom-safe layout primitives instead of screen-local spacing hacks.
-- The runs surface now keeps one explicit selected-run lane, a lightweight terminal tail, and durable recent-job recovery so long sessions remain readable without drifting away from the shared Quiet Power UI baseline.
+- The mobile shell now keeps workspace-scoped selection state for project, chat thread, and terminal watch context. Screens sanitize those selections against durable overview payloads instead of trusting stale local ids.
+- The control plane now exposes first-class terminal session records. Each session carries workspace scope, optional project scope, durable title/status metadata, the active job pointer, and replay-safe event history.
+- Terminal command acceptance now reserves the durable session record before the job is queued, which closes the older overlap race and enforces one active command per tab at the session layer.
+- The mobile `Terminal` surface is now session-first rather than watched-job first. Users can create, rename, switch, and archive durable tabs, and the screen rebuilds state from terminal-session detail, events, and linked jobs after reconnect.
+- Shared work-context cards and selector sheets are now the preferred mobile context-switching pattern across Chat, Terminal, Projects, and Project detail.
 - The Home surface is summary-first rather than backend-shaped. “What matters now” is rendered separately from deeper project, inbox, and run context so the first screenful stays calm on a phone.
 - The Project, Usage, and Inbox surfaces now share explicit screen-state handling for loading, retry, unavailable, and empty conditions. The goal is to keep mobile truth readable under poor connectivity instead of falling into ambiguous blanks.
+- Project detail now restores selected-file context, recent file paths, and local unsaved file drafts from mobile storage scoped by workspace + project. Refetches prune deleted paths but do not overwrite a local draft just because the server snapshot changed underneath it.
 - Mobile auth expiry now clears local session state and routes back through sign-in with a visible session notice. The app no longer relies on a still-mounted tab shell after refresh failure to communicate that the session is dead.
 - Workspace switching is treated as a control-plane context change, not a cosmetic preference. The mobile shell clears workspace-scoped query state, resets route-local assumptions, and re-syncs current-device notification registration against the newly selected workspace before the next operator action.
 - Project preview posture is derived from the durable project record plus recent project jobs. The mobile client does not claim preview readiness, build completion, or deploy readiness from local optimism alone.
+- The current artifact pipeline is website-only. `cloud-service` and `mobile-app` project records still exist for files, chat, and terminal scope, but the API now rejects build/deploy attempts for those project types instead of falling through to a misleading partial path.
 - Mobile startup and tab behavior now record lightweight timing marks in-process. The root layout waits for both session hydration and font readiness before declaring the app ready, and More exposes the current-session boot and first-focus timings so performance decisions can use evidence instead of intuition.
 - Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the current sandbox-service executor later.
 - Run jobs now carry an explicit execution policy from API to worker to manifest, including egress mode and allowed-host metadata. The local runner only accepts `deny_all`; any allowlist request fails closed until a managed adapter can enforce it.
@@ -96,6 +102,7 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - workspaces
 - memberships
 - projects
+- terminal_sessions
 - chats
 - messages
 - runs
@@ -110,11 +117,16 @@ The execution plane is untrusted. It does not receive direct database access, lo
 
 All long-running operations append structured events with sequence numbers before broadcasting them. Clients rehydrate from durable records rather than fragile local state.
 
+Terminal sessions now follow the same rule. `terminal.command_accepted`, `terminal.output`, `terminal.command_finished`, and `terminal.session_updated` events are durable replay input, not just transient socket noise.
+
+Route compatibility is treated similarly: old deep links and notification payloads may still arrive with legacy paths, but the client canonicalizes them before duplicate-detection or navigation decisions.
+
 Job cancellation is intentionally two-stage for sandbox work. `POST /v1/jobs/:id/cancel` moves a live sandbox job into `canceling` and appends `job.cancel_requested`; only the worker's eventual remote confirmation moves the job into the terminal `canceled` state and appends `job.canceled`. Queued jobs can still be canceled synchronously because no execution side effects have started yet.
 
 ### Control Surfaces
 
 - `GET /v1/jobs/:id` and `POST /v1/jobs/:id/cancel` let the app inspect or stop a job without depending on local client state.
+- `GET /v1/terminal/sessions`, `POST /v1/terminal/sessions`, `GET /v1/terminal/sessions/:id`, `PATCH /v1/terminal/sessions/:id`, `POST /v1/terminal/sessions/:id/archive`, `POST /v1/terminal/sessions/:id/commands`, and `GET /v1/terminal/sessions/:id/events` provide the durable terminal-tab lifecycle.
 - Job inspection now exposes enough state for recovery-aware UX: `status=canceling`, payload `cancelRequestedAt`, and remote execution journal metadata can all be rendered from the durable job record after reconnect or worker restart.
 - `GET /v1/usage/live` returns a reconciliation view with summary, breakdown, thresholds, and ledger metadata.
 - `GET /v1/admin/workspaces/:id` and `PATCH /v1/admin/workspaces/:id` support workspace-level operator review, cap changes, and suspend/reactivate flows.
@@ -141,6 +153,8 @@ The mobile operator surface renders that provider posture as multiple separate t
 
 - Backend is the source of truth.
 - Client keeps a durable local projection for drafts and reconnect hints.
+- Terminal command drafts are scoped by workspace + project + terminal session so mobile recovery matches the user’s mental model of “this tab”.
+- Project file drafts and recent-file recovery are scoped by workspace + project so reopening project detail restores context without assuming file bodies were preloaded.
 - Deep links and notifications reopen the exact task context when the backend provides `path`, then invalidate related queries before routing so the reopened screen fetches durable truth immediately.
 - All mutations use idempotency keys.
 

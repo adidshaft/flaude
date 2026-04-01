@@ -9,7 +9,9 @@ import { useThemeStore } from "../../src/theme/store";
 const TAB_META: Record<string, { icon: keyof typeof Feather.glyphMap; label: string }> = {
   index: { icon: "home", label: "Home" },
   chat: { icon: "message-square", label: "Chat" },
-  runs: { icon: "activity", label: "Runs" },
+  terminal: { icon: "terminal", label: "Terminal" },
+  projects: { icon: "folder", label: "Projects" },
+  usage: { icon: "pie-chart", label: "Usage" },
   more: { icon: "more-horizontal", label: "More" },
 };
 
@@ -19,7 +21,7 @@ function FloatingTabBar({ state, navigation }: any) {
   const containerWidth = Math.min(width - 32, 420);
   const isCypherpunk = tokens.mode === "cypherpunk";
   const shadowOpacity = { light: 0.08, dark: 0.2, cypherpunk: 0 }[tokens.mode];
-  const visibleRoutes = state.routes.filter((route: any) => !["usage", "inbox"].includes(route.name));
+  const visibleRoutes = state.routes.filter((route: any) => !["inbox", "runs"].includes(route.name));
 
   const handleTabPress = useCallback(
     (route: any, isFocused: boolean) => {
@@ -139,8 +141,10 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: "Home" }} />
       <Tabs.Screen name="chat" options={{ title: "Chat" }} />
-      <Tabs.Screen name="runs" options={{ title: "Runs" }} />
-      <Tabs.Screen name="usage" options={{ href: null, title: "Usage" }} />
+      <Tabs.Screen name="terminal" options={{ title: "Terminal" }} />
+      <Tabs.Screen name="projects" options={{ title: "Projects" }} />
+      <Tabs.Screen name="runs" options={{ href: null, title: "Runs" }} />
+      <Tabs.Screen name="usage" options={{ title: "Usage" }} />
       <Tabs.Screen name="inbox" options={{ href: null, title: "Inbox" }} />
       <Tabs.Screen name="more" options={{ title: "More" }} />
     </Tabs>

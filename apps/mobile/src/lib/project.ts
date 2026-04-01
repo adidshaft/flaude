@@ -1,7 +1,10 @@
 import type { ApiJob } from "./api";
+import { getProjectArtifactSupport } from "./project-capabilities";
 
 type ProjectLike = {
+  name?: string;
   previewUrl: string | null;
+  type?: string | null;
 };
 
 type ProjectActivityPosture = {
@@ -60,10 +63,40 @@ export function getProjectJobs(jobs: ApiJob[] | null | undefined, projectId: str
   return sortJobsByCreatedAt((jobs ?? []).filter((job) => job.projectId === projectId));
 }
 
+export function filterProjects<T extends ProjectLike>(projects: T[] | null | undefined, query: string) {
+  const trimmedQuery = query.trim().toLowerCase();
+  if (!trimmedQuery) {
+    return projects ?? [];
+  }
+
+  const parts = trimmedQuery.split(/\s+/).filter(Boolean);
+  return (projects ?? []).filter((project) => {
+    const searchable = [project.name, project.type ?? "", project.previewUrl ? "preview ready" : "preview pending"]
+      .join(" ")
+      .toLowerCase();
+    return parts.every((part) => searchable.includes(part));
+  });
+}
+
 export function buildProjectActivityPosture(project: ProjectLike, jobs: ApiJob[] | null | undefined): ProjectActivityPosture {
   const buildJob = getLatestJobOfType(jobs ?? [], "build");
   const deployJob = getLatestJobOfType(jobs ?? [], "deploy");
   const hasPreview = Boolean(project.previewUrl);
+  const support = getProjectArtifactSupport(project.type);
+
+  if (!support.buildSupported || !support.deploySupported) {
+    return {
+      buildLabel: "Preview unsupported",
+      buildTone: "warning",
+      deployLabel: "Deploy unsupported",
+      deployTone: "warning",
+      previewDetail: hasPreview
+        ? `${support.detail} An older preview is still available on this device, but new artifact jobs are disabled for this project type.`
+        : support.detail,
+      previewLabel: hasPreview ? "Legacy preview" : "Preview unsupported",
+      previewTone: hasPreview ? "primary" : "warning",
+    };
+  }
 
   if (buildJob && (buildJob.status === "queued" || buildJob.status === "running" || buildJob.status === "canceling")) {
     return {
@@ -73,7 +106,7 @@ export function buildProjectActivityPosture(project: ProjectLike, jobs: ApiJob[]
       deployTone: getJobTone(deployJob),
       previewDetail: hasPreview
         ? "An older preview is still available while a newer build is in flight."
-        : "A preview is being prepared. Open Runs for the live build state if this takes longer than expected.",
+        : "A preview is being prepared. Open Terminal for the live build state if this takes longer than expected.",
       previewLabel: hasPreview ? "Preview updating" : "Preview building",
       previewTone: "warning",
     };
@@ -101,7 +134,7 @@ export function buildProjectActivityPosture(project: ProjectLike, jobs: ApiJob[]
       deployTone: getJobTone(deployJob),
       previewDetail:
         buildJob.errorMessage?.trim() ||
-        "The last build did not settle a preview. Reopen Runs before retrying from mobile.",
+        "The last build did not settle a preview. Reopen Terminal before retrying from mobile.",
       previewLabel: "Preview unavailable",
       previewTone: "danger",
     };

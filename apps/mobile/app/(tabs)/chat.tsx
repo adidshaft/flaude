@@ -22,6 +22,7 @@ import {
   TerminalPanel,
   useThemeStyles,
 } from "../../src/components/primitives";
+import { ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
 import { api, createNonce } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
 import { draftStore } from "../../src/lib/drafts";
@@ -48,7 +49,11 @@ import {
   getProviderActionLabel,
   getProviderAvailabilityLabel,
   getProviderAvailabilityTone,
+  getProviderBillingPostureLabel,
+  getProviderCapabilityBadges,
+  getProviderCapabilitySummary,
   getProviderCostLabel,
+  getProviderCredentialPostureLabel,
   getProviderCredentialSourceLabel,
   getProviderPickerLabel,
   getProviderRequestPathLabel,
@@ -56,10 +61,17 @@ import {
   getProviderStatusTone,
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
+import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
 import { getActiveJobRefetchInterval, getJobsListRefetchInterval, shouldFetchDetailedChatUsage } from "../../src/lib/query-policy";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
+import {
+  getProjectIdForChatSession,
+  resolveSelectedChatSessionId,
+  resolveSelectedProjectId,
+} from "../../src/lib/work-context";
 import { useSessionStore } from "../../src/state/session";
+import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
 
 const defaultChatDraft = "Design a safe mobile-first coding flow for this workspace.";
 const draftPersistDelayMs = 350;
@@ -90,9 +102,14 @@ function getWatchedRunProgress(status: string | null) {
 export default function ChatScreen() {
   const queryClient = useQueryClient();
   const { tokens } = useThemeStyles();
-  const params = useLocalSearchParams<{ chatSessionId?: string; jobId?: string }>();
+  const params = useLocalSearchParams<{ chatSessionId?: string; jobId?: string; projectId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("chat");
+  const workContext = useWorkContextStore((state) =>
+    getWorkspaceSelection(state.selectionsByWorkspace, workspaceId),
+  );
+  const setChatSessionId = useWorkContextStore((state) => state.setChatSessionId);
+  const setProjectId = useWorkContextStore((state) => state.setProjectId);
   const overviewQuery = useQuery({
     enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchOverview(workspaceId!),
@@ -151,13 +168,16 @@ export default function ChatScreen() {
 
   const [draft, setDraft] = useState(defaultChatDraft);
   const [selectedProviderModel, setSelectedProviderModel] = useState<string | null>(null);
-  const [chatSessionId, setChatSessionId] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [activePanel, setActivePanel] = useState<ChatPanel>("conversation");
   const [draftRestored, setDraftRestored] = useState(false);
   const [sending, setSending] = useState(false);
   const [showProviderChoices, setShowProviderChoices] = useState(false);
+  const [showProjectSelector, setShowProjectSelector] = useState(false);
+  const [showThreadSelector, setShowThreadSelector] = useState(false);
   const [showAllTerminalLines, setShowAllTerminalLines] = useState(false);
+  const chatSessionId = workContext.chatSessionId;
+  const selectedProjectId = workContext.projectId;
   const jobRealtime = useRealtimeSubscription("job", selectedJobId, {
     enabled: screenActive && Boolean(selectedJobId),
   });
@@ -190,15 +210,17 @@ export default function ChatScreen() {
 
   useEffect(() => {
     if (typeof params.chatSessionId === "string" && params.chatSessionId) {
-      setChatSessionId(params.chatSessionId);
-      return;
+      if (workspaceId) {
+        setChatSessionId(workspaceId, params.chatSessionId);
+      }
     }
+  }, [params.chatSessionId, setChatSessionId, workspaceId]);
 
-    const firstChat = overviewQuery.data?.chatSessions[0]?.id ?? null;
-    if (!chatSessionId && firstChat) {
-      setChatSessionId(firstChat);
+  useEffect(() => {
+    if (typeof params.projectId === "string" && params.projectId && workspaceId) {
+      setProjectId(workspaceId, params.projectId);
     }
-  }, [chatSessionId, overviewQuery.data?.chatSessions, params.chatSessionId]);
+  }, [params.projectId, setProjectId, workspaceId]);
 
   useEffect(() => {
     if (typeof params.jobId === "string" && params.jobId) {
@@ -219,7 +241,12 @@ export default function ChatScreen() {
     }
 
     setDraftRestored(false);
-    void draftStore.readChatDraft(workspaceId).then((storedDraft) => {
+    void draftStore
+      .readChatDraft(workspaceId, {
+        chatSessionId,
+        projectId: selectedProjectId,
+      })
+      .then((storedDraft) => {
       if (cancelled) {
         return;
       }
@@ -228,12 +255,38 @@ export default function ChatScreen() {
         setSelectedProviderModel(storedDraft.selectedProviderModel);
       }
       setDraftRestored(true);
-    });
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [chatSessionId, selectedProjectId, workspaceId]);
+
+  useEffect(() => {
+    if (!workspaceId) {
+      return;
+    }
+
+    const nextProjectId = resolveSelectedProjectId(overviewQuery.data?.projects, selectedProjectId);
+    if (nextProjectId !== selectedProjectId) {
+      setProjectId(workspaceId, nextProjectId);
+    }
+  }, [overviewQuery.data?.projects, selectedProjectId, setProjectId, workspaceId]);
+
+  useEffect(() => {
+    if (!workspaceId) {
+      return;
+    }
+
+    const nextChatSessionId = resolveSelectedChatSessionId(
+      overviewQuery.data?.chatSessions,
+      chatSessionId,
+      selectedProjectId,
+    );
+    if (nextChatSessionId !== chatSessionId) {
+      setChatSessionId(workspaceId, nextChatSessionId);
+    }
+  }, [chatSessionId, overviewQuery.data?.chatSessions, selectedProjectId, setChatSessionId, workspaceId]);
 
   useEffect(() => {
     if (!selectedProviderModel) {
@@ -263,13 +316,16 @@ export default function ChatScreen() {
       void draftStore.saveChatDraft(workspaceId, {
         selectedProviderModel,
         text: draft,
+      }, {
+        chatSessionId,
+        projectId: selectedProjectId,
       });
     }, draftPersistDelayMs);
 
     return () => {
       clearTimeout(timeout);
     };
-  }, [draft, draftRestored, selectedProviderModel, workspaceId]);
+  }, [chatSessionId, draft, draftRestored, selectedProjectId, selectedProviderModel, workspaceId]);
 
   const availableModels = providersQuery.data?.providers ?? [];
   const selectedModel = useMemo(() => {
@@ -304,15 +360,43 @@ export default function ChatScreen() {
     Boolean(selectedCatalogEntry?.readiness.available);
   const budgetRemainingCents =
     usageQuery.data?.thresholds.budgetRemainingCents ??
-    ((overviewQuery.data?.usageSummary?.dailyBudgetCents ?? 0) - (overviewQuery.data?.usageSummary?.estimatedCostCents ?? 0));
+    ((overviewQuery.data?.usageSummary?.dailyBudgetCents ?? 0) -
+      Math.max(
+        overviewQuery.data?.usageSummary?.estimatedCostCents ?? 0,
+        overviewQuery.data?.usageSummary?.settledCostCents ?? 0,
+      ));
   const tokensRemaining =
     usageQuery.data?.thresholds.tokensRemaining ??
-    ((overviewQuery.data?.usageSummary?.dailyTokenLimit ?? 0) - (overviewQuery.data?.usageSummary?.estimatedTokens ?? 0));
+    ((overviewQuery.data?.usageSummary?.dailyTokenLimit ?? 0) -
+      Math.max(
+        overviewQuery.data?.usageSummary?.estimatedTokens ?? 0,
+        overviewQuery.data?.usageSummary?.settledTokens ?? 0,
+      ));
   const pendingSpendCents = usageQuery.data?.reconciliation.pendingEstimatedCostCents ?? 0;
   const pendingTokens = usageQuery.data?.reconciliation.pendingEstimatedTokens ?? 0;
   const selectedProviderSummary = selectedCatalogEntry
     ? `${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)}`
     : "Choose a provider before you send the first turn.";
+  const selectedChatSession =
+    overviewQuery.data?.chatSessions.find((chatSession) => chatSession.id === chatSessionId) ?? null;
+  const selectedProject =
+    overviewQuery.data?.projects.find(
+      (project) =>
+        project.id ===
+        (getProjectIdForChatSession(overviewQuery.data?.chatSessions, chatSessionId) ?? selectedProjectId),
+    ) ??
+    overviewQuery.data?.projects[0] ??
+    null;
+  const selectedProjectSummary = selectedProject ? getProjectSurfaceSummary(selectedProject) : null;
+  useEffect(() => {
+    if (!workspaceId || !selectedChatSession?.projectId) {
+      return;
+    }
+
+    if (selectedChatSession.projectId !== selectedProjectId) {
+      setProjectId(workspaceId, selectedChatSession.projectId);
+    }
+  }, [selectedChatSession?.projectId, selectedProjectId, setProjectId, workspaceId]);
   const watchedJob =
     activeJobQuery.data?.job ??
     jobsQuery.data?.jobs.find((job) => job.id === selectedJobId) ??
@@ -321,6 +405,7 @@ export default function ChatScreen() {
   const watchedProject = watchedJob?.projectId
     ? overviewQuery.data?.projects.find((project) => project.id === watchedJob.projectId) ?? null
     : null;
+  const watchedProjectSummary = watchedProject ? getProjectSurfaceSummary(watchedProject) : null;
   const liveJobs = (jobsQuery.data?.jobs ?? []).filter((job) => !isTerminalJobStatus(job.status));
   const recentJobs = jobsQuery.data?.jobs ?? [];
   const watchedJobStatusLabel = watchedJob ? getJobStatusLabel(watchedJob.status, watchedJob) : "idle";
@@ -357,11 +442,11 @@ export default function ChatScreen() {
     }
     const created = await api.createChatSession(workspaceId, {
       modelId: selectedCatalogEntry.modelId,
-      projectId: watchedProject?.id ?? overviewQuery.data?.projects[0]?.id ?? null,
+      projectId: selectedProject?.id ?? overviewQuery.data?.projects[0]?.id ?? null,
       providerId: selectedCatalogEntry.providerId,
       title: "Mobile workspace chat",
     });
-    setChatSessionId(created.chatSession.id);
+    setChatSessionId(workspaceId, created.chatSession.id);
     return created.chatSession.id;
   }
 
@@ -382,6 +467,9 @@ export default function ChatScreen() {
         await draftStore.saveChatDraft(workspaceId, {
           selectedProviderModel,
           text: "",
+        }, {
+          chatSessionId: ensuredChatSessionId,
+          projectId: selectedProject?.id ?? null,
         });
       }
       await Promise.all([
@@ -400,8 +488,73 @@ export default function ChatScreen() {
         <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
           <SectionTitle
             eyebrow="Chat"
-            title="Command center"
-            detail="Talk to Flaude in natural language, keep provider truth visible, and watch terminal output without leaving the main mobile flow."
+            title="Workbench"
+            detail="Chat is the main conversation surface now: current workspace, project, thread, and model stay obvious while the transcript stays first."
+          />
+
+          <WorkContextCard
+            actions={
+              <>
+                <ActionButton
+                  onPress={() => {
+                    if (!workspaceId) {
+                      return;
+                    }
+                    setChatSessionId(workspaceId, null);
+                    setShowThreadSelector(false);
+                  }}
+                  size="compact"
+                  tone="primary"
+                >
+                  New thread
+                </ActionButton>
+                <ActionButton onPress={() => setShowProjectSelector(true)} size="compact" tone="secondary">
+                  Switch project
+                </ActionButton>
+                <ActionButton onPress={() => setShowThreadSelector(true)} size="compact" tone="secondary">
+                  Switch thread
+                </ActionButton>
+              </>
+            }
+            detail="Project and thread changes now happen in-place so you do not need to back out of chat to re-scope the conversation."
+            items={[
+              {
+                detail: workspaceId ?? "Switch workspaces from More before continuing.",
+                label: "Workspace",
+                statusLabel: overviewQuery.data?.workspace.status ?? "missing",
+                statusTone: overviewQuery.data?.workspace.status === "active" ? "success" : "warning",
+                value: overviewQuery.data?.workspace.name ?? "No workspace",
+              },
+              {
+                detail: selectedProject
+                  ? selectedProjectSummary?.detail ?? "Project selected"
+                  : "Choose a project to keep the conversation scoped.",
+                label: "Project",
+                onPress: () => setShowProjectSelector(true),
+                statusLabel: selectedProject ? "change" : "pick",
+                statusTone: selectedProject ? "primary" : "warning",
+                value: selectedProject?.name ?? "Select project",
+              },
+              {
+                detail: selectedChatSession
+                  ? `${selectedChatSession.providerId} · ${selectedChatSession.modelId} · updated ${formatRelativeTime(selectedChatSession.updatedAt)}`
+                  : "Start a fresh thread in the current project context.",
+                label: "Thread",
+                onPress: () => setShowThreadSelector(true),
+                statusLabel: selectedChatSession ? "change" : "new",
+                statusTone: selectedChatSession ? "primary" : "neutral",
+                value: selectedChatSession?.title ?? "New thread",
+              },
+              {
+                detail: selectedProviderSummary,
+                label: "Model",
+                onPress: () => setShowProviderChoices((current) => !current),
+                statusLabel: selectedCatalogEntry ? getProviderAvailabilityLabel(selectedCatalogEntry.readiness) : "pick",
+                statusTone: selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "warning",
+                value: selectedCatalogEntry?.label ?? "Choose model",
+              },
+            ]}
+            title="Current context"
           />
 
           {!workspaceId ? (
@@ -500,6 +653,22 @@ export default function ChatScreen() {
               onPress={() => setShowProviderChoices((current) => !current)}
               title={selectedCatalogEntry ? selectedCatalogEntry.label : "Choose a model"}
             />
+            {selectedCatalogEntry ? (
+              <View style={{ gap: 6 }}>
+                <InlineRow>
+                  {getProviderCapabilityBadges(selectedCatalogEntry).map((badge) => (
+                    <Pill key={`${selectedCatalogEntry.modelId}-${badge}`} tone="neutral">
+                      {badge}
+                    </Pill>
+                  ))}
+                </InlineRow>
+                <Muted>{getProviderCapabilitySummary(selectedCatalogEntry)}</Muted>
+                <Muted>
+                  {getProviderCredentialPostureLabel(selectedCatalogEntry)} ·{" "}
+                  {getProviderBillingPostureLabel(selectedCatalogEntry.readiness)}
+                </Muted>
+              </View>
+            ) : null}
             {showProviderChoices
               ? sortedModels.map((provider) => (
                   <ListRow
@@ -518,6 +687,15 @@ export default function ChatScreen() {
                       </Pill>
                     }
                     detail={`${getProviderCredentialSourceLabel(provider.credentialSource)} · ${getProviderRolloutLabel(provider.readiness)} · ${getProviderCostLabel(provider.costTier)}`}
+                    leading={
+                      <InlineRow>
+                        {getProviderCapabilityBadges(provider).slice(0, 2).map((badge) => (
+                          <Pill key={`${provider.modelId}-${badge}`} tone="neutral">
+                            {badge}
+                          </Pill>
+                        ))}
+                      </InlineRow>
+                    }
                     onPress={() => {
                       setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`);
                       setShowProviderChoices(false);
@@ -550,7 +728,7 @@ export default function ChatScreen() {
                 value={shouldFetchUsageDetail && pendingSpendCents > 0 ? formatMoney(pendingSpendCents) : "clear"}
               />
               <MetricCard
-                detail={watchedProject ? `${watchedProject.name} · ${watchedProject.type}` : "Latest run output appears here once work starts."}
+                detail={selectedProject ? `${selectedProject.name} · ${selectedProject.type}` : "Choose a project to keep the chat workspace-aware."}
                 label="Terminal"
                 tone={watchedJobStatusTone}
                 value={watchedJob ? watchedJobStatusLabel : "idle"}
@@ -590,7 +768,7 @@ export default function ChatScreen() {
                 <Muted>{terminalNextAction}</Muted>
                 {watchedJobMeta ? <Muted>{watchedJobMeta}</Muted> : null}
                 <ProgressBar
-                  detail={watchedProject ? `${watchedProject.name} · ${watchedProject.previewUrl ? "preview ready" : "no preview yet"}` : getExecutionRuntimeDescription(health)}
+                  detail={watchedProject ? `${watchedProject.name} · ${watchedProjectSummary?.statusLabel ?? "selected"}` : getExecutionRuntimeDescription(health)}
                   label="Run posture"
                   tone={watchedJobStatusTone}
                   value={getWatchedRunProgress(watchedJob?.status ?? null)}
@@ -634,7 +812,7 @@ export default function ChatScreen() {
 
               <Card>
                 <Heading>Read-only tail</Heading>
-                <Muted>Terminal output stays visible for confidence and debugging. Direct typing is disabled so the conversation remains the only control surface.</Muted>
+              <Muted>Terminal output stays visible for confidence and debugging. Direct typing is disabled so the conversation remains the only control surface.</Muted>
                 <TerminalPanel>
                   {visibleTerminalEvents.map((event) => (
                     <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
@@ -658,6 +836,7 @@ export default function ChatScreen() {
             {selectedCatalogEntry ? (
               <Pill tone={selectedCatalogEntry.readiness.available ? "primary" : "danger"}>{selectedCatalogEntry.label}</Pill>
             ) : null}
+            {selectedProject ? <Pill tone="neutral">{selectedProject.name}</Pill> : null}
             {selectedJobId ? <Pill tone="neutral">terminal read-only</Pill> : null}
             {!draftRestored ? <Muted>Restoring draft...</Muted> : null}
             {selectedCatalogEntry && !selectedCatalogEntry.readiness.available ? (
@@ -674,6 +853,60 @@ export default function ChatScreen() {
           </View>
         </BottomDock>
       </KeyboardAvoidingView>
+
+      <ContextSelectorModal
+        detail="Use the same selector pattern across chat, terminal, and projects so project switches take one or two taps."
+        emptyDetail="Create or seed a project first, then choose it here without leaving the chat surface."
+        onClose={() => setShowProjectSelector(false)}
+        onSelect={(projectId) => {
+          if (!workspaceId) {
+            return;
+          }
+          setProjectId(workspaceId, projectId);
+          setChatSessionId(workspaceId, resolveSelectedChatSessionId(overviewQuery.data?.chatSessions, null, projectId));
+          setShowProjectSelector(false);
+        }}
+        options={(overviewQuery.data?.projects ?? []).map((project) => ({
+          detail: getProjectSurfaceSummary(project).detail,
+          id: project.id,
+          label: getProjectSurfaceSummary(project).typeLabel,
+          labelTone: getProjectSurfaceSummary(project).typeTone,
+          title: project.name,
+        }))}
+        selectedId={selectedProject?.id ?? null}
+        title="Choose project"
+        visible={showProjectSelector}
+      />
+
+      <ContextSelectorModal
+        detail="Recent threads stay close at hand so switching context feels like returning to a workspace lane, not losing your place."
+        emptyDetail="Start a new thread from the current project and it will appear here."
+        onClose={() => setShowThreadSelector(false)}
+        onSelect={(nextChatSessionId) => {
+          if (!workspaceId) {
+            return;
+          }
+          setChatSessionId(workspaceId, nextChatSessionId);
+          const nextProjectId = getProjectIdForChatSession(overviewQuery.data?.chatSessions, nextChatSessionId);
+          if (nextProjectId) {
+            setProjectId(workspaceId, nextProjectId);
+          }
+          setShowThreadSelector(false);
+        }}
+        options={(overviewQuery.data?.chatSessions ?? [])
+          .filter((chatSession) => !selectedProjectId || chatSession.projectId === selectedProjectId)
+          .map((chatSession) => ({
+            detail: `${chatSession.providerId} · ${chatSession.modelId}`,
+            id: chatSession.id,
+            label: chatSession.projectId ? "project" : "workspace",
+            labelTone: chatSession.projectId ? "primary" : "neutral",
+            meta: `updated ${formatRelativeTime(chatSession.updatedAt)}`,
+            title: chatSession.title,
+          }))}
+        selectedId={selectedChatSession?.id ?? null}
+        title="Choose thread"
+        visible={showThreadSelector}
+      />
     </SafeAreaView>
   );
 }

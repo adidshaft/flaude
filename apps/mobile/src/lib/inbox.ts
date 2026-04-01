@@ -24,8 +24,8 @@ export function getInboxNotificationTargetLabel(payload: NotificationData) {
   if (route.href.startsWith("/project/")) {
     return "Open project";
   }
-  if (route.href.startsWith("/(tabs)/runs")) {
-    return "Open run";
+  if (route.href.startsWith("/(tabs)/terminal")) {
+    return "Open terminal";
   }
   if (route.href.startsWith("/(tabs)/chat")) {
     return "Open chat";

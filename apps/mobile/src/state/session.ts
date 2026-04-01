@@ -3,6 +3,8 @@ import * as SecureStore from "expo-secure-store";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+const IS_DEV = typeof __DEV__ !== "undefined" && __DEV__;
+
 type Tokens = {
   accessToken: string | null;
   refreshToken: string | null;
@@ -55,6 +57,7 @@ type SessionState = {
 };
 
 const TOKENS_KEY = "flaude.tokens";
+const DEFAULT_API_BASE_URL = "http://127.0.0.1:3000";
 
 function createDeviceId() {
   return `device_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
@@ -64,7 +67,7 @@ export const useSessionStore = create<SessionState>()(
   persist(
     (set, get) => ({
       accessToken: null,
-      apiBaseUrl: "http://127.0.0.1:3000",
+      apiBaseUrl: DEFAULT_API_BASE_URL,
       currentWorkspaceId: null,
       deviceId: createDeviceId(),
       hasHydrated: false,
@@ -89,7 +92,17 @@ export const useSessionStore = create<SessionState>()(
             sessionId: tokens.sessionId,
           });
         }
-        set({ hasHydrated: true });
+
+        const nextState: Partial<SessionState> = {
+          hasHydrated: true,
+          sessionNotice: null,
+        };
+
+        if (IS_DEV) {
+          nextState.apiBaseUrl = DEFAULT_API_BASE_URL;
+        }
+
+        set(nextState);
       },
       clearSession: async (reason = null) => {
         await SecureStore.deleteItemAsync(TOKENS_KEY);

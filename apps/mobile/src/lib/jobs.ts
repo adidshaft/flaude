@@ -211,6 +211,21 @@ export function summarizeJobEvent(event: EventLike) {
       return `Usage settled at ${formatCents(Number(event.payload.actualCostCents ?? 0))}.`;
     case "run.log":
       return String(event.payload.line ?? "").trim();
+    case "terminal.session_created":
+      return `Terminal tab ${String(event.payload.title ?? "created")} is ready.`;
+    case "terminal.session_updated":
+      if (typeof event.payload.status === "string") {
+        return `Terminal tab is now ${String(event.payload.status).replaceAll("_", " ")}.`;
+      }
+      return "Terminal tab updated.";
+    case "terminal.command_accepted":
+      return `Accepted ${String(event.payload.command ?? "command")}.`;
+    case "terminal.output":
+      return String(event.payload.line ?? "").trim();
+    case "terminal.command_finished":
+      return `Command finished as ${String(event.payload.status ?? "unknown").replaceAll("_", " ")}.`;
+    case "terminal.cancel_requested":
+      return "Cancellation requested for the active terminal command.";
     default:
       return String(event.payload.message ?? event.eventType);
   }

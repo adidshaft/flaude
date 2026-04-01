@@ -1,4 +1,4 @@
-export type RealtimeEntityType = "chat_session" | "job" | "notification";
+export type RealtimeEntityType = "chat_session" | "job" | "notification" | "terminal_session";
 
 export type RealtimeEvent = {
   createdAt: string;
@@ -39,7 +39,12 @@ export function parseRealtimeEvent(input: unknown): RealtimeEvent | null {
     return null;
   }
 
-  if (candidate.entityType !== "chat_session" && candidate.entityType !== "job" && candidate.entityType !== "notification") {
+  if (
+    candidate.entityType !== "chat_session" &&
+    candidate.entityType !== "job" &&
+    candidate.entityType !== "notification" &&
+    candidate.entityType !== "terminal_session"
+  ) {
     return null;
   }
 

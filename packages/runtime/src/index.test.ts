@@ -37,11 +37,16 @@ vi.mock("@google/genai", () => ({
 }));
 
 import {
+  PRICING_VERSION,
   getModelCatalog,
   getProviderCredentialSummary,
   getProviderReadiness,
   getRuntimeMode,
   resolveProviderCredential,
+  estimateBuildUsage,
+  estimateChatRequestUsage,
+  estimateDeployUsage,
+  estimateTerminalCommandUsage,
   streamChatResponse,
   calculateContextBudget,
   estimateTokens,
@@ -81,6 +86,58 @@ describe("runtime helpers", () => {
     const estimate = estimateTokens(["hello world"]);
     expect(estimate.estimatedInputTokens).toBeGreaterThan(0);
     expect(estimate.estimatedTotalTokens).toBeGreaterThan(estimate.estimatedInputTokens);
+  });
+
+  it("uses one versioned pricing model for chat and execution surfaces", () => {
+    const chat = estimateChatRequestUsage({
+      history: [],
+      modelId: "openai/gpt-5.4",
+      projectName: null,
+      prompt: "Design a safer run flow.",
+      providerId: "openai",
+      workspaceName: "Workspace",
+    });
+    const terminal = estimateTerminalCommandUsage("git status");
+    const build = estimateBuildUsage([
+      {
+        content: "<html><body>Preview</body></html>",
+        id: "file_1",
+        path: "index.html",
+        projectId: "project_1",
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    const deploy = estimateDeployUsage([
+      {
+        content: "<html><body>Preview</body></html>",
+        id: "file_1",
+        path: "index.html",
+        projectId: "project_1",
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+
+    expect(chat.pricingVersion).toBe(PRICING_VERSION);
+    expect(chat.meterKind).toBe("chat_tokens");
+    expect(chat.estimatedCostCents).toBeGreaterThan(0);
+    expect(terminal).toMatchObject({
+      billingBasis: "execution_measured",
+      estimateCostCents: 2,
+      meterKind: "terminal_wall_time",
+      pricingVersion: PRICING_VERSION,
+    });
+    expect(build).toMatchObject({
+      billingBasis: "internal_fixed",
+      estimateCostCents: 12,
+      meterKind: "build_static_preview",
+      pricingVersion: PRICING_VERSION,
+    });
+    expect(deploy).toMatchObject({
+      billingBasis: "internal_fixed",
+      estimateCostCents: 25,
+      meterKind: "deploy_artifact",
+      pricingVersion: PRICING_VERSION,
+    });
   });
 
   it("prefers workspace BYOK over environment keys", () => {

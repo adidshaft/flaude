@@ -23,6 +23,8 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - No in-app purchase or upgrade flow in MVP mobile clients.
 - Billing and plan changes occur on web/admin surfaces outside the app.
 - No unrestricted shell or arbitrary public port exposure.
+- No UI claim that the mobile `Terminal` is already a true PTY or unrestricted remote shell. The current truth is durable terminal sessions with command replay, one active command per tab, and no stdin stream.
+- No UI claim that `Build preview` or `Deploy artifact` applies to every project type. The current mobile artifact pipeline is website-only.
 - No on-device code execution.
 - High-risk capabilities stay feature-flagged or operator-gated.
 - Notification device registration is launch-safe groundwork; user-facing push success should remain tied to durable provider receipt state, not just send acceptance.
@@ -67,9 +69,11 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - Mobile notification routing now suppresses duplicate reopen attempts from the same tap payload and exposes explicit `revoked` and `mismatch` recovery through the current-device retry path.
 - Mobile auth expiry now fails clearly. Terminal auth failure clears the local session, returns the user to sign-in, and keeps the reason visible instead of leaving the app in a fake-authenticated tab shell.
 - Workspace switching now clears stale project, run, usage, and provider state before the next workspace loads. That is a launch requirement because the mobile app acts on workspace-scoped truth, not global anonymous data.
+- Terminal tabs are now first-class durable session records with replay and idempotent reconnect recovery. That is launch-safer than a local-only terminal illusion, but it still does not justify PTY-equivalence language.
 - API and worker health responses now include database connectivity posture so mobile and operator surfaces can tell local/dev, connector, and private-IP modes apart.
 - The mobile operator surface now exposes lightweight startup timing marks for the current session. That is launch-support evidence, not user-facing product value, and should stay lightweight until a heavier profiler is clearly justified.
 - Project, Usage, and Inbox now carry deliberate loading, empty, retry, and reopen-state treatment on mobile, which reduces the remaining risk of blank or ambiguous operator surfaces under poor connectivity.
 - Workspace-wide `typecheck`, `test`, and `build` should be treated as the current minimum verification bar before a beta deployment.
 - Compiled Node runtime verification now includes starting the built API service from `apps/api/dist/index.js`.
 - Mobile clients continue to present a workspace companion surface instead of a generic cloud computer, which is the launch-safe posture for App Review.
+- The IA rename from `Runs` to `Terminal` is launch-safe only because the UI stays explicit about current backend limits. The app must continue to describe the present terminal posture as durable sessionized command execution with constraints, not full interactive shell equivalence.

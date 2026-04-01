@@ -161,4 +161,34 @@ describe("usage helpers", () => {
       }),
     ).toBe("$0.25 settled");
   });
+
+  it("treats reversed usage entries as removed from forecast", () => {
+    expect(
+      getUsageEntryStatusLabel({
+        actualCostCents: 0,
+        category: "run",
+        estimateCostCents: 20,
+        metadata: {},
+        status: "reversed",
+      }),
+    ).toBe("Reversed");
+
+    expect(
+      getUsageEntryAmountLabel({
+        actualCostCents: 0,
+        category: "run",
+        estimateCostCents: 20,
+        metadata: {},
+        status: "reversed",
+      }),
+    ).toBe("Removed from forecast");
+
+    expect(
+      getUsageEntryTruthLabel({
+        actualCostCents: 0,
+        estimateCostCents: 20,
+        status: "reversed",
+      }),
+    ).toBe("Reversed");
+  });
 });

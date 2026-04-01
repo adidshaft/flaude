@@ -15,15 +15,21 @@ import {
 } from "./notification-routing";
 
 describe("notification routing", () => {
-  it("routes job notifications into the runs screen", () => {
+  it("routes job notifications into the terminal screen", () => {
     expect(resolveNotificationRoute({ entityId: "job_123", entityType: "job" })).toEqual({
-      href: "/(tabs)/runs?jobId=job_123",
+      href: "/(tabs)/terminal?jobId=job_123",
     });
   });
 
   it("routes chat session notifications into the chat screen", () => {
     expect(resolveNotificationRoute({ entityId: "chat_123", entityType: "chat_session" })).toEqual({
       href: "/(tabs)/chat?chatSessionId=chat_123",
+    });
+  });
+
+  it("routes terminal-session notifications into the terminal tab context", () => {
+    expect(resolveNotificationRoute({ entityId: "terminal_123", entityType: "terminal_session" })).toEqual({
+      href: "/(tabs)/terminal?terminalSessionId=terminal_123",
     });
   });
 
@@ -37,7 +43,7 @@ describe("notification routing", () => {
 
   it("prefers exact paths and supports project and inbox fallbacks", () => {
     expect(resolveNotificationRoute({ jobId: "job_123", path: "/(tabs)/runs?jobId=job_999" })).toEqual({
-      href: "/(tabs)/runs?jobId=job_999",
+      href: "/(tabs)/terminal?jobId=job_999",
     });
     expect(resolveNotificationRoute({ projectId: "project_123" })).toEqual({
       href: "/project/project_123",
@@ -61,7 +67,7 @@ describe("notification routing", () => {
   it("suppresses duplicate notification navigation and no-ops on the active route", () => {
     const route = resolveNotificationRoute({ entityId: "job_123", entityType: "job" });
     expect(route).toEqual({
-      href: "/(tabs)/runs?jobId=job_123",
+      href: "/(tabs)/terminal?jobId=job_123",
     });
     const signature = buildNotificationRouteSignature({ entityId: "job_123", entityType: "job" }, route!);
 
@@ -97,7 +103,7 @@ describe("notification routing", () => {
   it("suppresses foreground banners when the app is already on the target route", () => {
     expect(
       shouldPresentForegroundNotification({
-        currentHref: "/(tabs)/runs?jobId=job_123",
+        currentHref: "/(tabs)/terminal?jobId=job_123",
         data: { entityId: "job_123", entityType: "job" },
         previous: null,
       }),

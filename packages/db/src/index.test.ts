@@ -364,6 +364,103 @@ describe("@flaude/db jobs", () => {
   });
 });
 
+describe("@flaude/db terminal sessions", () => {
+  it("persists terminal tabs, updates their durable state, and links job history", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-terminal-sessions-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "terminal@example.com",
+        name: "Terminal",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Terminal Workspace",
+        ownerUserId: user.id,
+      });
+      const project = await store.createProject({
+        name: "CLI Project",
+        type: "website",
+        workspaceId: workspace.id,
+      });
+
+      const terminalSession = await store.createTerminalSession({
+        projectId: project.id,
+        title: "CLI tab",
+        workspaceId: workspace.id,
+      });
+      expect(terminalSession.status).toBe("idle");
+
+      const commandJob = await store.createJob({
+        command: "git status",
+        idempotencyKey: "terminal-job-1",
+        projectId: project.id,
+        requestedBy: user.id,
+        terminalSessionId: terminalSession.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+
+      const updatedSession = await store.updateTerminalSession(terminalSession.id, {
+        currentJobId: commandJob.id,
+        lastCommandAt: commandJob.createdAt,
+        status: "running",
+      });
+      expect(updatedSession).toMatchObject({
+        currentJobId: commandJob.id,
+        lastCommandAt: commandJob.createdAt,
+        status: "running",
+      });
+
+      const blockedReservation = await store.reserveTerminalSessionCommand({
+        currentJobId: "job_second",
+        lastCommandAt: new Date(Date.now() + 1_000).toISOString(),
+        projectId: project.id,
+        terminalSessionId: terminalSession.id,
+      });
+      expect(blockedReservation).toBeNull();
+
+      await store.updateJob(commandJob.id, {
+        finishedAt: new Date(Date.now() + 2_000).toISOString(),
+        status: "succeeded",
+      });
+
+      const resumedReservation = await store.reserveTerminalSessionCommand({
+        currentJobId: "job_second",
+        lastCommandAt: new Date(Date.now() + 3_000).toISOString(),
+        projectId: project.id,
+        terminalSessionId: terminalSession.id,
+      });
+      expect(resumedReservation).toMatchObject({
+        currentJobId: "job_second",
+        status: "running",
+      });
+
+      const listedSessions = await store.listTerminalSessions(workspace.id, { limit: 10 });
+      expect(listedSessions[0]?.id).toBe(terminalSession.id);
+
+      const linkedJobs = await store.listJobsByTerminalSession(terminalSession.id, 10);
+      expect(linkedJobs).toHaveLength(1);
+      expect(linkedJobs[0]?.terminalSessionId).toBe(terminalSession.id);
+
+      const archivedSession = await store.updateTerminalSession(terminalSession.id, {
+        currentJobId: null,
+        status: "archived",
+      });
+      expect(archivedSession?.status).toBe("archived");
+
+      const activeSessions = await store.listTerminalSessions(workspace.id, { includeArchived: false, limit: 10 });
+      expect(activeSessions).toHaveLength(0);
+      const archivedSessions = await store.listTerminalSessions(workspace.id, { includeArchived: true, limit: 10 });
+      expect(archivedSessions[0]?.status).toBe("archived");
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("@flaude/db risk events", () => {
   it("lists bounded risk events, acknowledges them, and resolves them with operator notes", async () => {
     const root = await mkdtemp(join(tmpdir(), "flaude-db-risk-events-"));
@@ -604,6 +701,87 @@ describe("@flaude/db provider keys", () => {
       });
       expect(await store.getProviderKeyById(saved!.id)).toBeNull();
       expect(await store.listProviderKeys(workspace.id)).toEqual([]);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("@flaude/db usage aggregation", () => {
+  it("excludes reversed estimates from daily summary and scopes entry listing by day", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-usage-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "usage-owner@example.com",
+        name: "Usage Owner",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Usage Workspace",
+        ownerUserId: user.id,
+      });
+
+      const reversedEntry = await store.createUsageEntry({
+        category: "run",
+        estimateCostCents: 20,
+        estimateTokens: 80,
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+      await store.settleUsageEntry(reversedEntry.id, 0, 0, "reversed", {
+        settlementSource: "canceled",
+      });
+
+      await store.createUsageEntry({
+        category: "chat",
+        estimateCostCents: 30,
+        estimateTokens: 120,
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+
+      const adapter = (store as unknown as { db: { query: (sql: string, values?: unknown[]) => Promise<unknown> } }).db;
+      await adapter.query(
+        `insert into usage_entries (
+          id, workspace_id, user_id, job_id, provider_id, model_id, category,
+          estimate_tokens, actual_tokens, estimate_cost_cents, actual_cost_cents, status, metadata, created_at
+        ) values (
+          $1, $2, $3, null, null, null, $4,
+          $5, $6, $7, $8, $9, $10::jsonb, $11
+        )`,
+        [
+          "usage_yesterday",
+          workspace.id,
+          user.id,
+          "chat",
+          90,
+          90,
+          15,
+          15,
+          "settled",
+          JSON.stringify({ settlementSource: "provider_reported" }),
+          `${new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}T12:00:00.000Z`,
+        ],
+      );
+
+      const summary = await store.getUsageSummary(workspace.id);
+      const todayEntries = await store.listUsageEntries(workspace.id, 100);
+      const yesterdayEntries = await store.listUsageEntries(
+        workspace.id,
+        100,
+        new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      );
+
+      expect(summary).toMatchObject({
+        estimatedCostCents: 30,
+        estimatedTokens: 120,
+      });
+      expect(todayEntries.some((entry) => entry.id === reversedEntry.id)).toBe(true);
+      expect(todayEntries.some((entry) => entry.id === "usage_yesterday")).toBe(false);
+      expect(yesterdayEntries.some((entry) => entry.id === "usage_yesterday")).toBe(true);
     } finally {
       await store.close();
     }

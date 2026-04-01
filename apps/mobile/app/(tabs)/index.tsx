@@ -17,6 +17,7 @@ import {
   Screen,
   SectionTitle,
 } from "../../src/components/primitives";
+import { WorkContextCard } from "../../src/components/work-context";
 import { api } from "../../src/lib/api";
 import {
   formatCompactNumber,
@@ -26,12 +27,15 @@ import {
   summarizeJobs,
   summarizeUsage,
 } from "../../src/lib/dashboard";
+import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
+import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
 
 export default function HomeScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("home");
+  const workContext = useWorkContextStore((state) => getWorkspaceSelection(state.selectionsByWorkspace, workspaceId));
   const fetchOverview = () => {
     if (!workspaceId) {
       throw new Error("Workspace is unavailable.");
@@ -53,6 +57,11 @@ export default function HomeScreen() {
   const activeRun = jobSummary.sorted.find((job) => getJobStatusTone(job.status) === "warning") ?? jobSummary.latestJob;
   const notificationLead = data?.notifications[0] ?? null;
   const visibleProjects = data?.projects.slice(0, 3) ?? [];
+  const currentProject =
+    data?.projects.find((project) => project.id === workContext.projectId) ??
+    data?.projects[0] ??
+    null;
+  const currentProjectSummary = currentProject ? getProjectSurfaceSummary(currentProject) : null;
   const budgetRemaining = formatMoney(Math.max(0, usage.budgetRemainingCents));
   const forecastCost = formatMoney(Math.max(usage.forecastCostCents, 0));
   const tokenRemaining = formatCompactNumber(Math.max(usage.tokenRemaining, 0));
@@ -69,6 +78,51 @@ export default function HomeScreen() {
         eyebrow="Home"
         title={workspaceName}
         detail="A calm snapshot of background work, spend posture, and the next safe mobile action."
+      />
+
+      <WorkContextCard
+        actions={
+          <>
+            <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="primary">
+              Chat
+            </ActionButton>
+            <ActionButton onPress={() => router.push("/(tabs)/terminal")} size="compact" tone="secondary">
+              Terminal
+            </ActionButton>
+            <ActionButton onPress={() => router.push("/(tabs)/projects")} size="compact" tone="secondary">
+              Projects
+            </ActionButton>
+          </>
+        }
+        detail="The current workspace, project, and live work lane stay visible before you jump deeper into the app."
+        items={[
+          {
+            detail: workspaceId ?? "Sign in again or switch from More.",
+            label: "Workspace",
+            statusLabel: workspaceStatus,
+            statusTone: workspaceStatus === "active" ? "success" : "warning",
+            value: workspaceName,
+          },
+          {
+            detail: currentProject
+              ? currentProjectSummary?.detail ?? "Project selected"
+              : "Choose a project from the Projects tab when you want a tighter work scope.",
+            label: "Project",
+            statusLabel: currentProject ? "active" : "open projects",
+            statusTone: currentProject ? "primary" : "neutral",
+            value: currentProject?.name ?? "Workspace-wide",
+          },
+          {
+            detail: activeRun
+              ? `${activeRun.command ?? activeRun.type.replaceAll("_", " ")} · ${formatRelativeTime(activeRun.createdAt)}`
+              : "No run is active right now.",
+            label: "Terminal",
+            statusLabel: activeRun ? activeRun.status.replaceAll("_", " ") : "quiet",
+            statusTone: activeRun ? getJobStatusTone(activeRun.status) : "neutral",
+            value: activeRun ? "Watch active work" : "Idle",
+          },
+        ]}
+        title="Current context"
       />
 
       {!workspaceId ? (
@@ -138,8 +192,8 @@ export default function HomeScreen() {
           <ActionButton onPress={() => router.push("/(tabs)/chat")} tone="primary">
             Continue in chat
           </ActionButton>
-          <ActionButton onPress={() => router.push(activeRun ? `/(tabs)/runs?jobId=${encodeURIComponent(activeRun.id)}` : "/(tabs)/runs")} tone="secondary">
-            Watch runs
+          <ActionButton onPress={() => router.push(activeRun ? `/(tabs)/terminal?jobId=${encodeURIComponent(activeRun.id)}` : "/(tabs)/terminal")} tone="secondary">
+            Open terminal
           </ActionButton>
           <ActionButton onPress={() => router.push("/(tabs)/usage")} tone="secondary">
             Usage
@@ -164,9 +218,9 @@ export default function HomeScreen() {
           }
           leading={<Pill tone={activeRun ? "warning" : "neutral"}>{activeRun ? "run" : "idle"}</Pill>}
           onPress={() =>
-            router.push(activeRun ? `/(tabs)/runs?jobId=${encodeURIComponent(activeRun.id)}` : "/(tabs)/runs")
+            router.push(activeRun ? `/(tabs)/terminal?jobId=${encodeURIComponent(activeRun.id)}` : "/(tabs)/terminal")
           }
-          title={activeRun ? "Current run" : "Runs are quiet"}
+          title={activeRun ? "Current terminal work" : "Terminal is quiet"}
         />
         <ListRow
           accessory={
@@ -187,7 +241,7 @@ export default function HomeScreen() {
               : "Projects appear here once workspaces start producing files or previews."
           }
           leading={<Pill tone="neutral">scope</Pill>}
-          onPress={() => router.push("/(tabs)/more")}
+          onPress={() => router.push("/(tabs)/projects")}
           title="Workspace scope"
         />
       </Card>
@@ -200,14 +254,18 @@ export default function HomeScreen() {
           {visibleProjects.map((project) => (
             <ListRow
               key={project.id}
-              accessory={<Pill tone={project.previewUrl ? "success" : "neutral"}>{project.previewUrl ? "preview" : project.type}</Pill>}
-              detail={project.previewUrl ? "Preview is ready to inspect." : `${project.type} project`}
+              accessory={
+                <Pill tone={getProjectSurfaceSummary(project).statusTone}>
+                  {getProjectSurfaceSummary(project).statusLabel}
+                </Pill>
+              }
+              detail={getProjectSurfaceSummary(project).detail}
               onPress={() => router.push(`/project/${encodeURIComponent(project.id)}`)}
               title={project.name}
             />
           ))}
-          <ActionButton onPress={() => router.push("/(tabs)/more")} tone="secondary">
-            Open More
+          <ActionButton onPress={() => router.push("/(tabs)/projects")} tone="secondary">
+            Open projects
           </ActionButton>
         </Card>
       ) : null}

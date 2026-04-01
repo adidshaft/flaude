@@ -2,6 +2,16 @@ import type { ApiProviderCatalogEntry, ApiProviderReadiness } from "./api";
 
 type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 
+function formatTokenWindow(value: number) {
+  if (value >= 1_000_000) {
+    return `${Number((value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1))}M`;
+  }
+  if (value >= 1_000) {
+    return `${Number((value / 1_000).toFixed(value % 1_000 === 0 ? 0 : 1))}k`;
+  }
+  return `${value}`;
+}
+
 export function getProviderStatusTone(status: string): Tone {
   if (status === "enabled") {
     return "success";
@@ -139,6 +149,49 @@ export function getProviderCostLabel(costTier: ApiProviderCatalogEntry["costTier
 
 export function getProviderPickerLabel(provider: ApiProviderCatalogEntry) {
   return `${getProviderDisplayName(provider.providerId)} · ${getProviderAvailabilityLabel(provider.readiness)}`;
+}
+
+export function getProviderToolUseLabel(toolUse: ApiProviderCatalogEntry["capabilities"]["toolUse"]) {
+  switch (toolUse) {
+    case "native":
+      return "Native tools";
+    case "simulated":
+      return "Simulated tools";
+    case "none":
+      return "No tools";
+    default:
+      return toolUse;
+  }
+}
+
+export function getProviderVisionLabel(capabilities: ApiProviderCatalogEntry["capabilities"]) {
+  if (capabilities.imagesIn && capabilities.imagesOut) {
+    return "Images in/out";
+  }
+  if (capabilities.imagesIn) {
+    return "Image input";
+  }
+  if (capabilities.imagesOut) {
+    return "Image output";
+  }
+  return "Text only";
+}
+
+export function getProviderContextWindowLabel(capabilities: ApiProviderCatalogEntry["capabilities"]) {
+  return `${formatTokenWindow(capabilities.maxInputTokens)} in · ${formatTokenWindow(capabilities.maxOutputTokens)} out`;
+}
+
+export function getProviderCapabilityBadges(provider: ApiProviderCatalogEntry) {
+  return [
+    provider.capabilities.streaming ? "Streaming" : "Buffered",
+    getProviderToolUseLabel(provider.capabilities.toolUse),
+    provider.capabilities.structuredOutput ? "Structured output" : "Freeform only",
+    getProviderVisionLabel(provider.capabilities),
+  ];
+}
+
+export function getProviderCapabilitySummary(provider: ApiProviderCatalogEntry) {
+  return `${getProviderCapabilityBadges(provider).join(" · ")} · ${getProviderContextWindowLabel(provider.capabilities)}`;
 }
 
 export function getProviderRolloutLabel(readiness: ApiProviderReadiness) {

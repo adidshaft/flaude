@@ -18,15 +18,38 @@ type RunDraft = {
 
 export type ProjectDraft = {
   fileDrafts: Record<string, string>;
+  recentPaths: string[];
   selectedPath: string | null;
 };
 
-function createChatDraftKey(workspaceId: string) {
+type ChatDraftScope = {
+  chatSessionId?: string | null;
+  projectId?: string | null;
+};
+
+type RunDraftScope = {
+  projectId?: string | null;
+  terminalSessionId?: string | null;
+};
+
+function normalizeScopeValue(value: string | null | undefined) {
+  return value?.trim() ? value.trim() : "_";
+}
+
+function createLegacyChatDraftKey(workspaceId: string) {
   return `flaude.chat-draft.${workspaceId}`;
 }
 
-function createRunDraftKey(workspaceId: string) {
+function createChatDraftKey(workspaceId: string, scope: ChatDraftScope = {}) {
+  return `flaude.chat-draft.${workspaceId}.${normalizeScopeValue(scope.projectId)}.${normalizeScopeValue(scope.chatSessionId)}`;
+}
+
+function createLegacyRunDraftKey(workspaceId: string) {
   return `flaude.run-draft.${workspaceId}`;
+}
+
+function createRunDraftKey(workspaceId: string, scope: RunDraftScope = {}) {
+  return `flaude.run-draft.${workspaceId}.${normalizeScopeValue(scope.projectId)}.${normalizeScopeValue(scope.terminalSessionId)}`;
 }
 
 function createProjectDraftKey(workspaceId: string, projectId: string) {
@@ -66,14 +89,23 @@ export function normalizeProjectDraft(draft: ProjectDraft | null) {
       ([path, value]) => path.trim().length > 0 && typeof value === "string",
     ),
   );
+  const recentPaths = Array.from(
+    new Set(
+      (draft.recentPaths ?? [])
+        .filter((path): path is string => typeof path === "string")
+        .map((path) => path.trim())
+        .filter((path) => path.length > 0),
+    ),
+  ).slice(0, 8);
   const selectedPath = draft.selectedPath?.trim() || null;
 
-  if (!selectedPath && Object.keys(fileDrafts).length === 0) {
+  if (!selectedPath && Object.keys(fileDrafts).length === 0 && recentPaths.length === 0) {
     return null;
   }
 
   return {
     fileDrafts,
+    recentPaths,
     selectedPath,
   } satisfies ProjectDraft;
 }
@@ -87,6 +119,14 @@ export function projectDraftsEqual(left: ProjectDraft | null, right: ProjectDraf
   }
 
   if (left.selectedPath !== right.selectedPath) {
+    return false;
+  }
+
+  if (left.recentPaths.length !== right.recentPaths.length) {
+    return false;
+  }
+
+  if (left.recentPaths.some((path, index) => path !== right.recentPaths[index])) {
     return false;
   }
 
@@ -109,17 +149,36 @@ export function projectDraftsEqual(left: ProjectDraft | null, right: ProjectDraf
 
 export function createDraftStore(storage: DraftStorage = AsyncStorage) {
   return {
-    async clearChatDraft(workspaceId: string) {
-      await storage.removeItem(createChatDraftKey(workspaceId));
+    async clearChatDraft(workspaceId: string, scope: ChatDraftScope = {}) {
+      await Promise.all([
+        storage.removeItem(createChatDraftKey(workspaceId, scope)),
+        scope.chatSessionId || scope.projectId ? Promise.resolve() : storage.removeItem(createLegacyChatDraftKey(workspaceId)),
+      ]);
     },
     async clearProjectDraft(workspaceId: string, projectId: string) {
       await storage.removeItem(createProjectDraftKey(workspaceId, projectId));
     },
-    async clearRunDraft(workspaceId: string) {
-      await storage.removeItem(createRunDraftKey(workspaceId));
+    async clearRunDraft(workspaceId: string, scope: RunDraftScope = {}) {
+      await Promise.all([
+        storage.removeItem(createRunDraftKey(workspaceId, scope)),
+        scope.projectId || scope.terminalSessionId ? Promise.resolve() : storage.removeItem(createLegacyRunDraftKey(workspaceId)),
+      ]);
     },
-    async readChatDraft(workspaceId: string) {
-      return readDraft<ChatDraft>(storage, createChatDraftKey(workspaceId));
+    async readChatDraft(workspaceId: string, scope: ChatDraftScope = {}) {
+      const candidateKeys = [
+        createChatDraftKey(workspaceId, scope),
+        scope.chatSessionId ? createChatDraftKey(workspaceId, { projectId: scope.projectId }) : null,
+        createLegacyChatDraftKey(workspaceId),
+      ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+
+      for (const key of candidateKeys) {
+        const draft = await readDraft<ChatDraft>(storage, key);
+        if (draft) {
+          return draft;
+        }
+      }
+
+      return null;
     },
     async readProjectDraft(workspaceId: string, projectId: string) {
       const draft = await readDraft<ProjectDraft>(
@@ -129,18 +188,31 @@ export function createDraftStore(storage: DraftStorage = AsyncStorage) {
 
       return normalizeProjectDraft(draft);
     },
-    async readRunDraft(workspaceId: string) {
-      return readDraft<RunDraft>(storage, createRunDraftKey(workspaceId));
+    async readRunDraft(workspaceId: string, scope: RunDraftScope = {}) {
+      const candidateKeys = [
+        createRunDraftKey(workspaceId, scope),
+        scope.terminalSessionId ? createRunDraftKey(workspaceId, { projectId: scope.projectId }) : null,
+        createLegacyRunDraftKey(workspaceId),
+      ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+
+      for (const key of candidateKeys) {
+        const draft = await readDraft<RunDraft>(storage, key);
+        if (draft) {
+          return draft;
+        }
+      }
+
+      return null;
     },
-    async saveChatDraft(workspaceId: string, draft: ChatDraft) {
+    async saveChatDraft(workspaceId: string, draft: ChatDraft, scope: ChatDraftScope = {}) {
       const hasText = draft.text.trim().length > 0;
       const hasModel = Boolean(draft.selectedProviderModel);
-      await writeDraft(storage, createChatDraftKey(workspaceId), hasText || hasModel ? draft : null);
+      await writeDraft(storage, createChatDraftKey(workspaceId, scope), hasText || hasModel ? draft : null);
     },
-    async saveRunDraft(workspaceId: string, draft: RunDraft) {
+    async saveRunDraft(workspaceId: string, draft: RunDraft, scope: RunDraftScope = {}) {
       const hasCommand = draft.command.trim().length > 0;
       const hasProject = Boolean(draft.selectedProjectId);
-      await writeDraft(storage, createRunDraftKey(workspaceId), hasCommand || hasProject ? draft : null);
+      await writeDraft(storage, createRunDraftKey(workspaceId, scope), hasCommand || hasProject ? draft : null);
     },
     async saveProjectDraft(workspaceId: string, projectId: string, draft: ProjectDraft | null) {
       await writeDraft(

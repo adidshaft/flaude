@@ -471,7 +471,7 @@ describe("Flaude launch safeguards", () => {
       },
       method: "POST",
       payload: {
-        command: 'node -e "setTimeout(() => {}, 5000)"',
+        command: "sleep 5",
         projectId: registerBody.project.id,
         workspaceId: registerBody.currentWorkspaceId,
       },
