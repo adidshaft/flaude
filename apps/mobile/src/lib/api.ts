@@ -123,6 +123,7 @@ export type ApiProjectSummary = {
 };
 
 export type ApiChatSessionSummary = {
+  conversationMode: "planning" | "fast";
   createdAt: string;
   id: string;
   modelId: string;
@@ -576,11 +577,47 @@ export const api = {
     }),
   createChatSession: (
     workspaceId: string,
-    input: { modelId: string; projectId?: string | null; providerId: string; title: string },
+    input: {
+      conversationMode?: "planning" | "fast";
+      modelId: string;
+      projectId?: string | null;
+      providerId: string;
+      title: string;
+    },
   ) =>
-    request<{ chatSession: { id: string } }>("/v1/chat/sessions", {
+    request<{
+      chatSession: {
+        conversationMode: "planning" | "fast";
+        id: string;
+        modelId: string;
+        projectId: string | null;
+        providerId: string;
+        title: string;
+      };
+    }>("/v1/chat/sessions", {
       body: { ...input, workspaceId },
       method: "POST",
+    }),
+  updateChatSession: (
+    chatSessionId: string,
+    input: {
+      conversationMode?: "planning" | "fast";
+      modelId?: string;
+      providerId?: string;
+    },
+  ) =>
+    request<{
+      chatSession: {
+        conversationMode: "planning" | "fast";
+        id: string;
+        modelId: string;
+        projectId: string | null;
+        providerId: string;
+        title: string;
+      };
+    }>(`/v1/chat/sessions/${chatSessionId}`, {
+      body: input,
+      method: "PATCH",
     }),
   createProject: (
     workspaceId: string,
@@ -616,7 +653,14 @@ export const api = {
   },
   fetchChatSession: (chatSessionId: string) =>
     request<{
-      chatSession: { id: string; modelId: string; providerId: string; title: string };
+      chatSession: {
+        conversationMode: "planning" | "fast";
+        id: string;
+        modelId: string;
+        projectId: string | null;
+        providerId: string;
+        title: string;
+      };
       messages: Array<{ content: string; createdAt: string; id: string; role: string }>;
     }>(`/v1/chat/sessions/${chatSessionId}`),
   fetchHealth: () =>

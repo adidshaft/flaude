@@ -709,6 +709,7 @@ describe("Flaude API", () => {
       headers: authHeaders,
       method: "POST",
       payload: {
+        conversationMode: "planning",
         modelId: "mock/ship-fast",
         projectId: registerBody.project.id,
         providerId: "mock",
@@ -718,7 +719,25 @@ describe("Flaude API", () => {
       url: "/v1/chat/sessions",
     });
     expect(chatSessionResponse.statusCode).toBe(200);
-    const chatSessionBody = chatSessionResponse.json() as { chatSession: { id: string } };
+    const chatSessionBody = chatSessionResponse.json() as {
+      chatSession: { conversationMode: "planning" | "fast"; id: string };
+    };
+    expect(chatSessionBody.chatSession.conversationMode).toBe("planning");
+
+    const updateChatSessionResponse = await app.inject({
+      headers: authHeaders,
+      method: "PATCH",
+      payload: {
+        conversationMode: "fast",
+      },
+      url: `/v1/chat/sessions/${chatSessionBody.chatSession.id}`,
+    });
+    expect(updateChatSessionResponse.statusCode).toBe(200);
+    expect(updateChatSessionResponse.json()).toMatchObject({
+      chatSession: {
+        conversationMode: "fast",
+      },
+    });
 
     const messageResponse = await app.inject({
       headers: {

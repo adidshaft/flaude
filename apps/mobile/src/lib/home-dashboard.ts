@@ -7,6 +7,8 @@ import type {
 } from "./api";
 import { buildProjectActivityPosture, getProjectJobs } from "./project";
 
+export type HomeSectionId = "attention" | "cli" | "last_24h" | "projects" | "threads";
+
 const activeJobStatuses = new Set(["awaiting_input", "canceling", "queued", "running"]);
 const failedJobStatuses = new Set(["blocked_by_policy", "canceled", "failed", "timed_out"]);
 const finishedJobStatuses = new Set(["blocked_by_policy", "canceled", "failed", "succeeded", "timed_out"]);
@@ -123,4 +125,37 @@ export function buildHomeSnapshot(overview: ApiWorkspaceOverview | null | undefi
     recentProjects: projects.slice(0, 6),
     recentTerminalSessions: terminalSessions.slice(0, 6),
   };
+}
+
+export function getDefaultCollapsedHomeSectionIds(snapshot: ReturnType<typeof buildHomeSnapshot>) {
+  const collapsed = new Set<HomeSectionId>(["last_24h", "projects"]);
+
+  const hasAttention =
+    snapshot.blockedJobs.length > 0 ||
+    snapshot.failedJobs.length > 0 ||
+    snapshot.queuedJobs.length > 0 ||
+    snapshot.alerts.length > 0;
+  const hasCliWork =
+    snapshot.activeTerminalSessions.length > 0 ||
+    snapshot.recentDeploymentJobs.length > 0 ||
+    snapshot.recentTerminalSessions.length > 0;
+  const hasChatWork = snapshot.activeChatSessions.length > 0;
+
+  if (!hasAttention) {
+    collapsed.add("attention");
+  }
+  if (!hasCliWork) {
+    collapsed.add("cli");
+  }
+  if (!hasChatWork || hasCliWork) {
+    collapsed.add("threads");
+  }
+  if (snapshot.completedLast24h.length === 0) {
+    collapsed.add("last_24h");
+  }
+  if (snapshot.recentProjects.length === 0) {
+    collapsed.add("projects");
+  }
+
+  return [...collapsed];
 }

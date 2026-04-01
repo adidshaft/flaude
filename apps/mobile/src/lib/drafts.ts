@@ -7,6 +7,7 @@ type DraftStorage = {
 };
 
 type ChatDraft = {
+  selectedConversationMode: "planning" | "fast";
   selectedProviderModel: string | null;
   text: string;
 };
@@ -174,7 +175,11 @@ export function createDraftStore(storage: DraftStorage = AsyncStorage) {
       for (const key of candidateKeys) {
         const draft = await readDraft<ChatDraft>(storage, key);
         if (draft) {
-          return draft;
+          return {
+            selectedConversationMode: draft.selectedConversationMode === "fast" ? "fast" : "planning",
+            selectedProviderModel: draft.selectedProviderModel ?? null,
+            text: typeof draft.text === "string" ? draft.text : "",
+          } satisfies ChatDraft;
         }
       }
 
@@ -207,7 +212,12 @@ export function createDraftStore(storage: DraftStorage = AsyncStorage) {
     async saveChatDraft(workspaceId: string, draft: ChatDraft, scope: ChatDraftScope = {}) {
       const hasText = draft.text.trim().length > 0;
       const hasModel = Boolean(draft.selectedProviderModel);
-      await writeDraft(storage, createChatDraftKey(workspaceId, scope), hasText || hasModel ? draft : null);
+      const hasConversationMode = draft.selectedConversationMode !== "planning";
+      await writeDraft(
+        storage,
+        createChatDraftKey(workspaceId, scope),
+        hasText || hasModel || hasConversationMode ? draft : null,
+      );
     },
     async saveRunDraft(workspaceId: string, draft: RunDraft, scope: RunDraftScope = {}) {
       const hasCommand = draft.command.trim().length > 0;

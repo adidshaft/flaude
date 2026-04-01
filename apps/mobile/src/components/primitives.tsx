@@ -1,6 +1,7 @@
 import React, { type PropsWithChildren, type ReactNode, useMemo } from "react";
 import {
   type DimensionValue,
+  Animated,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -37,15 +38,15 @@ function createThemeBundle(tokens: ThemeTokens) {
   const mode = tokens.mode;
 
   const textStyles = StyleSheet.create({
-    body: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 22 },
-    bodyStrong: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 22 },
-    headingLg: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 24, lineHeight: 32 },
-    headingMd: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 20, lineHeight: 28 },
-    headingSm: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 22 },
-    headingSmMuted: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 16, lineHeight: 22 },
-    link: { color: tokens.primaryButton, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 22 },
-    mono: { color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 13, lineHeight: 18 },
-    monoStrong: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontSize: 13, lineHeight: 18 },
+    body: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 14, lineHeight: 20 },
+    bodyStrong: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 14, lineHeight: 20 },
+    headingLg: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 22, lineHeight: 28 },
+    headingMd: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 18, lineHeight: 26 },
+    headingSm: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 20 },
+    headingSmMuted: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 20 },
+    link: { color: tokens.primaryButton, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 14, lineHeight: 20 },
+    mono: { color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 12, lineHeight: 16 },
+    monoStrong: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontSize: 12, lineHeight: 16 },
   });
 
   const styles = StyleSheet.create({
@@ -107,8 +108,22 @@ function createThemeBundle(tokens: ThemeTokens) {
       paddingHorizontal: 16,
       paddingTop: 12,
     },
-    card: { backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 20, gap: 12, padding: 16 },
-    cardCompact: { gap: 8, padding: 12 },
+    sideBarCard: {
+      backgroundColor: tokens.cardRaised,
+      borderColor: tokens.border,
+      borderRightWidth: 1,
+      height: "100%",
+      maxWidth: "85%",
+      overflow: "hidden",
+      shadowColor: "#000000",
+      shadowOffset: { width: 10, height: 0 },
+      shadowOpacity: tokens.mode === "light" ? 0.08 : 0.24,
+      shadowRadius: 30,
+      elevation: 10,
+      width: 320,
+    },
+    card: { backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 16, gap: 10, padding: 14 },
+    cardCompact: { gap: 6, padding: 10 },
     cardSubtle: { backgroundColor: tokens.cardSubtle },
     cardRaised: {
       backgroundColor: tokens.cardRaised,
@@ -120,24 +135,24 @@ function createThemeBundle(tokens: ThemeTokens) {
     },
     section: { gap: 8 },
     eyebrow: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.9, textTransform: "uppercase" },
-    title: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 24, lineHeight: 28 },
-    detail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, lineHeight: 22 },
+    title: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 22, lineHeight: 26 },
+    detail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 14, lineHeight: 20 },
     label: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 13, lineHeight: 16 },
-    input: { backgroundColor: tokens.cardSubtle, borderColor: tokens.border, color: tokens.text, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 16, minHeight: 48, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 14, borderWidth: 1 },
-    button: { alignItems: "center", backgroundColor: tokens.primaryButton, borderColor: tokens.border, borderWidth: 1, borderRadius: 16, minHeight: 48, paddingHorizontal: 18, paddingVertical: 14 },
+    input: { backgroundColor: tokens.cardSubtle, borderColor: tokens.border, color: tokens.text, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, borderWidth: 1 },
+    button: { alignItems: "center", backgroundColor: tokens.primaryButton, borderColor: tokens.border, borderWidth: 1, borderRadius: 14, minHeight: 44, paddingHorizontal: 16, paddingVertical: 12 },
     buttonSecondary: { backgroundColor: tokens.secondaryButton },
     buttonDanger: { backgroundColor: tokens.dangerButton, borderColor: tokens.dangerButton },
-    buttonCompact: { minHeight: 40, paddingHorizontal: 14, paddingVertical: 10 },
+    buttonCompact: { minHeight: 36, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
     buttonPressed: { opacity: 0.8 },
-    buttonText: { color: tokens.primaryButtonText, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 16, lineHeight: 20 },
+    buttonText: { color: tokens.primaryButtonText, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 15, lineHeight: 20 },
     buttonTextSecondary: { color: tokens.secondaryButtonText },
     buttonDisabled: { opacity: 0.35 },
     pill: { alignSelf: "flex-start", borderColor: tokens.border, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
     pillText: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 12, lineHeight: 15 },
     metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-    metricCard: { borderRadius: 14, borderWidth: 1, flexBasis: 100, flexGrow: 1, gap: 4, minWidth: 100, padding: 12 },
+    metricCard: { borderRadius: 12, borderWidth: 1, flexBasis: 90, flexGrow: 1, gap: 4, minWidth: 90, padding: 10 },
     metricLabel: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.4, textTransform: "uppercase" },
-    metricValue: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 20, lineHeight: 24 },
+    metricValue: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 18, lineHeight: 22 },
     metricDetail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 12, lineHeight: 16 },
     progressBlock: { gap: 6 },
     progressHeader: { alignItems: "flex-start", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "space-between" },
@@ -147,7 +162,7 @@ function createThemeBundle(tokens: ThemeTokens) {
     progressFill: { borderRadius: 999, height: "100%" },
     divider: { backgroundColor: tokens.border, height: 1, width: "100%" },
     inlineRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 16, flexDirection: "row", gap: 12, justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 14 },
+    listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 14, flexDirection: "row", gap: 10, justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 10 },
     listRowAccessory: { alignItems: "flex-end", flexShrink: 0, gap: 4, marginLeft: 10 },
     listRowCopy: { flex: 1, gap: 2 },
     listRowLeading: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 2 },
@@ -397,6 +412,74 @@ export function BottomCardModal({
         </KeyboardAvoidingView>
       </View>
     </Modal>
+  );
+}
+
+export function SideBarModal({
+  children,
+  onClose,
+  visible,
+}: PropsWithChildren<{
+  onClose: () => void;
+  visible: boolean;
+}>) {
+  const { styles } = useThemeStyles();
+  const insets = useSafeAreaInsets();
+  const slideAnim = React.useRef(new Animated.Value(-320)).current;
+
+  React.useEffect(() => {
+    if (visible) {
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      Animated.timing(slideAnim, {
+        toValue: -320,
+        duration: 250,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [visible, slideAnim]);
+
+  // Optionally keep the modal mounted for the unmount animation duration, but 
+  // keeping it simple by unmounting it seamlessly using state vs visibility might require more code.
+  // Standard Modal will cut out immediately when visible=false, so we just use the default.
+  
+  return (
+    <Modal animationType="none" onRequestClose={onClose} transparent visible={visible}>
+      <View style={[styles.modalScaffold, { flexDirection: "row", justifyContent: "flex-start" }]}>
+        <Pressable onPress={onClose} style={[styles.modalBackdrop, { zIndex: 0 }]} />
+        <Animated.View style={[
+          styles.sideBarCard, 
+          { 
+            zIndex: 1,
+            transform: [{ translateX: slideAnim }]
+          }
+        ]}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.sheetContent,
+              { paddingTop: Math.max(insets.top + 16, 24), paddingBottom: Math.max(insets.bottom + 16, 24) },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+export function FlaudeLogo() {
+  const { tokens } = useThemeStyles();
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, opacity: 0.3 }}>
+      <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 32, fontWeight: "700", color: tokens.text, letterSpacing: 4 }}>FLAUDE</Text>
+    </View>
   );
 }
 

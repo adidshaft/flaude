@@ -251,6 +251,49 @@ describe("mobile api delivery history", () => {
     expect(result.rollout.imageReferenceMode).toBe("digest");
   });
 
+  it("updates thread-local chat controls without touching workspace-wide settings", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        chatSession: {
+          conversationMode: "fast",
+          id: "chat_1",
+          modelId: "openai/gpt-5.4",
+          projectId: "project_1",
+          providerId: "openai",
+          title: "Mobile lane",
+        },
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.updateChatSession("chat_1", {
+      conversationMode: "fast",
+      modelId: "openai/gpt-5.4",
+      providerId: "openai",
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/chat/sessions/chat_1",
+      expect.objectContaining({
+        body: JSON.stringify({
+          conversationMode: "fast",
+          modelId: "openai/gpt-5.4",
+          providerId: "openai",
+        }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+          "Content-Type": "application/json",
+        }),
+        method: "PATCH",
+      }),
+    );
+    expect(result.chatSession.conversationMode).toBe("fast");
+  });
+
   it("fetches a bounded workspace risk-event slice", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: async () => ({

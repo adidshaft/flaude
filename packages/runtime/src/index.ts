@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import type {
   ChatMessage,
+  ConversationMode,
   ProjectFile,
   ProviderCredentialSource,
   ProviderId,
@@ -55,6 +56,7 @@ export type TokenEstimate = {
 export type RuntimeChatRequest = {
   providerId: ProviderId;
   modelId: string;
+  conversationMode?: ConversationMode;
   prompt: string;
   history: Array<Pick<ChatMessage, "content" | "role">>;
   workspaceName: string;
@@ -176,6 +178,11 @@ const CHAT_COST_RATES_PER_1K_TOKENS_CENTS: Record<string, number> = {
 };
 
 const DEFAULT_CHAT_RATE_PER_1K_TOKENS_CENTS = 3;
+
+const CONVERSATION_MODE_OUTPUT_BUDGET: Record<ConversationMode, number> = {
+  fast: 520,
+  planning: 1_000,
+};
 
 const TERMINAL_EXECUTION_PRICING = {
   billingBasis: "execution_measured" as const,
@@ -461,7 +468,7 @@ export function priceChatTokens(modelId: string, totalTokens: number) {
 
 export function estimateChatRequestUsage(request: RuntimeChatRequest) {
   const prompt = buildRuntimePrompt(request);
-  const estimate = estimateTokens([prompt]);
+  const estimate = estimateTokens([prompt], CONVERSATION_MODE_OUTPUT_BUDGET[request.conversationMode ?? "planning"]);
 
   return {
     billingBasis: "provider_settled" as const,
@@ -540,8 +547,31 @@ export function compactConversation(messages: Array<Pick<ChatMessage, "content" 
   };
 }
 
+function getConversationModeRuntimePolicy(conversationMode: ConversationMode = "planning") {
+  if (conversationMode === "fast") {
+    return {
+      historyLimit: 8,
+      instruction:
+        "Conversation mode: Fast. Prefer direct execution, lower latency, fewer exploratory branches, and concise responses unless risk or ambiguity requires more detail.",
+      liveOutputRatio: 0.55,
+      summary:
+        "Fast is a runtime bias only. Flaude shortens the working set and response budget, but it does not enable provider-native low-latency controls beyond what this backend currently exposes.",
+    };
+  }
+
+  return {
+    historyLimit: 14,
+    instruction:
+      "Conversation mode: Planning. Think through dependencies, sequence work carefully, surface tradeoffs, and use deeper multi-step reasoning before execution when the task benefits from it.",
+    liveOutputRatio: 1,
+    summary:
+      "Planning is a runtime bias only. Flaude preserves more recent conversation context and allows a fuller response budget, but it is not claiming provider-native reasoning controls.",
+  };
+}
+
 export function buildRuntimePrompt(request: RuntimeChatRequest) {
-  const compacted = compactConversation(request.history);
+  const policy = getConversationModeRuntimePolicy(request.conversationMode);
+  const compacted = compactConversation(request.history, policy.historyLimit);
   const historyBlock = compacted.messages
     .map((message) => `${message.role.toUpperCase()}: ${message.content}`)
     .join("\n\n");
@@ -550,6 +580,8 @@ export function buildRuntimePrompt(request: RuntimeChatRequest) {
     "You are Flaude, a mobile-first AI workspace assistant.",
     `Workspace: ${request.workspaceName}`,
     request.projectName ? `Project: ${request.projectName}` : null,
+    policy.instruction,
+    policy.summary,
     compacted.summary ? `Context summary: ${compacted.summary}` : null,
     "Keep answers practical, transparent about risk, and optimized for mobile review.",
     historyBlock ? `Recent conversation:\n${historyBlock}` : null,
@@ -624,9 +656,10 @@ async function streamLiveProviderResponse(
   estimate: TokenEstimate,
   onDelta: (chunk: string) => Promise<void> | void,
 ): Promise<ProviderStreamResult> {
+  const policy = getConversationModeRuntimePolicy(request.conversationMode);
   const maxOutputTokens = Math.max(
     1,
-    Math.min(model.capabilities.maxOutputTokens, estimate.estimatedOutputTokens),
+    Math.min(model.capabilities.maxOutputTokens, Math.ceil(estimate.estimatedOutputTokens * policy.liveOutputRatio)),
   );
   const remoteModelId = resolveRemoteModelId(request.modelId);
 

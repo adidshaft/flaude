@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildProjectThreadGroups,
+  buildPrimaryThreadShortlist,
+  filterProjectThreadGroups,
   getLinkedTerminalSessionsForChat,
   getRecentDeploymentsForProject,
   resolveLinkedTerminalJumpTarget,
@@ -23,6 +25,7 @@ describe("chat workspace helpers", () => {
       ],
       [
         {
+          conversationMode: "planning",
           createdAt: "2026-04-01T09:00:00.000Z",
           id: "chat_1",
           modelId: "gpt-5.4",
@@ -33,6 +36,7 @@ describe("chat workspace helpers", () => {
           workspaceId: "workspace_1",
         },
         {
+          conversationMode: "planning",
           createdAt: "2026-04-01T08:00:00.000Z",
           id: "chat_2",
           modelId: "gpt-5.4",
@@ -132,6 +136,81 @@ describe("chat workspace helpers", () => {
     ]);
 
     expect(jobs[0]?.id).toBe("job_deploy");
+  });
+
+  it("filters grouped threads by project or thread query", () => {
+    const groups = buildProjectThreadGroups(
+      [
+        {
+          createdAt: "2026-03-31T08:00:00.000Z",
+          id: "project_1",
+          name: "Website",
+          previewUrl: null,
+          type: "website",
+          workspaceId: "workspace_1",
+        },
+      ],
+      [
+        {
+          conversationMode: "planning",
+          createdAt: "2026-04-01T09:00:00.000Z",
+          id: "chat_1",
+          modelId: "gpt-5.4",
+          projectId: "project_1",
+          providerId: "openai",
+          title: "Deploy follow-up",
+          updatedAt: "2026-04-01T10:00:00.000Z",
+          workspaceId: "workspace_1",
+        },
+      ],
+    );
+
+    expect(filterProjectThreadGroups(groups, "deploy")[0]?.threads[0]?.id).toBe("chat_1");
+    expect(filterProjectThreadGroups(groups, "website")[0]?.groupId).toBe("project_1");
+  });
+
+  it("builds a compact shortlist that keeps the current thread first", () => {
+    const groups = buildProjectThreadGroups(
+      [
+        {
+          createdAt: "2026-03-31T08:00:00.000Z",
+          id: "project_1",
+          name: "App",
+          previewUrl: null,
+          type: "website",
+          workspaceId: "workspace_1",
+        },
+      ],
+      [
+        {
+          conversationMode: "planning",
+          createdAt: "2026-04-01T09:00:00.000Z",
+          id: "chat_1",
+          modelId: "gpt-5.4",
+          projectId: "project_1",
+          providerId: "openai",
+          title: "Older thread",
+          updatedAt: "2026-04-01T09:30:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        {
+          conversationMode: "planning",
+          createdAt: "2026-04-01T10:00:00.000Z",
+          id: "chat_2",
+          modelId: "gpt-5.4",
+          projectId: "project_1",
+          providerId: "openai",
+          title: "Current thread",
+          updatedAt: "2026-04-01T10:30:00.000Z",
+          workspaceId: "workspace_1",
+        },
+      ],
+    );
+
+    expect(buildPrimaryThreadShortlist(groups, "chat_1", 2).map((entry) => entry.thread.id)).toEqual([
+      "chat_1",
+      "chat_2",
+    ]);
   });
 
   it("prefers a running linked terminal and requires explicit selection when multiple sessions are linked", () => {

@@ -3,6 +3,9 @@ import { z } from "zod";
 export const providerIdSchema = z.enum(["mock", "openai", "anthropic", "gemini"]);
 export type ProviderId = z.infer<typeof providerIdSchema>;
 
+export const conversationModeSchema = z.enum(["planning", "fast"]);
+export type ConversationMode = z.infer<typeof conversationModeSchema>;
+
 export const runtimeModeSchema = z.enum(["mock", "live"]);
 export type RuntimeMode = z.infer<typeof runtimeModeSchema>;
 
@@ -202,6 +205,7 @@ export const chatSessionSchema = z.object({
   title: z.string(),
   providerId: providerIdSchema,
   modelId: z.string(),
+  conversationMode: conversationModeSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
 });

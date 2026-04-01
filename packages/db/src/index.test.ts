@@ -707,6 +707,53 @@ describe("@flaude/db provider keys", () => {
   });
 });
 
+describe("@flaude/db chat sessions", () => {
+  it("persists thread-local provider, model, and conversation mode updates", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-chat-sessions-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const owner = await store.registerUser({
+        email: "chat-owner@example.com",
+        name: "Chat Owner",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Chat Workspace",
+        ownerUserId: owner.id,
+      });
+
+      const session = await store.createChatSession({
+        conversationMode: "planning",
+        modelId: "mock/ship-fast",
+        providerId: "mock",
+        title: "Mobile lane",
+        workspaceId: workspace.id,
+      });
+
+      const updated = await store.updateChatSession(session.id, {
+        conversationMode: "fast",
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+      });
+
+      expect(updated).toMatchObject({
+        conversationMode: "fast",
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+      });
+      expect(await store.getChatSession(session.id)).toMatchObject({
+        conversationMode: "fast",
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+      });
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("@flaude/db usage aggregation", () => {
   it("excludes reversed estimates from daily summary and scopes entry listing by day", async () => {
     const root = await mkdtemp(join(tmpdir(), "flaude-db-usage-"));

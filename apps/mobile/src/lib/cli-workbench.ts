@@ -52,3 +52,21 @@ export function buildRecentCommandSuggestions(
 
   return suggestions;
 }
+
+export function buildVisibleSessionStrip(
+  sessions: ApiTerminalSession[] | null | undefined,
+  selectedSessionId: string | null | undefined,
+  limit = 4,
+) {
+  const entries = [...(sessions ?? [])];
+  const selectedSession = selectedSessionId
+    ? entries.find((session) => session.id === selectedSessionId) ?? null
+    : null;
+  const remaining = entries.filter((session) => session.id !== selectedSessionId);
+  const visible = [...(selectedSession ? [selectedSession] : []), ...remaining].slice(0, limit);
+
+  return {
+    overflowCount: Math.max(entries.length - visible.length, 0),
+    visible,
+  };
+}

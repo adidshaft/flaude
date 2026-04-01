@@ -7,6 +7,7 @@ export type WorkspaceSelectionRecord = {
   chatSessionId: string | null;
   collapsedChatProjectIds: string[];
   collapsedHomeSectionIds: string[];
+  homeSectionsCustomized: boolean;
   projectId: string | null;
   terminalJobId: string | null;
   terminalSessionId: string | null;
@@ -32,6 +33,7 @@ export const emptyWorkspaceSelection: WorkspaceSelectionRecord = {
   chatSessionId: null,
   collapsedChatProjectIds: [],
   collapsedHomeSectionIds: [],
+  homeSectionsCustomized: false,
   projectId: null,
   terminalJobId: null,
   terminalSessionId: null,
@@ -263,6 +265,8 @@ export function createWorkspaceSelectionRecord(
       overrides.collapsedChatProjectIds ?? emptyWorkspaceSelection.collapsedChatProjectIds,
     collapsedHomeSectionIds:
       overrides.collapsedHomeSectionIds ?? emptyWorkspaceSelection.collapsedHomeSectionIds,
+    homeSectionsCustomized:
+      overrides.homeSectionsCustomized ?? emptyWorkspaceSelection.homeSectionsCustomized,
     terminalTabSessionIds: overrides.terminalTabSessionIds ?? emptyWorkspaceSelection.terminalTabSessionIds,
   };
 }

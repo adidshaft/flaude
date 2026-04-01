@@ -4,6 +4,7 @@ import {
   BottomCardModal,
   Card,
   Divider,
+  Field,
   Heading,
   InlineRow,
   ListRow,
@@ -69,8 +70,11 @@ export function ContextSelectorModal({
   emptyDetail,
   emptyTitle = "Nothing to pick yet",
   onClose,
+  onSearchChange,
   onSelect,
   options,
+  searchPlaceholder,
+  searchValue,
   selectedId,
   title,
   visible,
@@ -79,8 +83,11 @@ export function ContextSelectorModal({
   emptyDetail?: string;
   emptyTitle?: string;
   onClose: () => void;
+  onSearchChange?: (value: string) => void;
   onSelect: (optionId: string) => void;
   options: ContextSelectorOption[];
+  searchPlaceholder?: string;
+  searchValue?: string;
   selectedId?: string | null;
   title: string;
   visible: boolean;
@@ -99,6 +106,14 @@ export function ContextSelectorModal({
       title={title}
       visible={visible}
     >
+      {typeof searchValue === "string" && onSearchChange ? (
+        <Field
+          autoCapitalize="none"
+          onChangeText={onSearchChange}
+          placeholder={searchPlaceholder ?? "Search"}
+          value={searchValue}
+        />
+      ) : null}
       {options.length === 0 ? (
         <Card compact variant="subtle">
           <Heading level={3}>{emptyTitle}</Heading>
@@ -193,10 +208,12 @@ export function ContextChip({
 export function ContextChipRow({
   chips,
   detail,
+  showHelperText = true,
   title = "Current context",
 }: {
   chips: Array<{ label: string; onPress?: () => void; tone?: Tone; value: string }>;
   detail?: string;
+  showHelperText?: boolean;
   title?: string;
 }) {
   return (
@@ -214,8 +231,12 @@ export function ContextChipRow({
           />
         ))}
       </InlineRow>
-      <Divider />
-      <Muted>Selectors stay consistent across chat, terminal, and projects so context changes take less effort on a phone.</Muted>
+      {showHelperText ? (
+        <>
+          <Divider />
+          <Muted>Selectors stay consistent across chat, terminal, and projects so context changes take less effort on a phone.</Muted>
+        </>
+      ) : null}
     </Card>
   );
 }

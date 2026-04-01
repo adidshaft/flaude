@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCliSessionGroups, buildRecentCommandSuggestions } from "./cli-workbench";
+import { buildCliSessionGroups, buildRecentCommandSuggestions, buildVisibleSessionStrip } from "./cli-workbench";
 
 describe("cli workbench helpers", () => {
   it("splits active, idle, recent, and archived sessions", () => {
@@ -125,5 +125,50 @@ describe("cli workbench helpers", () => {
     ]);
 
     expect(suggestions).toEqual(["pnpm test", "git status"]);
+  });
+
+  it("keeps the selected session visible in a compact strip and reports overflow", () => {
+    const result = buildVisibleSessionStrip(
+      [
+        {
+          createdAt: "2026-04-01T08:00:00.000Z",
+          currentJobId: null,
+          id: "terminal_1",
+          lastCommandAt: "2026-04-01T09:00:00.000Z",
+          projectId: "project_1",
+          status: "idle",
+          title: "One",
+          updatedAt: "2026-04-01T09:00:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        {
+          createdAt: "2026-04-01T08:10:00.000Z",
+          currentJobId: null,
+          id: "terminal_2",
+          lastCommandAt: "2026-04-01T09:10:00.000Z",
+          projectId: "project_1",
+          status: "idle",
+          title: "Two",
+          updatedAt: "2026-04-01T09:10:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        {
+          createdAt: "2026-04-01T08:20:00.000Z",
+          currentJobId: null,
+          id: "terminal_3",
+          lastCommandAt: "2026-04-01T09:20:00.000Z",
+          projectId: "project_1",
+          status: "idle",
+          title: "Three",
+          updatedAt: "2026-04-01T09:20:00.000Z",
+          workspaceId: "workspace_1",
+        },
+      ],
+      "terminal_3",
+      2,
+    );
+
+    expect(result.visible.map((session) => session.id)).toEqual(["terminal_3", "terminal_1"]);
+    expect(result.overflowCount).toBe(1);
   });
 });

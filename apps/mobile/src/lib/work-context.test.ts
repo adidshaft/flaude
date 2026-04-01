@@ -120,6 +120,10 @@ describe("work context helpers", () => {
 
   it("keeps workspace-scoped selection defaults explicit", () => {
     expect(createWorkspaceSelectionRecord()).toEqual(emptyWorkspaceSelection);
+    expect(createWorkspaceSelectionRecord({ collapsedHomeSectionIds: ["cli"] })).toMatchObject({
+      collapsedHomeSectionIds: ["cli"],
+      homeSectionsCustomized: false,
+    });
   });
 
   it("derives the linked project from the selected thread", () => {

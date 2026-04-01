@@ -918,6 +918,7 @@ export default function RunsScreen() {
               }
               void draftStore
                 .saveChatDraft(workspaceId, {
+                  selectedConversationMode: "planning",
                   selectedProviderModel: null,
                   text: activeJob
                     ? `Inspect the latest terminal session for "${buildJobSummary(activeJob)}" and tell me the next safe command.`

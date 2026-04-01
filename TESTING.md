@@ -26,7 +26,7 @@ The branch already supports the MVP flow end to end. The remaining manual burden
 
 This branch now also needs explicit Phase 10 IA checks:
 
-- top-level `Terminal` and `Projects` tabs
+- top-level `CLI` tab plus direct access to hidden-but-supported `Projects`, `Usage`, and `Inbox` routes
 - hidden legacy `runs` route compatibility
 - shared project/thread selector behavior
 - chat draft restore by workspace + project + thread scope
@@ -102,15 +102,15 @@ If any of these fail, fix them first. The rest of this guide assumes the repo is
 
 Before the longer manual pass, verify:
 
-1. The tab bar shows `Home`, `Chat`, `Terminal`, `Projects`, `Usage`, and `More`.
-2. `Projects` is a first-class screen, not only a lane under `More`.
-3. Existing `/(tabs)/runs?...` links still land in the terminal workbench.
+1. The floating tab bar shows `Home`, `Chat`, `CLI`, and `More`.
+2. `Projects`, `Usage`, and `Inbox` remain directly reachable even though they are not visible top-level tabs.
+3. Existing `/(tabs)/runs?...` links still land in the CLI surface.
 4. Chat shows current workspace, project, thread, and model near the top.
-5. Terminal shows current workspace, project, terminal tab, and active state near the top.
+5. CLI shows current workspace, project, terminal tab, and active state near the top.
 6. Switching projects from chat happens in-place and does not require leaving the chat surface.
 7. Creating a new terminal tab does not disturb the active chat thread or selected project elsewhere in the app.
 8. Re-sending the same terminal command with the same reconnect/idempotency path does not create a second command silently.
-9. If the active environment is using the remote sandbox service with the local child-process executor, Terminal shows `line input on supported tabs`; otherwise it continues to show `stdin unsupported`.
+9. If the active environment is using the remote sandbox service with the local child-process executor, CLI shows `line input on supported tabs`; otherwise it continues to show `stdin unsupported`.
 10. Sending two different terminal commands to the same tab at nearly the same time results in one accepted command and one explicit `busy` error.
 11. Chat provider selection shows capability pills and does not flatten staged-off, mock-only, and live-callable providers into the same state.
 
@@ -264,8 +264,8 @@ On the Home tab, verify:
 3. `Testing Site` appears in the workspace scope row
 4. The primary actions stay obvious:
    - `Continue in chat`
-   - `Watch runs`
-   - `Check usage`
+   - `Open CLI`
+   - `Usage`
 5. The `Now` card clearly distinguishes:
    - current run or quiet state
    - latest alert or quiet inbox
@@ -280,7 +280,7 @@ Expected:
 
 ## 8. Verify Chat
 
-Go to `Chat workspace`.
+Go to `Chat`.
 
 1. Confirm the runtime pill shows `Mock mode`
 2. Open the provider picker row
@@ -311,7 +311,7 @@ Run these after the main walkthrough:
 3. Confirm the primary action remains safe on mobile:
    - `Open preview` only when preview is actually ready
    - `Build` and `Deploy` use durable job truth, not optimistic local assumptions
-4. Confirm the latest project job summary matches what Terminal shows for the same job.
+4. Confirm the latest project job summary matches what CLI shows for the same job.
 5. Confirm file browse vs edit remains readable on a small device and unsaved changes stay obvious.
 
 ### Usage readability and billing truth
@@ -326,17 +326,17 @@ Run these after the main walkthrough:
 
 1. Open Inbox after at least one job/build/deploy notification exists.
 2. Confirm each card shows whether it is read or unread, what kind of alert it is, and what the next action is.
-3. Confirm `Open run`, `Open chat`, `Open project`, or `Open usage` lands in the correct screen.
+3. Confirm `Open terminal`, `Open chat`, `Open project`, or `Open usage` lands in the correct screen.
 4. Reopen one alert from a push/deep-link path and confirm the inbox explains that it was reopened directly.
-5. If a notification has no reopen route, confirm the UI says it is review-only history rather than implying an action.
+5. If a notification has no reopen route, confirm the UI falls back to the `review only` state instead of implying an action.
 
 ### Offline, reconnect, and stale-state behavior
 
 1. Put the device or simulator into an offline posture or stop the API temporarily.
-2. Visit Home, Chat, Terminal, Usage, and Inbox.
+2. Visit Home, Chat, CLI, Usage, and Inbox.
 3. Confirm each primary surface shows a deliberate unavailable/offline state with a retry affordance instead of a blank region.
 4. Bring the API back and confirm the surfaces recover without duplicate banners or contradictory copy.
-5. On Terminal and Chat, confirm reconnect copy makes it clear that durable history remains the source of truth while the socket recovers.
+5. On CLI and Chat, confirm reconnect copy makes it clear that durable history remains the source of truth while the socket recovers.
 
 ### Auth expiry, sign-out, and workspace switching
 
@@ -344,21 +344,21 @@ Run these after the main walkthrough:
 2. Confirm the tab shell returns to sign-in and a visible session notice explains why re-authentication is required.
 3. Sign in again and confirm the session notice clears after a successful login.
 4. Use More to switch workspaces.
-5. Confirm Home/Terminal/Usage/Project no longer show stale data from the prior workspace and current-device notification state re-syncs against the newly selected workspace.
+5. Confirm Home/CLI/Usage/Project no longer show stale data from the prior workspace and current-device notification state re-syncs against the newly selected workspace.
 6. Sign out and confirm the local session clears even if the server-side logout or device revoke call fails.
 
 ### Build, deploy, and preview honesty
 
 1. Trigger a build from Project.
-2. Confirm the app routes to Terminal and the Project screen later reflects the latest build/deploy posture instead of generic static copy.
+2. Confirm the app routes to CLI and the Project screen later reflects the latest build/deploy posture instead of generic static copy.
 3. For a `website` project, trigger a deploy without step-up auth and confirm the failure explains exactly how to refresh the unlock window.
-4. After step-up, trigger website deploy again and confirm the resulting job state is readable from both Project and Terminal.
+4. After step-up, trigger website deploy again and confirm the resulting job state is readable from both Project and CLI.
 5. For a `cloud-service` project, confirm the action labels shift to package language such as `Build package`, `Create deploy package`, or `Download package` instead of preview language.
 6. When a remote-service local-executor terminal job requests follow-up input, confirm mobile shows line-input-only affordances and never implies PTY cursor control or full stdin streaming.
 
 ### Theme mode and small-screen fit
 
-1. Validate Home, Chat, Terminal, Project, Usage, Inbox, and More in Light, Dark, and Cypherpunk.
+1. Validate Home, Chat, CLI, Project, Usage, Inbox, and More in Light, Dark, and Cypherpunk.
 2. Confirm the floating tab bar remains readable and does not clip labels on a smaller device.
 3. Confirm body typography stays platform-native and IBM Plex Mono remains confined to code/terminal contexts.
 
@@ -366,7 +366,7 @@ Run these after the main walkthrough:
 
 Use this in a separate validation thread:
 
-`Validate the current Flaude branch as a production-leaning mobile release candidate. Work from the repo state and running app, not assumptions. Focus on Home, Chat, Terminal, Project, Usage, Inbox, and More. Verify small-screen readability, Light/Dark/Cypherpunk theme contrast, floating tab-bar behavior, expired-session redirect behavior, workspace switching without stale context, real-device push registration/retry/revoke truth, build/deploy/preview honesty, usage settled vs pending vs drift wording, inbox reopen-path precision, reconnect/offline behavior on chat/terminal, provider rollout and billing honesty in More, startup diagnostics plausibility, and operator/runtime posture clarity. Record exact failures, misleading copy, security/privacy leaks, stale-state moments, or actions that imply more certainty than the backend truth supports. Finish with pass/fail by area, explicit risks, and the exact manual follow-up still required before release.`  
+`Validate the current Flaude branch as a production-leaning mobile release candidate. Work from the repo state and running app, not assumptions. Focus on Home, Chat, CLI, Project, Usage, Inbox, and More. Verify small-screen readability, Light/Dark/Cypherpunk theme contrast, floating tab-bar behavior, expired-session redirect behavior, workspace switching without stale context, real-device push registration/retry/revoke truth, build/deploy/preview honesty, usage settled vs pending vs drift wording, inbox reopen-path precision, reconnect/offline behavior on chat/CLI, provider rollout and billing honesty in More, startup diagnostics plausibility, and operator/runtime posture clarity. Record exact failures, misleading copy, security/privacy leaks, stale-state moments, or actions that imply more certainty than the backend truth supports. Finish with pass/fail by area, explicit risks, and the exact manual follow-up still required before release.`  
 
 ## 9. Verify Project File Editing
 
@@ -391,7 +391,7 @@ Expected:
 
 ## 10. Verify Terminal Tabs And A Successful Command
 
-Go to `Terminal workbench`.
+Go to `CLI`.
 
 1. Make sure `Testing Site` is selected as the target project.
 2. Create a new terminal tab if one is not already open.
@@ -416,7 +416,7 @@ Expected:
 
 ## 11. Verify Cancel Flow
 
-Stay on `Terminal workbench`.
+Stay on `CLI`.
 
 1. Replace the command with:
 
@@ -451,7 +451,7 @@ If you are using the default local `.env`, skip this section.
 
 When you do have the split PostgreSQL setup, recovery is verified by:
 
-1. Starting a long-running command from `Terminal workbench`
+1. Starting a long-running command from `CLI`
 2. Waiting until the job is clearly `running`
 3. Stopping the separate worker process
 4. Waiting 3 to 5 seconds
@@ -505,7 +505,7 @@ Expected:
 
 ## 15. Verify Usage Dashboard
 
-Go to `Usage and budget`.
+Go to `Usage`.
 
 Verify:
 
@@ -535,7 +535,7 @@ Expected:
 - you see notifications for project creation, build completion, deploy completion, or job results
 - unread notifications have a `Mark read` button
 - tapping `Mark read` removes the unread action after refresh
-- notifications with related job, chat, or project context show `Open related context`
+- notifications with related job, chat, project, or usage context show the most specific action label available, such as `Open terminal`, `Open chat`, `Open project`, or `Open usage`
 - that action reopens the most relevant screen instead of always dropping you back into Inbox
 - reopening from an inbox notification does not stack duplicate copies of the same destination route
 
@@ -545,7 +545,7 @@ Go to `More`.
 
 Verify first:
 
-- `Projects` and `Usage` are not repeated here because they already have primary tabs
+- `Projects` and `Usage` are not repeated here because they already have dedicated routes elsewhere in the app
 - grouped lanes are `Activity`, `Workspace & account`, `Providers & models`, `Device & notifications`, and `Security & execution`
 - theme switching appears once under `Appearance`, not both in the launcher area and a nested panel
 
@@ -601,7 +601,7 @@ Verify:
 
 1. The floating tab bar stays readable and tappable in every mode.
 2. Status pills, destructive states, and budget/risk information remain legible.
-3. Chat, Terminal, Usage, Inbox, and More all keep the same semantic color meaning across modes.
+3. Chat, CLI, Usage, Inbox, and More all keep the same semantic color meaning across modes.
 
 Expected:
 
@@ -695,7 +695,7 @@ Treat the build as working if all of the following are true:
 - file edits save
 - a safe command run succeeds
 - a long-running command can be canceled
-- a long-running command survives worker restart and shows a recovered attempt
+- when you are using the optional split PostgreSQL + separate-worker setup, a long-running command survives worker restart and shows a recovered attempt
 - build and deploy both complete
 - preview content matches the saved file
 - usage dashboard shows meaningful non-zero data
@@ -715,7 +715,7 @@ Even with the current automated coverage, these still need a human pass:
 - service startup and health across real terminals
 - Expo launch on simulator, emulator, or phone
 - sign-in and onboarding UI behavior
-- Home, Chat, Project, Terminal, Usage, Inbox, and More rendering
+- Home, Chat, Project, CLI, Usage, Inbox, and More rendering
 - the real cancel interaction in the app
 - Home scanability and the selected-terminal hierarchy on a phone-sized screen
 - startup calmness on cold launch plus first tab switches

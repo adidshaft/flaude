@@ -7,7 +7,7 @@ import websocket from "@fastify/websocket";
 import { jwtVerify, SignJWT } from "jose";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { remoteExecutionJournalSchema } from "@flaude/contracts";
-import type { ProviderId, User } from "@flaude/contracts";
+import type { ConversationMode, ProviderId, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
 import { createDenyAllExecutionPolicy, sendManagedVendorExecutionInput } from "@flaude/execution";
 import {
@@ -1109,6 +1109,8 @@ export async function buildServer(configInput?: AppConfig) {
     const workspaceId = String(body.workspaceId);
     const providerId = String(body.providerId) as ProviderId;
     const modelId = String(body.modelId);
+    const conversationMode =
+      (body as Record<string, unknown>).conversationMode === "fast" ? "fast" : "planning";
     await requireWorkspace(request, workspaceId);
     await ensureProviderReadyForWorkspace(request, workspaceId, providerId, modelId);
 
@@ -1118,6 +1120,7 @@ export async function buildServer(configInput?: AppConfig) {
       body,
       async () => ({
         chatSession: await store.createChatSession({
+          conversationMode,
           modelId,
           projectId,
           providerId,
@@ -1128,6 +1131,52 @@ export async function buildServer(configInput?: AppConfig) {
     );
 
     return response;
+  });
+
+  app.patch("/v1/chat/sessions/:id", async (request) => {
+    await authenticate(request);
+    const chatSession = await store.getChatSession(getRouteParam(request, "id"));
+    if (!chatSession) {
+      throwApiError(request, 404, "chat_not_found", "Chat session does not exist.");
+    }
+
+    await requireWorkspace(request, chatSession.workspaceId);
+    const body = parseBody(request.body, {});
+    const nextProviderId =
+      typeof (body as Record<string, unknown>).providerId === "string"
+        ? (String((body as Record<string, unknown>).providerId) as ProviderId)
+        : chatSession.providerId;
+    const nextModelId =
+      typeof (body as Record<string, unknown>).modelId === "string"
+        ? String((body as Record<string, unknown>).modelId)
+        : chatSession.modelId;
+    const nextConversationMode: ConversationMode =
+      (body as Record<string, unknown>).conversationMode === "fast"
+        ? "fast"
+        : (body as Record<string, unknown>).conversationMode === "planning"
+          ? "planning"
+          : chatSession.conversationMode;
+
+    const changingModel = nextProviderId !== chatSession.providerId || nextModelId !== chatSession.modelId;
+    const changingConversationMode = nextConversationMode !== chatSession.conversationMode;
+
+    if (!changingModel && !changingConversationMode) {
+      return { chatSession };
+    }
+
+    if (changingModel) {
+      await ensureProviderReadyForWorkspace(request, chatSession.workspaceId, nextProviderId, nextModelId);
+    }
+
+    const updatedChatSession = await store.updateChatSession(chatSession.id, {
+      conversationMode: nextConversationMode,
+      modelId: nextModelId,
+      providerId: nextProviderId,
+    });
+
+    return {
+      chatSession: updatedChatSession ?? chatSession,
+    };
   });
 
   app.get("/v1/chat/sessions/:id", async (request) => {
@@ -1162,6 +1211,7 @@ export async function buildServer(configInput?: AppConfig) {
       async () => {
         const history = await store.listChatMessages(chatSession.id);
         const estimate = estimateChatRequestUsage({
+          conversationMode: chatSession.conversationMode,
           history: history.map((message) => ({
             content: message.content,
             role: message.role,
@@ -1228,6 +1278,7 @@ export async function buildServer(configInput?: AppConfig) {
           jobId: null,
           metadata: {
             billingBasis: estimate.billingBasis,
+            conversationMode: chatSession.conversationMode,
             estimateConfidence: estimate.estimate.confidence,
             estimatedInputTokens: estimate.estimate.estimatedInputTokens,
             estimatedOutputTokens: estimate.estimate.estimatedOutputTokens,
@@ -1246,6 +1297,7 @@ export async function buildServer(configInput?: AppConfig) {
           idempotencyKey: getIdempotencyKey(request),
           modelId: chatSession.modelId,
           payload: {
+            conversationMode: chatSession.conversationMode,
             prompt: content,
             usageEntryId: usageEntry.id,
           },

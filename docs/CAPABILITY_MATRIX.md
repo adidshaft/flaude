@@ -53,12 +53,26 @@ This matrix is the closure-program source of truth for what Flaude can actually 
 | Dimension | Truth source | Required UX posture |
 | --- | --- | --- |
 | Capability profile | `packages/runtime/src/index.ts` model catalog | show streaming, tool use, structured output, image support, and context size |
+| Per-thread provider/model selection | `chat_sessions.provider_id` and `chat_sessions.model_id` | keep model choice visible in Chat and restore it per thread |
+| Per-thread conversation mode | `chat_sessions.conversation_mode` plus runtime prompt/budget policy | show `Planning` / `Fast` in Chat, but describe them as runtime bias rather than provider-native reasoning control |
 | Live-callability | provider readiness | never flatten into a generic ready state |
 | Credential source | provider readiness | distinguish BYOK, platform-managed, mock, unavailable |
 | Request path | provider readiness | distinguish live, mock, disabled |
 | Rollout posture | provider readiness | distinguish staged off from missing credentials |
 | Cost posture | provider catalog and pricing registry | distinguish cheap/balanced/expensive and live billing posture |
 | Mobile glanceable UI | `apps/mobile/src/lib/provider-readiness.ts` | show capability pills plus billing/request-path posture in Chat and More |
+
+## Chat Controls
+
+| Capability | Current code truth | Allowed claim |
+| --- | --- | --- |
+| Model switcher near composer | Yes. Thread-local selector is visible in Chat. | `Model per chat` |
+| Conversation mode near composer | Yes. `Planning` and `Fast` are visible in Chat and stored per thread. | `Mode per chat` |
+| Planning mode effect | Partial but real. Runtime preserves a larger recent-history window and fuller response budget. | `Deeper planning bias` |
+| Fast mode effect | Partial but real. Runtime narrows recent-history and response budget for lower-latency bias. | `Faster execution bias` |
+| Provider-native reasoning controls | No general backend guarantee yet. | `Unsupported claim` |
+| Media upload from Chat composer | No. Mobile chat composer does not yet upload media. | `Unavailable in beta` |
+| Add-context mentions/workflows | Partial. Chat can insert explicit text context from current project, thread, CLI, or recent workflow state. | `Add current context` |
 
 ## Release and Billing
 

@@ -19,13 +19,11 @@ import {
 import { WorkContextCard } from "../../src/components/work-context";
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime, getJobStatusTone, summarizeUsage } from "../../src/lib/dashboard";
-import { buildHomeSnapshot } from "../../src/lib/home-dashboard";
+import { buildHomeSnapshot, getDefaultCollapsedHomeSectionIds, type HomeSectionId } from "../../src/lib/home-dashboard";
 import { describeCollectionState, describeLastUpdated } from "../../src/lib/screen-state";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
-
-type HomeSectionId = "attention" | "cli" | "last_24h" | "projects" | "threads";
 
 function isHomeSectionCollapsed(collapsedSectionIds: string[], sectionId: HomeSectionId) {
   return collapsedSectionIds.includes(sectionId);
@@ -76,6 +74,7 @@ export default function HomeScreen() {
   const screenActive = useScreenActive("home");
   const workContext = useWorkContextStore((state) => getWorkspaceSelection(state.selectionsByWorkspace, workspaceId));
   const setCollapsedHomeSectionIds = useWorkContextStore((state) => state.setCollapsedHomeSectionIds);
+  const setHomeSectionsCustomized = useWorkContextStore((state) => state.setHomeSectionsCustomized);
   const overviewQuery = useQuery({
     enabled: screenActive && Boolean(workspaceId),
     queryFn: () => {
@@ -115,7 +114,9 @@ export default function HomeScreen() {
     isLoading: overviewQuery.isLoading,
     updatedAt: overviewQuery.dataUpdatedAt,
   });
-  const collapsedSectionIds = workContext.collapsedHomeSectionIds;
+  const collapsedSectionIds = workContext.homeSectionsCustomized
+    ? workContext.collapsedHomeSectionIds
+    : getDefaultCollapsedHomeSectionIds(snapshot);
   const primaryAction = snapshot.blockedJobs[0]
     ? {
         detail: "Blocked work exists and needs a decision before progress can continue.",
@@ -154,6 +155,7 @@ export default function HomeScreen() {
     if (!workspaceId) {
       return;
     }
+    setHomeSectionsCustomized(workspaceId, true);
     setCollapsedHomeSectionIds(workspaceId, toggleHomeSection(collapsedSectionIds, sectionId));
   }
 
@@ -172,9 +174,6 @@ export default function HomeScreen() {
             </ActionButton>
             <ActionButton onPress={() => router.push("/(tabs)/terminal")} size="compact" tone="secondary">
               CLI
-            </ActionButton>
-            <ActionButton onPress={() => router.push("/(tabs)/projects")} size="compact" tone="secondary">
-              Projects
             </ActionButton>
           </>
         }

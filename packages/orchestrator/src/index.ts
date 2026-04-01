@@ -418,6 +418,8 @@ async function handleChatJob(
 
   const result = await streamChatResponse(
     {
+      conversationMode:
+        job.payload.conversationMode === "fast" ? "fast" : chatSession.conversationMode,
       providerId,
       modelId: job.modelId ?? chatSession.modelId,
       prompt,

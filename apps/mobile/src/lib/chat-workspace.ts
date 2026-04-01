@@ -27,6 +27,8 @@ export type LinkedTerminalJumpTarget =
       sessionCount: number;
     };
 
+export type ProjectThreadGroup = ReturnType<typeof buildProjectThreadGroups>[number];
+
 function getTimestamp(value: string | null | undefined) {
   if (!value) {
     return 0;
@@ -144,4 +146,52 @@ export function getRecentDeploymentsForProject(
     .filter((job) => job.projectId === projectId && (job.type === "build" || job.type === "deploy"))
     .sort((left, right) => getTimestamp(right.createdAt) - getTimestamp(left.createdAt))
     .slice(0, 4);
+}
+
+export function filterProjectThreadGroups(
+  groups: ProjectThreadGroup[] | null | undefined,
+  query: string,
+) {
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) {
+    return groups ?? [];
+  }
+
+  return (groups ?? [])
+    .map((group) => {
+      const projectMatches = group.projectName.toLowerCase().includes(normalizedQuery);
+      const threads = group.threads.filter((thread) => {
+        const haystacks = [thread.title, thread.modelId, thread.providerId]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.toLowerCase());
+        return projectMatches || haystacks.some((value) => value.includes(normalizedQuery));
+      });
+
+      return {
+        ...group,
+        threads,
+      };
+    })
+    .filter((group) => group.threads.length > 0);
+}
+
+export function buildPrimaryThreadShortlist(
+  groups: ProjectThreadGroup[] | null | undefined,
+  selectedChatSessionId: string | null | undefined,
+  limit = 4,
+) {
+  const allThreads = (groups ?? []).flatMap((group) =>
+    group.threads.map((thread) => ({
+      groupId: group.groupId,
+      projectName: group.projectName,
+      thread,
+    })),
+  );
+
+  const sorted = [...allThreads].sort((left, right) => getTimestamp(right.thread.updatedAt) - getTimestamp(left.thread.updatedAt));
+  const current = selectedChatSessionId
+    ? sorted.find((entry) => entry.thread.id === selectedChatSessionId)
+    : null;
+  const remaining = sorted.filter((entry) => entry.thread.id !== selectedChatSessionId);
+  return [...(current ? [current] : []), ...remaining].slice(0, limit);
 }

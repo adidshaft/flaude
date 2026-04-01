@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ComponentProps, useEffect, useMemo, useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
-  BottomCardModal,
   BottomDock,
   Card,
   Divider,
@@ -13,22 +12,34 @@ import {
   Heading,
   InlineRow,
   ListRow,
-  MetricCard,
-  MetricGrid,
   Muted,
   NoticeCard,
   Pill,
   ProgressBar,
-  SectionTitle,
   TerminalLine,
   TerminalPanel,
   SideBarModal,
   useThemeStyles,
 } from "../../src/components/primitives";
-import { ContextChipRow, ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
+import { ContextChipRow, ContextSelectorModal } from "../../src/components/work-context";
 import { api, createNonce } from "../../src/lib/api";
 import {
+  appendContextSnippet,
+  buildAddContextOptions,
+  getCompactModelLabel,
+  getConversationModeCapabilityHint,
+  getConversationModeCostHint,
+  getConversationModeLabel,
+  getConversationModeRuntimeTruth,
+  getConversationModeSummary,
+  getModelCostClass,
+  getModelMetadataLine,
+  type ConversationMode,
+} from "../../src/lib/chat-controls";
+import {
+  buildPrimaryThreadShortlist,
   buildProjectThreadGroups,
+  filterProjectThreadGroups,
   getLinkedTerminalSessionsForChat,
   getRecentDeploymentsForProject,
   resolveLinkedTerminalJumpTarget,
@@ -60,14 +71,10 @@ import {
   getProviderAvailabilityLabel,
   getProviderAvailabilityTone,
   getProviderBillingPostureLabel,
-  getProviderCapabilityBadges,
-  getProviderCapabilitySummary,
-  getProviderCostLabel,
   getProviderCredentialPostureLabel,
   getProviderCredentialSourceLabel,
   getProviderPickerLabel,
   getProviderRequestPathLabel,
-  getProviderRolloutLabel,
   getProviderStatusTone,
   getRuntimeModeLabel,
 } from "../../src/lib/provider-readiness";
@@ -119,6 +126,7 @@ export default function ChatScreen() {
   const workContext = useWorkContextStore((state) =>
     getWorkspaceSelection(state.selectionsByWorkspace, workspaceId),
   );
+  const setActiveJobId = useWorkContextStore((state) => state.setActiveJobId);
   const setChatSessionId = useWorkContextStore((state) => state.setChatSessionId);
   const setCollapsedChatProjectIds = useWorkContextStore((state) => state.setCollapsedChatProjectIds);
   const setProjectId = useWorkContextStore((state) => state.setProjectId);
@@ -180,18 +188,25 @@ export default function ChatScreen() {
 
   const [draft, setDraft] = useState(defaultChatDraft);
   const [selectedProviderModel, setSelectedProviderModel] = useState<string | null>(null);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [selectedConversationMode, setSelectedConversationMode] = useState<ConversationMode>("planning");
   const [activePanel, setActivePanel] = useState<ChatPanel>("conversation");
   const [draftRestored, setDraftRestored] = useState(false);
   const [sending, setSending] = useState(false);
-  const [showProviderChoices, setShowProviderChoices] = useState(false);
-  const [showProjectSelector, setShowProjectSelector] = useState(false);
+  const [showAddContextMenu, setShowAddContextMenu] = useState(false);
+  const [showConversationModeSelector, setShowConversationModeSelector] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
   const [showLinkedTerminalSelector, setShowLinkedTerminalSelector] = useState(false);
+  const [showModelSelector, setShowModelSelector] = useState(false);
+  const [showThreadSelector, setShowThreadSelector] = useState(false);
   const [showAllTerminalLines, setShowAllTerminalLines] = useState(false);
+  const [modelQuery, setModelQuery] = useState("");
+  const [threadQuery, setThreadQuery] = useState("");
+  const [updatingThreadPreferences, setUpdatingThreadPreferences] = useState(false);
+  const [controlMessage, setControlMessage] = useState<string | null>(null);
   const chatSessionId = workContext.chatSessionId;
   const collapsedChatProjectIds = workContext.collapsedChatProjectIds;
   const selectedProjectId = workContext.projectId;
+  const selectedJobId = workContext.activeJobId;
   const jobRealtime = useRealtimeSubscription("job", selectedJobId, {
     enabled: screenActive && Boolean(selectedJobId),
   });
@@ -237,11 +252,11 @@ export default function ChatScreen() {
   }, [params.projectId, setProjectId, workspaceId]);
 
   useEffect(() => {
-    if (typeof params.jobId === "string" && params.jobId) {
-      setSelectedJobId(params.jobId);
+    if (typeof params.jobId === "string" && params.jobId && workspaceId) {
+      setActiveJobId(workspaceId, params.jobId);
       setActivePanel("terminal");
     }
-  }, [params.jobId]);
+  }, [params.jobId, setActiveJobId, workspaceId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -268,6 +283,7 @@ export default function ChatScreen() {
       if (storedDraft?.selectedProviderModel) {
         setSelectedProviderModel(storedDraft.selectedProviderModel);
       }
+      setSelectedConversationMode(storedDraft?.selectedConversationMode ?? "planning");
       setDraftRestored(true);
       });
 
@@ -316,10 +332,10 @@ export default function ChatScreen() {
       return;
     }
     const nextJobId = jobsQuery.data?.jobs.find((job) => !isTerminalJobStatus(job.status))?.id ?? jobsQuery.data?.jobs[0]?.id ?? null;
-    if (nextJobId) {
-      setSelectedJobId(nextJobId);
+    if (nextJobId && workspaceId) {
+      setActiveJobId(workspaceId, nextJobId);
     }
-  }, [jobsQuery.data?.jobs, selectedJobId]);
+  }, [jobsQuery.data?.jobs, selectedJobId, setActiveJobId, workspaceId]);
 
   useEffect(() => {
     if (!workspaceId || !draftRestored) {
@@ -328,6 +344,7 @@ export default function ChatScreen() {
 
     const timeout = setTimeout(() => {
       void draftStore.saveChatDraft(workspaceId, {
+        selectedConversationMode,
         selectedProviderModel,
         text: draft,
       }, {
@@ -339,7 +356,7 @@ export default function ChatScreen() {
     return () => {
       clearTimeout(timeout);
     };
-  }, [chatSessionId, draft, draftRestored, selectedProjectId, selectedProviderModel, workspaceId]);
+  }, [chatSessionId, draft, draftRestored, selectedConversationMode, selectedProjectId, selectedProviderModel, workspaceId]);
 
   const availableModels = providersQuery.data?.providers ?? [];
   const selectedModel = useMemo(() => {
@@ -369,30 +386,35 @@ export default function ChatScreen() {
     Boolean(draft.trim()) &&
     draftRestored &&
     !sending &&
+    !updatingThreadPreferences &&
     !providersQuery.isLoading &&
     !providersQuery.isError &&
     Boolean(selectedCatalogEntry?.readiness.available);
-  const budgetRemainingCents =
-    usageQuery.data?.thresholds.budgetRemainingCents ??
-    ((overviewQuery.data?.usageSummary?.dailyBudgetCents ?? 0) -
-      Math.max(
-        overviewQuery.data?.usageSummary?.estimatedCostCents ?? 0,
-        overviewQuery.data?.usageSummary?.settledCostCents ?? 0,
-      ));
-  const tokensRemaining =
-    usageQuery.data?.thresholds.tokensRemaining ??
-    ((overviewQuery.data?.usageSummary?.dailyTokenLimit ?? 0) -
-      Math.max(
-        overviewQuery.data?.usageSummary?.estimatedTokens ?? 0,
-        overviewQuery.data?.usageSummary?.settledTokens ?? 0,
-      ));
   const pendingSpendCents = usageQuery.data?.reconciliation.pendingEstimatedCostCents ?? 0;
-  const pendingTokens = usageQuery.data?.reconciliation.pendingEstimatedTokens ?? 0;
   const selectedProviderSummary = selectedCatalogEntry
     ? `${getProviderCredentialSourceLabel(selectedCatalogEntry.credentialSource)} · ${getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath)}`
     : "Choose a provider before you send the first turn.";
+  const selectedModelMetadata = getModelMetadataLine(selectedCatalogEntry);
+  const selectedModeMetadata = [
+    getConversationModeCapabilityHint(selectedConversationMode),
+    getConversationModeCostHint(selectedConversationMode),
+  ].join(" · ");
   const selectedChatSession =
     overviewQuery.data?.chatSessions.find((chatSession) => chatSession.id === chatSessionId) ?? null;
+  useEffect(() => {
+    if (!selectedChatSession) {
+      return;
+    }
+
+    setSelectedProviderModel(`${selectedChatSession.providerId}::${selectedChatSession.modelId}`);
+    setSelectedConversationMode(selectedChatSession.conversationMode);
+    setControlMessage(null);
+  }, [
+    selectedChatSession?.conversationMode,
+    selectedChatSession?.id,
+    selectedChatSession?.modelId,
+    selectedChatSession?.providerId,
+  ]);
   const selectedProject =
     overviewQuery.data?.projects.find(
       (project) =>
@@ -405,6 +427,14 @@ export default function ChatScreen() {
   const projectThreadGroups = useMemo(
     () => buildProjectThreadGroups(overviewQuery.data?.projects, overviewQuery.data?.chatSessions),
     [overviewQuery.data?.chatSessions, overviewQuery.data?.projects],
+  );
+  const filteredProjectThreadGroups = useMemo(
+    () => filterProjectThreadGroups(projectThreadGroups, threadQuery),
+    [projectThreadGroups, threadQuery],
+  );
+  const primaryThreads = useMemo(
+    () => buildPrimaryThreadShortlist(projectThreadGroups, selectedChatSession?.id, 4),
+    [projectThreadGroups, selectedChatSession?.id],
   );
   useEffect(() => {
     if (!workspaceId || !selectedChatSession?.projectId) {
@@ -443,6 +473,16 @@ export default function ChatScreen() {
     () => getRecentDeploymentsForProject(selectedProject?.id, jobsQuery.data?.jobs),
     [jobsQuery.data?.jobs, selectedProject?.id],
   );
+  const addContextOptions = useMemo(
+    () =>
+      buildAddContextOptions({
+        jobs: jobsQuery.data?.jobs,
+        linkedTerminalSessions,
+        selectedChatSession,
+        selectedProject,
+      }),
+    [jobsQuery.data?.jobs, linkedTerminalSessions, selectedChatSession, selectedProject],
+  );
   const watchedJobStatusLabel = watchedJob ? getJobStatusLabel(watchedJob.status, watchedJob) : "idle";
   const watchedJobStatusTone = watchedJob
     ? isJobCancelRequested(watchedJob)
@@ -470,12 +510,36 @@ export default function ChatScreen() {
   const visibleTerminalEvents = showAllTerminalLines ? mergedTerminalEvents : mergedTerminalEvents.slice(-8);
   const terminalNextAction = watchedJob ? getJobNextAction(watchedJob) : "Use the composer below. The terminal stays read-only on mobile.";
   const health = healthQuery.data ?? null;
+  const providerSelectorOptions = useMemo(
+    () =>
+      sortedModels.map((provider) => ({
+        detail: [
+          getModelMetadataLine(provider),
+          getProviderCredentialSourceLabel(provider.credentialSource),
+          getProviderActionLabel(provider.readiness),
+        ].join(" · "),
+        disabled: !provider.readiness.available,
+        id: `${provider.providerId}::${provider.modelId}`,
+        label:
+          selectedProviderModel === `${provider.providerId}::${provider.modelId}`
+            ? "current"
+            : provider.status,
+        labelTone:
+          selectedProviderModel === `${provider.providerId}::${provider.modelId}`
+            ? "primary"
+            : getProviderStatusTone(provider.status),
+        meta: getProviderPickerLabel(provider),
+        title: provider.label,
+      })),
+    [selectedProviderModel, sortedModels],
+  );
 
   async function ensureChatSession() {
     if (chatSessionId || !workspaceId || !selectedCatalogEntry) {
       return chatSessionId;
     }
     const created = await api.createChatSession(workspaceId, {
+      conversationMode: selectedConversationMode,
       modelId: selectedCatalogEntry.modelId,
       projectId: selectedProject?.id ?? overviewQuery.data?.projects[0]?.id ?? null,
       providerId: selectedCatalogEntry.providerId,
@@ -483,6 +547,56 @@ export default function ChatScreen() {
     });
     setChatSessionId(workspaceId, created.chatSession.id);
     return created.chatSession.id;
+  }
+
+  async function updateThreadPreferences(next: {
+    conversationMode?: ConversationMode;
+    selectedProviderModel?: string;
+  }) {
+    const previousProviderModel = selectedProviderModel;
+    const previousConversationMode = selectedConversationMode;
+    const nextProviderModel = next.selectedProviderModel ?? selectedProviderModel;
+    const nextMode = next.conversationMode ?? selectedConversationMode;
+
+    setSelectedConversationMode(nextMode);
+    if (nextProviderModel) {
+      setSelectedProviderModel(nextProviderModel);
+    }
+    setControlMessage(null);
+
+    if (!chatSessionId) {
+      return;
+    }
+
+    const [providerId, modelId] = (nextProviderModel ?? "").split("::");
+    setUpdatingThreadPreferences(true);
+    try {
+      await api.updateChatSession(chatSessionId, {
+        conversationMode: nextMode,
+        modelId: modelId || undefined,
+        providerId: providerId || undefined,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["chatSession", chatSessionId] }),
+        queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
+      ]);
+    } catch (error) {
+      setSelectedConversationMode(previousConversationMode);
+      setSelectedProviderModel(previousProviderModel);
+      setControlMessage(error instanceof Error ? error.message : "Chat controls could not be updated.");
+    } finally {
+      setUpdatingThreadPreferences(false);
+    }
+  }
+
+  function addContextToDraft(optionId: "media" | "mentions" | "workflows") {
+    const nextDraft = appendContextSnippet(draft, optionId, {
+      jobs: jobsQuery.data?.jobs,
+      linkedTerminalSessions,
+      selectedChatSession,
+      selectedProject,
+    });
+    setDraft(nextDraft);
   }
 
   async function submit() {
@@ -500,6 +614,7 @@ export default function ChatScreen() {
       setDraft("");
       if (workspaceId) {
         await draftStore.saveChatDraft(workspaceId, {
+          selectedConversationMode,
           selectedProviderModel,
           text: "",
         }, {
@@ -566,7 +681,7 @@ export default function ChatScreen() {
               Chat stays conversation-first, but project, thread, CLI, and deployment jumps should stay within one or two taps.
             </Muted>
             <InlineRow>
-              <ActionButton onPress={() => setShowSidebar(true)} size="compact" tone="secondary">
+              <ActionButton onPress={() => setShowThreadSelector(true)} size="compact" tone="secondary">
                 Threads
               </ActionButton>
               <ActionButton onPress={openLinkedTerminal} size="compact" tone="secondary">
@@ -582,12 +697,34 @@ export default function ChatScreen() {
                 </ActionButton>
               )}
             </InlineRow>
+            {primaryThreads.length ? (
+              <InlineRow>
+                {primaryThreads.map((entry) => (
+                  <ActionButton
+                    key={entry.thread.id}
+                    onPress={() => {
+                      if (!workspaceId) {
+                        return;
+                      }
+                      setChatSessionId(workspaceId, entry.thread.id);
+                      if (entry.thread.projectId) {
+                        setProjectId(workspaceId, entry.thread.projectId);
+                      }
+                    }}
+                    size="compact"
+                    tone={entry.thread.id === selectedChatSession?.id ? "primary" : "secondary"}
+                  >
+                    {entry.thread.title}
+                  </ActionButton>
+                ))}
+              </InlineRow>
+            ) : null}
           </Card>
 
           {!chatSessionId && activePanel === "conversation" ? (
             <NoticeCard
               action={
-                <ActionButton onPress={() => setShowSidebar(true)} tone="secondary">
+                <ActionButton onPress={() => setShowThreadSelector(true)} tone="secondary">
                   Pick a thread
                 </ActionButton>
               }
@@ -639,6 +776,7 @@ export default function ChatScreen() {
                   : []),
                 ]}
                 detail="Linked context stays secondary to the transcript, but it should still be tappable when the conversation references active work."
+                showHelperText={false}
                 title="Linked context"
               />
           ) : null}
@@ -688,7 +826,7 @@ export default function ChatScreen() {
             </NoticeCard>
           ) : null}
 
-          <Card variant="subtle">
+          <Card compact variant="subtle">
             <InlineRow>
               <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
                 {providersQuery.isLoading
@@ -707,119 +845,16 @@ export default function ChatScreen() {
                 <Pill tone="warning">{formatMoney(pendingSpendCents)} pending</Pill>
               ) : null}
             </InlineRow>
-
-            <View style={{ gap: 6 }}>
-              <Heading>Model lane</Heading>
-              <Muted>
-                {selectedCatalogEntry
-                  ? getProviderActionLabel(selectedCatalogEntry.readiness)
-                  : "Pick the model you want before you send the first turn."}
-              </Muted>
-            </View>
-
-            <ListRow
-              accessory={
-                <Pill tone={showProviderChoices ? "warning" : "primary"}>
-                  {showProviderChoices ? "hide" : "switch"}
-                </Pill>
-              }
-              detail={selectedProviderSummary}
-              leading={
-                selectedCatalogEntry ? (
-                  <InlineRow>
-                    <Pill tone={selectedCatalogEntry.readiness.rolloutEnabled ? "success" : "neutral"}>
-                      {getProviderRolloutLabel(selectedCatalogEntry.readiness)}
-                    </Pill>
-                    <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
-                      {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
-                    </Pill>
-                  </InlineRow>
-                ) : undefined
-              }
-              onPress={() => setShowProviderChoices((current) => !current)}
-              title={selectedCatalogEntry ? selectedCatalogEntry.label : "Choose a model"}
-            />
-            {selectedCatalogEntry ? (
-              <View style={{ gap: 6 }}>
-                <InlineRow>
-                  {getProviderCapabilityBadges(selectedCatalogEntry).map((badge) => (
-                    <Pill key={`${selectedCatalogEntry.modelId}-${badge}`} tone="neutral">
-                      {badge}
-                    </Pill>
-                  ))}
-                </InlineRow>
-                <Muted>{getProviderCapabilitySummary(selectedCatalogEntry)}</Muted>
-                <Muted>
-                  {getProviderCredentialPostureLabel(selectedCatalogEntry)} ·{" "}
-                  {getProviderBillingPostureLabel(selectedCatalogEntry.readiness)}
-                </Muted>
-              </View>
-            ) : null}
-            {showProviderChoices
-              ? sortedModels.map((provider) => (
-                  <ListRow
-                    key={provider.modelId}
-                    accessory={
-                      <Pill
-                        tone={
-                          selectedProviderModel === `${provider.providerId}::${provider.modelId}`
-                            ? provider.readiness.available
-                              ? "primary"
-                              : "danger"
-                            : getProviderStatusTone(provider.status)
-                        }
-                      >
-                        {selectedProviderModel === `${provider.providerId}::${provider.modelId}` ? "selected" : provider.status}
-                      </Pill>
-                    }
-                    detail={`${getProviderCredentialSourceLabel(provider.credentialSource)} · ${getProviderRolloutLabel(provider.readiness)} · ${getProviderCostLabel(provider.costTier)}`}
-                    leading={
-                      <InlineRow>
-                        {getProviderCapabilityBadges(provider).slice(0, 2).map((badge) => (
-                          <Pill key={`${provider.modelId}-${badge}`} tone="neutral">
-                            {badge}
-                          </Pill>
-                        ))}
-                      </InlineRow>
-                    }
-                    onPress={() => {
-                      setSelectedProviderModel(`${provider.providerId}::${provider.modelId}`);
-                      setShowProviderChoices(false);
-                    }}
-                    title={getProviderPickerLabel(provider)}
-                  />
-                ))
-              : null}
-            <MetricGrid>
-              <MetricCard
-                detail={`${formatCompactNumber(Math.max(tokensRemaining, 0))} tokens left`}
-                label="Budget left"
-                tone="primary"
-                value={formatMoney(Math.max(budgetRemainingCents, 0))}
-              />
-              <MetricCard
-                detail={selectedCatalogEntry ? getProviderCostLabel(selectedCatalogEntry.costTier) : "Pick a model first"}
-                label="Request path"
-                tone={selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"}
-                value={selectedCatalogEntry ? getProviderRequestPathLabel(selectedCatalogEntry.readiness.requestPath) : "pending"}
-              />
-              <MetricCard
-                detail={
-                  shouldFetchUsageDetail && pendingTokens > 0
-                    ? `${formatCompactNumber(pendingTokens)} tokens still settling`
-                    : "Ledger is quiet right now"
-                }
-                label="Pending"
-                tone={shouldFetchUsageDetail && pendingSpendCents > 0 ? "warning" : "success"}
-                value={shouldFetchUsageDetail && pendingSpendCents > 0 ? formatMoney(pendingSpendCents) : "clear"}
-              />
-              <MetricCard
-                detail={selectedProject ? `${selectedProject.name} · ${selectedProject.type}` : "Choose a project to keep the chat workspace-aware."}
-                label="Terminal"
-                tone={watchedJobStatusTone}
-                value={watchedJob ? watchedJobStatusLabel : "idle"}
-              />
-            </MetricGrid>
+            <Muted>{selectedCatalogEntry ? getProviderActionLabel(selectedCatalogEntry.readiness) : "Choose a model for this thread near the composer below."}</Muted>
+            <InlineRow>
+              <Pill tone="neutral">{selectedModelMetadata}</Pill>
+              <Pill tone="neutral">{selectedModeMetadata}</Pill>
+            </InlineRow>
+            <Muted>
+              {selectedCatalogEntry
+                ? `${getProviderCredentialPostureLabel(selectedCatalogEntry)} · ${getProviderBillingPostureLabel(selectedCatalogEntry.readiness)}`
+                : "Usage remains in More / Usage. Chat only shows compact cost and readiness posture here."}
+            </Muted>
           </Card>
 
 
@@ -884,7 +919,12 @@ export default function ChatScreen() {
                     detail={[formatRelativeTime(job.createdAt), getJobAttemptSummary(job), getJobRemoteSummary(job)]
                       .filter((value): value is string => Boolean(value))
                       .join(" · ")}
-                    onPress={() => setSelectedJobId(job.id)}
+                    onPress={() => {
+                      if (!workspaceId) {
+                        return;
+                      }
+                      setActiveJobId(workspaceId, job.id);
+                    }}
                     title={buildJobSummary(job)}
                   />
                 ))}
@@ -931,17 +971,45 @@ export default function ChatScreen() {
         </ScrollView>
 
         <BottomDock>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <InlineRow>
+              <ComposerControlChip
+                icon="sliders"
+                onPress={() => setShowConversationModeSelector(true)}
+                text={getConversationModeLabel(selectedConversationMode)}
+              />
+              <ComposerControlChip
+                icon="cpu"
+                onPress={() => setShowModelSelector(true)}
+                text={getCompactModelLabel(selectedCatalogEntry)}
+              />
+              <ComposerControlChip
+                icon="plus-circle"
+                onPress={() => setShowAddContextMenu(true)}
+                text="Add context"
+              />
+            </InlineRow>
+          </ScrollView>
           <InlineRow>
+            <Pill tone="neutral">{selectedModeMetadata}</Pill>
+            <Pill tone={selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"}>
+              {selectedCatalogEntry ? getModelCostClass(selectedCatalogEntry.costTier) : "Pending"}
+            </Pill>
             {selectedCatalogEntry ? (
-              <Pill tone={selectedCatalogEntry.readiness.available ? "primary" : "danger"}>{selectedCatalogEntry.label}</Pill>
+              <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
+                {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
+              </Pill>
             ) : null}
+          </InlineRow>
+          <InlineRow>
             {selectedProject ? <Pill tone="neutral">{selectedProject.name}</Pill> : null}
             {selectedJobId ? <Pill tone="neutral">terminal read-only</Pill> : null}
             {!draftRestored ? <Muted>Restoring draft...</Muted> : null}
-            {selectedCatalogEntry && !selectedCatalogEntry.readiness.available ? (
-              <Muted>{getProviderActionLabel(selectedCatalogEntry.readiness)}</Muted>
-            ) : null}
+            {updatingThreadPreferences ? <Muted>Updating thread controls…</Muted> : null}
           </InlineRow>
+          {controlMessage ? <Muted>{controlMessage}</Muted> : null}
+          {selectedCatalogEntry ? <Muted>{`${selectedProviderSummary} · ${selectedModelMetadata}`}</Muted> : null}
+          <Muted>{getConversationModeRuntimeTruth(selectedConversationMode)}</Muted>
           <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Field multiline onChangeText={setDraft} placeholder="Tell Flaude what to inspect, code, or run in natural language..." value={draft} />
@@ -973,6 +1041,143 @@ export default function ChatScreen() {
         selectedId={linkedTerminalResolution.session?.id ?? null}
         title="Choose a CLI session"
         visible={showLinkedTerminalSelector}
+      />
+
+      <ContextSelectorModal
+        detail="Planning and Fast are thread-local runtime biases. They currently adjust Flaude's prompt/runtime behavior, not hidden provider-native reasoning switches."
+        onClose={() => setShowConversationModeSelector(false)}
+        onSelect={(optionId) => {
+          setShowConversationModeSelector(false);
+          void updateThreadPreferences({
+            conversationMode: optionId === "fast" ? "fast" : "planning",
+          });
+        }}
+        options={[
+          {
+            detail: getConversationModeSummary("planning"),
+            id: "planning",
+            label: getConversationModeCapabilityHint("planning"),
+            labelTone: "primary",
+            meta: getConversationModeCostHint("planning"),
+            title: "Planning",
+          },
+          {
+            detail: getConversationModeSummary("fast"),
+            id: "fast",
+            label: getConversationModeCapabilityHint("fast"),
+            labelTone: "warning",
+            meta: getConversationModeCostHint("fast"),
+            title: "Fast",
+          },
+        ]}
+        selectedId={selectedConversationMode}
+        title="Conversation mode"
+        visible={showConversationModeSelector}
+      />
+
+      <ContextSelectorModal
+        detail="Every chat thread keeps its own provider and model. Switching here changes this thread, not the whole workspace."
+        onClose={() => {
+          setModelQuery("");
+          setShowModelSelector(false);
+        }}
+        onSearchChange={setModelQuery}
+        onSelect={(optionId) => {
+          setModelQuery("");
+          setShowModelSelector(false);
+          void updateThreadPreferences({
+            selectedProviderModel: optionId,
+          });
+        }}
+        options={providerSelectorOptions.filter((option) => {
+          const normalizedQuery = modelQuery.trim().toLowerCase();
+          if (!normalizedQuery) {
+            return true;
+          }
+          return [option.title, option.detail, option.meta]
+            .filter((value): value is string => Boolean(value))
+            .some((value) => value.toLowerCase().includes(normalizedQuery));
+        })}
+        searchPlaceholder="Search models"
+        searchValue={modelQuery}
+        selectedId={selectedProviderModel}
+        title="Choose model"
+        visible={showModelSelector}
+      />
+
+      <ContextSelectorModal
+        detail="Add context uses real mobile-safe inputs only. Unsupported inputs stay clearly gated instead of pretending to attach hidden data."
+        onClose={() => setShowAddContextMenu(false)}
+        onSelect={(optionId) => {
+          setShowAddContextMenu(false);
+          if (optionId === "media" || optionId === "mentions" || optionId === "workflows") {
+            addContextToDraft(optionId);
+          }
+        }}
+        options={addContextOptions.map((option) => ({
+          detail: option.detail,
+          disabled: option.disabled,
+          id: option.id,
+          label: option.disabled ? "unavailable" : "ready",
+          labelTone: option.disabled ? "neutral" : "primary",
+          title: option.title,
+        }))}
+        title="Add context"
+        visible={showAddContextMenu}
+      />
+
+      <ContextSelectorModal
+        detail="Projects stay collapsible in the overflow sidebar, but routine thread switching should work from this lighter picker."
+        emptyDetail="Create or reopen a chat lane to make it selectable here."
+        onClose={() => {
+          setThreadQuery("");
+          setShowThreadSelector(false);
+        }}
+        onSearchChange={setThreadQuery}
+        onSelect={(threadId) => {
+          if (!workspaceId) {
+            return;
+          }
+          const selectedThread = filteredProjectThreadGroups
+            .flatMap((group) => group.threads)
+            .find((thread) => thread.id === threadId);
+          setChatSessionId(workspaceId, threadId);
+          if (selectedThread?.projectId) {
+            setProjectId(workspaceId, selectedThread.projectId);
+          }
+          setThreadQuery("");
+          setShowThreadSelector(false);
+        }}
+        options={filteredProjectThreadGroups.flatMap((group) =>
+          group.threads.map((thread) => {
+            const activeThreadJobs = (jobsQuery.data?.jobs ?? []).filter(
+              (job) => job.chatSessionId === thread.id && activeChatJobStatuses.has(job.status),
+            );
+            return {
+              detail: `updated ${formatRelativeTime(thread.updatedAt)}`,
+              id: thread.id,
+              label:
+                thread.id === selectedChatSession?.id
+                  ? "current"
+                  : activeThreadJobs.length > 0
+                    ? `${activeThreadJobs.length} active`
+                    : thread.providerId,
+              labelTone:
+                thread.id === selectedChatSession?.id
+                  ? "primary"
+                  : activeThreadJobs.length > 0
+                    ? "warning"
+                    : "neutral",
+              meta: group.projectName,
+              title: thread.title,
+            };
+          }),
+        )}
+        searchPlaceholder="Search projects or threads"
+        searchValue={threadQuery}
+        selectedId={selectedChatSession?.id ?? null}
+        title="Projects & threads"
+        visible={showThreadSelector}
       />
 
       <SideBarModal
@@ -1059,7 +1264,7 @@ export default function ChatScreen() {
             })}
             {!projectThreadGroups.length ? (
               <NoticeCard title="No projects yet" tone="neutral">
-                Start a New Project to create your first thread.
+                Send the first prompt from Chat or create a project elsewhere to open the first durable thread.
               </NoticeCard>
             ) : null}
           </View>
@@ -1199,5 +1404,54 @@ function ChatTranscript({
         </ActionButton>
       ) : null}
     </View>
+  );
+}
+
+function ComposerControlChip({
+  icon,
+  onPress,
+  text,
+}: {
+  icon: ComponentProps<typeof Feather>["name"];
+  onPress: () => void;
+  text: string;
+}) {
+  const { tokens } = useThemeStyles();
+
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => ({
+        opacity: pressed ? 0.78 : 1,
+      })}
+    >
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: tokens.cardSubtle,
+          borderColor: tokens.border,
+          borderRadius: 999,
+          borderWidth: 1,
+          flexDirection: "row",
+          gap: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 7,
+        }}
+      >
+        <Feather color={tokens.textMuted} name={icon} size={13} />
+        <Text
+          numberOfLines={1}
+          style={{
+            color: tokens.text,
+            fontFamily: tokens.fontStrong,
+            fontSize: 12,
+            fontWeight: "600",
+          }}
+        >
+          {text}
+        </Text>
+        <Feather color={tokens.textMuted} name="chevron-down" size={12} />
+      </View>
+    </Pressable>
   );
 }

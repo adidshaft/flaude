@@ -23,8 +23,13 @@ pnpm build
 
 - project-grouped thread navigation remains stable under large sets
 - current thread restoration remains correct after refresh or context change
+- per-thread provider/model switching restores correctly when changing threads
+- per-thread `Planning` and `Fast` modes restore correctly after draft restore and app resume
 - linked CLI and deployment actions route to the right destination
 - multi-linked CLI session selection does not jump arbitrarily
+- add-context options stay truthful:
+  - mentions/workflow insertion works
+  - media stays clearly gated while unsupported
 
 ### CLI
 
@@ -57,11 +62,14 @@ Verify these flows on a phone-sized screen:
 1. Open app to `Home` and identify the next likely action in a few seconds.
 2. Continue a recent thread from `Home`.
 3. Switch projects and threads quickly from `Chat`.
-4. Jump from `Chat` into a linked CLI session, including a thread with multiple linked sessions.
-5. Start a new terminal tab from `CLI`.
-6. Resume, rename, archive, and reopen CLI sessions without losing clarity.
-7. Open `Usage`, `Account`, and `Control Center` from `More` with the correct role-aware visibility.
-8. Reopen the app after backgrounding and confirm Home, Chat, and CLI restore useful prior context.
+4. Change the chat model for one thread, switch threads, and confirm the original thread restores its own model.
+5. Change `Planning` / `Fast` for one thread, switch threads, and confirm the original thread restores its own mode.
+6. Use `Add context` and confirm only truthful options are actionable.
+7. Jump from `Chat` into a linked CLI session, including a thread with multiple linked sessions.
+8. Start a new terminal tab from `CLI`.
+9. Resume, rename, archive, and reopen CLI sessions without losing clarity.
+10. Open `Usage`, `Account`, and `Control Center` from `More` with the correct role-aware visibility.
+11. Reopen the app after backgrounding and confirm Home, Chat, and CLI restore useful prior context.
 
 ## Truth Checks
 
@@ -69,3 +77,5 @@ Verify these flows on a phone-sized screen:
 - Empty states always explain the next truthful action.
 - Deployment/build entry points do not promise unsupported project behavior.
 - More does not leak operator-only controls to non-operators.
+- Chat mode copy never claims provider-native reasoning controls when the backend is only applying prompt/runtime bias.
+- Model metadata in Chat stays qualitative and compact instead of pretending to show exact per-turn billing.

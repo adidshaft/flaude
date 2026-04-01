@@ -38,6 +38,7 @@ vi.mock("@google/genai", () => ({
 
 import {
   PRICING_VERSION,
+  buildRuntimePrompt,
   getModelCatalog,
   getProviderCredentialSummary,
   getProviderReadiness,
@@ -90,6 +91,7 @@ describe("runtime helpers", () => {
 
   it("uses one versioned pricing model for chat and execution surfaces", () => {
     const chat = estimateChatRequestUsage({
+      conversationMode: "planning",
       history: [],
       modelId: "openai/gpt-5.4",
       projectName: null,
@@ -138,6 +140,49 @@ describe("runtime helpers", () => {
       meterKind: "deploy_artifact",
       pricingVersion: PRICING_VERSION,
     });
+  });
+
+  it("changes prompt and token estimate posture by conversation mode", () => {
+    const fastPrompt = buildRuntimePrompt({
+      conversationMode: "fast",
+      history: [{ content: "Old note", role: "assistant" }],
+      modelId: "mock/ship-fast",
+      projectName: "Workspace shell",
+      prompt: "Fix the tap issue.",
+      providerId: "mock",
+      workspaceName: "Workspace",
+    });
+    const planningPrompt = buildRuntimePrompt({
+      conversationMode: "planning",
+      history: [{ content: "Old note", role: "assistant" }],
+      modelId: "mock/ship-fast",
+      projectName: "Workspace shell",
+      prompt: "Fix the tap issue.",
+      providerId: "mock",
+      workspaceName: "Workspace",
+    });
+    const fast = estimateChatRequestUsage({
+      conversationMode: "fast",
+      history: [{ content: "Old note", role: "assistant" }],
+      modelId: "mock/ship-fast",
+      projectName: "Workspace shell",
+      prompt: "Fix the tap issue.",
+      providerId: "mock",
+      workspaceName: "Workspace",
+    });
+    const planning = estimateChatRequestUsage({
+      conversationMode: "planning",
+      history: [{ content: "Old note", role: "assistant" }],
+      modelId: "mock/ship-fast",
+      projectName: "Workspace shell",
+      prompt: "Fix the tap issue.",
+      providerId: "mock",
+      workspaceName: "Workspace",
+    });
+
+    expect(fastPrompt).toContain("Conversation mode: Fast.");
+    expect(planningPrompt).toContain("Conversation mode: Planning.");
+    expect(fast.estimate.estimatedOutputTokens).toBeLessThan(planning.estimate.estimatedOutputTokens);
   });
 
   it("prefers workspace BYOK over environment keys", () => {

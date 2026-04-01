@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildHomeSnapshot } from "./home-dashboard";
+import { buildHomeSnapshot, getDefaultCollapsedHomeSectionIds } from "./home-dashboard";
 
 describe("home dashboard snapshot", () => {
   it("classifies active, blocked, and completed work across the first screen", () => {
@@ -9,6 +9,7 @@ describe("home dashboard snapshot", () => {
     const snapshot = buildHomeSnapshot({
       chatSessions: [
         {
+          conversationMode: "planning",
           createdAt: "2026-04-01T09:00:00.000Z",
           id: "chat_1",
           modelId: "gpt-5.4",
@@ -139,6 +140,7 @@ describe("home dashboard snapshot", () => {
     expect(snapshot.counts.completedLast24h).toBe(2);
     expect(snapshot.recentDeploymentJobs[0]?.id).toBe("job_done");
     expect(snapshot.recentProjects[0]?.project.id).toBe("project_1");
+    expect(getDefaultCollapsedHomeSectionIds(snapshot)).toEqual(["last_24h", "projects", "threads"]);
 
     vi.useRealTimers();
   });

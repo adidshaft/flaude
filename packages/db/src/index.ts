@@ -7,6 +7,7 @@ import type {
   ApprovalState,
   ChatMessage,
   ChatSession,
+  ConversationMode,
   Job,
   JobStatus,
   JobType,
@@ -190,6 +191,15 @@ type CreateChatSessionInput = {
   title: string;
   providerId: ProviderId;
   modelId: string;
+  conversationMode?: ConversationMode;
+};
+
+type UpdateChatSessionInput = {
+  projectId?: string | null;
+  title?: string;
+  providerId?: ProviderId;
+  modelId?: string;
+  conversationMode?: ConversationMode;
 };
 
 type CreateTerminalSessionInput = {
@@ -641,9 +651,12 @@ export class FlaudeStore {
         title text not null,
         provider_id text not null,
         model_id text not null,
+        conversation_mode text not null default 'planning',
         created_at text not null,
         updated_at text not null
       );
+
+      alter table chat_sessions add column if not exists conversation_mode text not null default 'planning';
 
       create table if not exists terminal_sessions (
         id text primary key,
@@ -1398,13 +1411,16 @@ export class FlaudeStore {
       title: input.title,
       providerId: input.providerId,
       modelId: input.modelId,
+      conversationMode: input.conversationMode ?? "planning",
       createdAt,
       updatedAt: createdAt,
     };
 
     await this.db.query(
-      `insert into chat_sessions (id, workspace_id, project_id, title, provider_id, model_id, created_at, updated_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      `insert into chat_sessions (
+        id, workspace_id, project_id, title, provider_id, model_id, conversation_mode, created_at, updated_at
+      )
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         session.id,
         session.workspaceId,
@@ -1412,7 +1428,48 @@ export class FlaudeStore {
         session.title,
         session.providerId,
         session.modelId,
+        session.conversationMode,
         session.createdAt,
+        session.updatedAt,
+      ],
+    );
+
+    return session;
+  }
+
+  async updateChatSession(chatSessionId: string, input: UpdateChatSessionInput) {
+    const existing = await this.getChatSession(chatSessionId);
+    if (!existing) {
+      return null;
+    }
+
+    const updatedAt = nowIso();
+    const session: ChatSession = {
+      ...existing,
+      projectId: input.projectId === undefined ? existing.projectId : input.projectId,
+      title: input.title ?? existing.title,
+      providerId: input.providerId ?? existing.providerId,
+      modelId: input.modelId ?? existing.modelId,
+      conversationMode: input.conversationMode ?? existing.conversationMode,
+      updatedAt,
+    };
+
+    await this.db.query(
+      `update chat_sessions
+         set project_id = $2,
+             title = $3,
+             provider_id = $4,
+             model_id = $5,
+             conversation_mode = $6,
+             updated_at = $7
+       where id = $1`,
+      [
+        chatSessionId,
+        session.projectId,
+        session.title,
+        session.providerId,
+        session.modelId,
+        session.conversationMode,
         session.updatedAt,
       ],
     );
@@ -1428,6 +1485,7 @@ export class FlaudeStore {
       title: string;
       provider_id: ProviderId;
       model_id: string;
+      conversation_mode: ConversationMode;
       created_at: string;
       updated_at: string;
     }>(`select * from chat_sessions where id = $1 limit 1`, [chatSessionId]);
@@ -1443,6 +1501,7 @@ export class FlaudeStore {
       title: string;
       provider_id: ProviderId;
       model_id: string;
+      conversation_mode: ConversationMode;
       created_at: string;
       updated_at: string;
     }>(`select * from chat_sessions where workspace_id = $1 order by updated_at desc`, [workspaceId]);
@@ -3785,6 +3844,7 @@ export class FlaudeStore {
     title: string;
     provider_id: ProviderId;
     model_id: string;
+    conversation_mode: ConversationMode;
     created_at: string;
     updated_at: string;
   }): ChatSession {
@@ -3795,6 +3855,7 @@ export class FlaudeStore {
       title: row.title,
       providerId: row.provider_id,
       modelId: row.model_id,
+      conversationMode: row.conversation_mode ?? "planning",
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

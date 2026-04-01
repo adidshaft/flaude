@@ -22,6 +22,7 @@ describe("draft storage helpers", () => {
     const drafts = createDraftStore(createMemoryStorage());
 
     await drafts.saveChatDraft("ws_1", {
+      selectedConversationMode: "planning",
       selectedProviderModel: "openai::gpt-5",
       text: "Resume the mobile shell task",
     }, {
@@ -35,6 +36,7 @@ describe("draft storage helpers", () => {
         projectId: "project_1",
       }),
     ).resolves.toEqual({
+      selectedConversationMode: "planning",
       selectedProviderModel: "openai::gpt-5",
       text: "Resume the mobile shell task",
     });
@@ -44,6 +46,7 @@ describe("draft storage helpers", () => {
     const drafts = createDraftStore(createMemoryStorage());
 
     await drafts.saveChatDraft("ws_1", {
+      selectedConversationMode: "fast",
       selectedProviderModel: "openai::gpt-5",
       text: "Project draft",
     }, {
@@ -56,6 +59,7 @@ describe("draft storage helpers", () => {
         projectId: "project_1",
       }),
     ).resolves.toEqual({
+      selectedConversationMode: "fast",
       selectedProviderModel: "openai::gpt-5",
       text: "Project draft",
     });
@@ -68,6 +72,29 @@ describe("draft storage helpers", () => {
 
     await expect(drafts.readChatDraft("ws_2")).resolves.toBeNull();
     await expect(storage.getItem("flaude.chat-draft.ws_2")).resolves.toBeNull();
+  });
+
+  it("defaults older chat drafts to planning mode", async () => {
+    const storage = createMemoryStorage();
+    await storage.setItem(
+      "flaude.chat-draft.ws_8.project_1.chat_1",
+      JSON.stringify({
+        selectedProviderModel: "mock::mock/ship-fast",
+        text: "Older draft",
+      }),
+    );
+    const drafts = createDraftStore(storage);
+
+    await expect(
+      drafts.readChatDraft("ws_8", {
+        chatSessionId: "chat_1",
+        projectId: "project_1",
+      }),
+    ).resolves.toEqual({
+      selectedConversationMode: "planning",
+      selectedProviderModel: "mock::mock/ship-fast",
+      text: "Older draft",
+    });
   });
 
   it("drops empty run drafts to avoid stale blank state", async () => {

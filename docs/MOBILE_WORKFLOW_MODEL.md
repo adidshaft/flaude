@@ -32,6 +32,11 @@ This shell is already live and should now be refined rather than replaced.
 
 - answer: which project and thread am I in, and what related work can I jump to quickly?
 - show: conversation first, with compact project/thread access plus linked CLI and deployment context
+- keep a compact composer-adjacent control row for:
+  - thread-local conversation mode
+  - thread-local provider/model
+  - add-context actions
+- restore the thread's own provider/model and conversation mode when the user switches lanes
 - act as: the main intent and coordination surface
 
 ### CLI
@@ -53,6 +58,8 @@ The mobile app should keep these obvious at all times:
 - workspace
 - project
 - chat thread
+- chat thread provider/model
+- chat thread conversation mode
 - terminal tab/session
 - active deployment/build when relevant
 
@@ -69,5 +76,7 @@ The mobile app should keep these obvious at all times:
 - Flaude is a mobile-first AI workspace, not a remote desktop.
 - CLI remains a constrained command surface with narrowed line-input support, not a full unrestricted shell.
 - Deployment/build language must stay scoped to actual project capability and backend support.
+- Chat `Planning` and `Fast` are currently runtime-bias controls, not provider-native reasoning toggles.
+- Add-context affordances can insert explicit text context today, but unsupported attachment types must stay clearly gated.
 - Control Center remains operator-only where authorization is absent.
 - Billing and subscription changes remain out of app.
