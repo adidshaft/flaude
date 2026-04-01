@@ -1,4 +1,4 @@
-# Phase 30-40 Testing
+# Phase 41-51 Testing
 
 ## Automated Gates
 
@@ -10,62 +10,62 @@ pnpm test
 pnpm build
 ```
 
-## New Regression Focus
-
-### Route And IA
-
-- visible top-level shell renders `Home`, `Chat`, `CLI`, and `More`
-- hidden `projects`, `usage`, `terminal`, `runs`, and `inbox` routes stay available internally
-- `/(tabs)/runs` still canonicalizes safely into the CLI workbench path
+## Regression Focus
 
 ### Home
 
-- dense summary helpers correctly classify:
-  - active chats
-  - active CLI sessions
-  - recent builds/deploys
-  - blocked/failed items
-  - work completed in the last 24 hours
-- empty/loading/error states remain explicit
+- return-to-work hierarchy makes the most relevant action obvious
+- section collapse defaults and persisted collapse state remain consistent
+- empty/loading/error states stay compact and calm
+- blocked, failed, queued, active, and completed work classification stays accurate
 
 ### Chat
 
-- project-grouped thread lists preserve collapse state
-- quick-jump actions restore the correct project/thread/session context
-- linked terminal references route into the selected CLI session
+- project-grouped thread navigation remains stable under large sets
+- current thread restoration remains correct after refresh or context change
+- linked CLI and deployment actions route to the right destination
+- multi-linked CLI session selection does not jump arbitrarily
 
 ### CLI
 
-- new-session creation preserves current workspace/project scope
-- active vs recent session grouping stays accurate
-- selected session restoration survives refresh/reconnect
+- active session selection remains stable through refresh and deep links
+- create/resume/reopen/archive flows stay truthful and distinct
+- command composer busy and disabled states prevent duplicate anxiety
+- history reuse and recent-session access remain correct
 
 ### More
 
-- quick-action menu shows `Usage`, `Account`, and `Control Center`
-- control-center visibility stays role-aware
-- usage/account navigation does not overstate billing or admin capability
+- visible quick actions remain `Usage`, `Account`, and role-aware `Control Center`
+- unauthorized users do not see operator-only affordances
+- quick-action copy does not imply in-app billing or unsupported admin actions
 
 ### Resilience
 
-- workspace changes sanitize stale project/thread/session selections
-- reconnect and stale-query states preserve the last useful screen context
-- duplicate notification or deep-link opens do not stack routes
+- workspace-scoped collapse, thread, and terminal selections survive app resume
+- reconnect and stale-query refresh preserve the last useful context
+- duplicate taps and duplicate notification/deep-link opens do not stack broken state
+
+### Heavy Workspace
+
+- Home, Chat, and CLI remain scannable with many projects, threads, sessions, and jobs
+- high-volume screens do not regress into excessive vertical fatigue
 
 ## Manual Mobile Pass
 
 Verify these flows on a phone-sized screen:
 
-1. App opens to `Home` and communicates current workspace state in a few seconds.
-2. `Chat` opens as the second tab and shows project-aware thread switching.
-3. A chat can jump into the relevant CLI session when terminal context exists.
-4. `CLI` opens as the visible third tab and feels input/output-first.
-5. `More` exposes quick actions for `Usage`, `Account`, and `Control Center`.
-6. Hidden secondary routes still work when opened by notifications or existing links.
+1. Open app to `Home` and identify the next likely action in a few seconds.
+2. Continue a recent thread from `Home`.
+3. Switch projects and threads quickly from `Chat`.
+4. Jump from `Chat` into a linked CLI session, including a thread with multiple linked sessions.
+5. Start a new terminal tab from `CLI`.
+6. Resume, rename, archive, and reopen CLI sessions without losing clarity.
+7. Open `Usage`, `Account`, and `Control Center` from `More` with the correct role-aware visibility.
+8. Reopen the app after backgrounding and confirm Home, Chat, and CLI restore useful prior context.
 
 ## Truth Checks
 
-- CLI copy never implies PTY or remote-desktop capability.
-- Usage copy never implies in-app billing changes.
-- Control Center copy remains role-aware and operator-scoped.
-- Build/deploy copy remains tied to the actual project capability matrix.
+- CLI never implies unrestricted PTY, cursor control, or remote-desktop behavior.
+- Empty states always explain the next truthful action.
+- Deployment/build entry points do not promise unsupported project behavior.
+- More does not leak operator-only controls to non-operators.

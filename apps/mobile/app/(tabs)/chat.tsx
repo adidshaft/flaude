@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
+import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
+  BottomCardModal,
   BottomDock,
   Card,
   Divider,
@@ -20,6 +22,7 @@ import {
   SectionTitle,
   TerminalLine,
   TerminalPanel,
+  SideBarModal,
   useThemeStyles,
 } from "../../src/components/primitives";
 import { ContextChipRow, ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
@@ -28,6 +31,7 @@ import {
   buildProjectThreadGroups,
   getLinkedTerminalSessionsForChat,
   getRecentDeploymentsForProject,
+  resolveLinkedTerminalJumpTarget,
   toggleCollapsedGroup,
 } from "../../src/lib/chat-workspace";
 import { formatCompactNumber, formatMoney, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
@@ -83,6 +87,7 @@ const defaultChatDraft = "Design a safe mobile-first coding flow for this worksp
 const draftPersistDelayMs = 350;
 
 type ChatPanel = "conversation" | "terminal";
+const activeChatJobStatuses = new Set(["awaiting_input", "canceling", "queued", "running"]);
 
 function getWatchedRunProgress(status: string | null) {
   switch (status) {
@@ -181,7 +186,8 @@ export default function ChatScreen() {
   const [sending, setSending] = useState(false);
   const [showProviderChoices, setShowProviderChoices] = useState(false);
   const [showProjectSelector, setShowProjectSelector] = useState(false);
-  const [showThreadSelector, setShowThreadSelector] = useState(false);
+  const [showSidebar, setShowSidebar] = useState(false);
+  const [showLinkedTerminalSelector, setShowLinkedTerminalSelector] = useState(false);
   const [showAllTerminalLines, setShowAllTerminalLines] = useState(false);
   const chatSessionId = workContext.chatSessionId;
   const collapsedChatProjectIds = workContext.collapsedChatProjectIds;
@@ -429,6 +435,10 @@ export default function ChatScreen() {
       ),
     [jobsQuery.data?.jobs, overviewQuery.data?.terminalSessions, selectedChatSession?.id],
   );
+  const linkedTerminalResolution = useMemo(
+    () => resolveLinkedTerminalJumpTarget(linkedTerminalSessions),
+    [linkedTerminalSessions],
+  );
   const recentDeployments = useMemo(
     () => getRecentDeploymentsForProject(selectedProject?.id, jobsQuery.data?.jobs),
     [jobsQuery.data?.jobs, selectedProject?.id],
@@ -514,114 +524,79 @@ export default function ChatScreen() {
     setCollapsedChatProjectIds(workspaceId, toggleCollapsedGroup(collapsedChatProjectIds, groupId));
   }
 
+  function openLinkedTerminal() {
+    if (linkedTerminalResolution.kind === "none") {
+      router.push("/(tabs)/terminal");
+      return;
+    }
+
+    if (linkedTerminalResolution.kind === "multiple") {
+      setShowLinkedTerminalSelector(true);
+      return;
+    }
+
+    router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(linkedTerminalResolution.session.id)}`);
+  }
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, flexDirection: "row", alignItems: "center" }}>
+          <ActionButton onPress={() => setShowSidebar(true)} tone="secondary" size="compact">
+            <Feather name="menu" size={18} color={tokens.text} />
+          </ActionButton>
+          <View style={{ marginLeft: 12, flex: 1 }}>
+            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
+              {selectedChatSession?.title ?? selectedProject?.name ?? "Chat"}
+            </Text>
+            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontProse, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>
+              {selectedProject ? selectedProject.name : "Workspace-wide"} · {selectedChatSession ? `updated ${formatRelativeTime(selectedChatSession.updatedAt)}` : "new lane"}
+            </Text>
+          </View>
+        </View>
+
         <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
-          <SectionTitle
-            eyebrow="Chat"
-            title="Main workspace"
-            detail="Chat stays conversation-first, but project, thread, CLI, and deployment context remain one or two taps away."
-          />
-
-          <WorkContextCard
-            actions={
-              <>
-                <ActionButton
-                  onPress={() => {
-                    if (!workspaceId) {
-                      return;
-                    }
-                    setChatSessionId(workspaceId, null);
-                    setShowThreadSelector(false);
-                  }}
-                  size="compact"
-                  tone="primary"
-                >
-                  New thread
-                </ActionButton>
-                <ActionButton onPress={() => setShowProjectSelector(true)} size="compact" tone="secondary">
-                  Projects
-                </ActionButton>
-                <ActionButton onPress={() => setShowThreadSelector(true)} size="compact" tone="secondary">
-                  Threads
-                </ActionButton>
-              </>
-            }
-            detail="Project and thread changes now happen in-place so you do not need to back out of chat to re-scope the conversation."
-            items={[
-              {
-                detail: workspaceId ?? "Switch workspaces from More before continuing.",
-                label: "Workspace",
-                statusLabel: overviewQuery.data?.workspace.status ?? "missing",
-                statusTone: overviewQuery.data?.workspace.status === "active" ? "success" : "warning",
-                value: overviewQuery.data?.workspace.name ?? "No workspace",
-              },
-              {
-                detail: selectedProject
-                  ? selectedProjectSummary?.detail ?? "Project selected"
-                  : "Choose a project to keep the conversation scoped.",
-                label: "Project",
-                onPress: () => setShowProjectSelector(true),
-                statusLabel: selectedProject ? "change" : "pick",
-                statusTone: selectedProject ? "primary" : "warning",
-                value: selectedProject?.name ?? "Select project",
-              },
-              {
-                detail: selectedChatSession
-                  ? `${selectedChatSession.providerId} · ${selectedChatSession.modelId} · updated ${formatRelativeTime(selectedChatSession.updatedAt)}`
-                  : "Start a fresh thread in the current project context.",
-                label: "Thread",
-                onPress: () => setShowThreadSelector(true),
-                statusLabel: selectedChatSession ? "change" : "new",
-                statusTone: selectedChatSession ? "primary" : "neutral",
-                value: selectedChatSession?.title ?? "New thread",
-              },
-              {
-                detail: selectedProviderSummary,
-                label: "Model",
-                onPress: () => setShowProviderChoices((current) => !current),
-                statusLabel: selectedCatalogEntry ? getProviderAvailabilityLabel(selectedCatalogEntry.readiness) : "pick",
-                statusTone: selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "warning",
-                value: selectedCatalogEntry?.label ?? "Choose model",
-              },
-            ]}
-            title="Current context"
-          />
-
           <Card compact variant="subtle">
-            <Heading level={3}>Quick jumps</Heading>
-            <Muted>Use Chat as the control surface, then jump directly into the right CLI or deployment lane without losing the conversation.</Muted>
             <InlineRow>
-              <ActionButton onPress={() => setShowThreadSelector(true)} size="compact" tone="secondary">
-                Projects / Threads
+              <Heading level={3}>Current lane</Heading>
+              {selectedChatSession ? <Pill tone="primary">open</Pill> : <Pill tone="neutral">new</Pill>}
+              {selectedProject ? <Pill tone="neutral">{selectedProject.name}</Pill> : null}
+            </InlineRow>
+            <Muted>
+              Chat stays conversation-first, but project, thread, CLI, and deployment jumps should stay within one or two taps.
+            </Muted>
+            <InlineRow>
+              <ActionButton onPress={() => setShowSidebar(true)} size="compact" tone="secondary">
+                Threads
               </ActionButton>
-              <ActionButton
-                onPress={() =>
-                  router.push(
-                    linkedTerminalSessions[0]
-                      ? `/(tabs)/terminal?terminalSessionId=${encodeURIComponent(linkedTerminalSessions[0].id)}`
-                      : "/(tabs)/terminal",
-                  )
-                }
-                size="compact"
-                tone="secondary"
-              >
-                CLI
+              <ActionButton onPress={openLinkedTerminal} size="compact" tone="secondary">
+                <Feather name="terminal" size={14} color={tokens.text} /> CLI
               </ActionButton>
-              <ActionButton
-                onPress={() =>
-                  selectedProject
-                    ? router.push(`/project/${encodeURIComponent(selectedProject.id)}`)
-                    : router.push("/(tabs)/projects")
-                }
-                size="compact"
-                tone="secondary"
-              >
-                Deployments
-              </ActionButton>
+              {selectedProject && (
+                <ActionButton
+                  onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}`)}
+                  size="compact"
+                  tone="secondary"
+                >
+                  <Feather name="upload-cloud" size={14} color={tokens.text} /> Deploy
+                </ActionButton>
+              )}
             </InlineRow>
           </Card>
+
+          {!chatSessionId && activePanel === "conversation" ? (
+            <NoticeCard
+              action={
+                <ActionButton onPress={() => setShowSidebar(true)} tone="secondary">
+                  Pick a thread
+                </ActionButton>
+              }
+              title="Start or reopen a chat lane"
+              tone="neutral"
+            >
+              Open a recent project thread, or send a new prompt below and Flaude will create a durable chat lane for this workspace.
+            </NoticeCard>
+          ) : null}
 
           {selectedProject || linkedTerminalSessions.length || recentDeployments.length ? (
             <ContextChipRow
@@ -639,13 +614,16 @@ export default function ChatScreen() {
                 ...(linkedTerminalSessions[0]
                   ? [
                       {
-                        label: "Linked CLI",
-                        onPress: () =>
-                          router.push(
-                            `/(tabs)/terminal?terminalSessionId=${encodeURIComponent(linkedTerminalSessions[0].id)}`,
-                          ),
-                        tone: linkedTerminalSessions[0].status === "running" ? ("warning" as const) : ("neutral" as const),
-                        value: linkedTerminalSessions[0].title,
+                        label: linkedTerminalResolution.kind === "multiple" ? "CLI links" : "Linked CLI",
+                        onPress: openLinkedTerminal,
+                        tone:
+                          linkedTerminalResolution.session?.status === "running"
+                            ? ("warning" as const)
+                            : ("neutral" as const),
+                        value:
+                          linkedTerminalResolution.kind === "multiple"
+                            ? `${linkedTerminalResolution.sessionCount} sessions`
+                            : linkedTerminalSessions[0].title,
                       },
                     ]
                   : []),
@@ -659,10 +637,10 @@ export default function ChatScreen() {
                       },
                     ]
                   : []),
-              ]}
-              detail="Linked context stays secondary to the transcript, but it should still be tappable when the conversation references active work."
-              title="Linked context"
-            />
+                ]}
+                detail="Linked context stays secondary to the transcript, but it should still be tappable when the conversation references active work."
+                title="Linked context"
+              />
           ) : null}
 
           {!workspaceId ? (
@@ -844,51 +822,7 @@ export default function ChatScreen() {
             </MetricGrid>
           </Card>
 
-          <Card compact variant="subtle">
-            <Heading>Projects and threads</Heading>
-            <Muted>Projects collapse into thread groups so mobile thread switching feels project-centric instead of list-centric.</Muted>
-            {projectThreadGroups.map((group) => {
-              const collapsed = collapsedChatProjectIds.includes(group.groupId);
-              return (
-                <Card compact key={group.groupId} variant="subtle">
-                  <InlineRow>
-                    <Heading level={3}>{group.projectName}</Heading>
-                    <Pill tone="neutral">{formatCompactNumber(group.threads.length)} thread{group.threads.length === 1 ? "" : "s"}</Pill>
-                    <ActionButton onPress={() => toggleProjectGroup(group.groupId)} size="compact" tone="secondary">
-                      {collapsed ? "Expand" : "Collapse"}
-                    </ActionButton>
-                  </InlineRow>
-                  <Muted>
-                    {group.latestUpdatedAt ? `Updated ${formatRelativeTime(group.latestUpdatedAt)}` : "No recent activity."}
-                  </Muted>
-                  {!collapsed
-                    ? group.threads.map((thread) => (
-                        <ListRow
-                          key={thread.id}
-                          accessory={<Pill tone={thread.id === selectedChatSession?.id ? "primary" : "neutral"}>{thread.id === selectedChatSession?.id ? "open" : thread.providerId}</Pill>}
-                          detail={`${thread.modelId} · updated ${formatRelativeTime(thread.updatedAt)}`}
-                          onPress={() => {
-                            if (!workspaceId) {
-                              return;
-                            }
-                            setChatSessionId(workspaceId, thread.id);
-                            if (thread.projectId) {
-                              setProjectId(workspaceId, thread.projectId);
-                            }
-                          }}
-                          title={thread.title}
-                        />
-                      ))
-                    : null}
-                </Card>
-              );
-            })}
-            {!projectThreadGroups.length ? (
-              <NoticeCard title="No threads yet" tone="neutral">
-                Start a new thread and it will appear in the right project section automatically.
-              </NoticeCard>
-            ) : null}
-          </Card>
+
 
           <Card compact variant="subtle">
             <Heading>Open a lane</Heading>
@@ -1020,58 +954,117 @@ export default function ChatScreen() {
       </KeyboardAvoidingView>
 
       <ContextSelectorModal
-        detail="Use the same selector pattern across chat, terminal, and projects so project switches take one or two taps."
-        emptyDetail="Create or seed a project first, then choose it here without leaving the chat surface."
-        onClose={() => setShowProjectSelector(false)}
-        onSelect={(projectId) => {
-          if (!workspaceId) {
-            return;
-          }
-          setProjectId(workspaceId, projectId);
-          setChatSessionId(workspaceId, resolveSelectedChatSessionId(overviewQuery.data?.chatSessions, null, projectId));
-          setShowProjectSelector(false);
+        detail="This thread links to more than one CLI session. Pick the one you want to open."
+        onClose={() => setShowLinkedTerminalSelector(false)}
+        onSelect={(terminalSessionId) => {
+          setShowLinkedTerminalSelector(false);
+          router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(terminalSessionId)}`);
         }}
-        options={(overviewQuery.data?.projects ?? []).map((project) => ({
-          detail: getProjectSurfaceSummary(project).detail,
-          id: project.id,
-          label: getProjectSurfaceSummary(project).typeLabel,
-          labelTone: getProjectSurfaceSummary(project).typeTone,
-          title: project.name,
+        options={linkedTerminalSessions.map((terminalSession) => ({
+          detail: terminalSession.lastCommandAt
+            ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}`
+            : "no command yet",
+          id: terminalSession.id,
+          label: terminalSession.status,
+          labelTone: terminalSession.status === "running" ? "warning" : "neutral",
+          meta: terminalSession.projectId === selectedProject?.id ? "current project" : undefined,
+          title: terminalSession.title,
         }))}
-        selectedId={selectedProject?.id ?? null}
-        title="Choose project"
-        visible={showProjectSelector}
+        selectedId={linkedTerminalResolution.session?.id ?? null}
+        title="Choose a CLI session"
+        visible={showLinkedTerminalSelector}
       />
 
-      <ContextSelectorModal
-        detail="Recent threads stay close at hand so switching context feels like returning to a workspace lane, not losing your place."
-        emptyDetail="Start a new thread from the current project and it will appear here."
-        onClose={() => setShowThreadSelector(false)}
-        onSelect={(nextChatSessionId) => {
-          if (!workspaceId) {
-            return;
-          }
-          setChatSessionId(workspaceId, nextChatSessionId);
-          const nextProjectId = getProjectIdForChatSession(overviewQuery.data?.chatSessions, nextChatSessionId);
-          if (nextProjectId) {
-            setProjectId(workspaceId, nextProjectId);
-          }
-          setShowThreadSelector(false);
-        }}
-        options={(overviewQuery.data?.chatSessions ?? [])
-          .filter((chatSession) => !selectedProjectId || chatSession.projectId === selectedProjectId)
-          .map((chatSession) => ({
-            detail: `${chatSession.providerId} · ${chatSession.modelId}`,
-            id: chatSession.id,
-            label: chatSession.projectId ? "project" : "workspace",
-            labelTone: chatSession.projectId ? "primary" : "neutral",
-            meta: `updated ${formatRelativeTime(chatSession.updatedAt)}`,
-            title: chatSession.title,
-          }))}
-        selectedId={selectedChatSession?.id ?? null}
-        title="Choose thread"
-        visible={showThreadSelector}
-      />
+      <SideBarModal
+        onClose={() => setShowSidebar(false)}
+        visible={showSidebar}
+      >
+        <View style={{ gap: 24 }}>
+          <Heading level={2}>Workspace</Heading>
+          
+          <ActionButton
+            onPress={() => {
+              if (!workspaceId) return;
+              setChatSessionId(workspaceId, null);
+              setShowSidebar(false);
+            }}
+            tone="primary"
+          >
+            <Feather name="plus" size={16} color="#fff" /> New Thread
+          </ActionButton>
+
+          <View style={{ gap: 16 }}>
+            {projectThreadGroups.map((group) => {
+              const collapsed = collapsedChatProjectIds.includes(group.groupId);
+              const projectJobs = jobsQuery.data?.jobs?.filter(j => j.projectId === group.groupId) ?? [];
+              const projectRecentDeployments = getRecentDeploymentsForProject(group.groupId, projectJobs);
+
+              return (
+                <View key={group.groupId} style={{ gap: 8 }}>
+                  <InlineRow>
+                    <Heading level={3}>{group.projectName}</Heading>
+                    <ActionButton onPress={() => toggleProjectGroup(group.groupId)} size="compact" tone="secondary">
+                      {collapsed ? "Expand" : "Collapse"}
+                    </ActionButton>
+                  </InlineRow>
+                  
+                  {!collapsed ? (
+                    <View style={{ gap: 6 }}>
+                      {group.threads.map((thread) => {
+                        const threadJobs = (jobsQuery.data?.jobs ?? []).filter((job) => job.chatSessionId === thread.id);
+                        const activeThreadJobs = threadJobs.filter((job) => activeChatJobStatuses.has(job.status));
+                        return (
+                          <ListRow
+                            key={thread.id}
+                            accessory={
+                              <Pill tone={thread.id === selectedChatSession?.id ? "primary" : activeThreadJobs.length > 0 ? "warning" : "neutral"}>
+                                {thread.id === selectedChatSession?.id ? "current" : activeThreadJobs.length > 0 ? `${activeThreadJobs.length} active` : thread.providerId}
+                              </Pill>
+                            }
+                            detail={[
+                              thread.projectId ? overviewQuery.data?.projects.find((project) => project.id === thread.projectId)?.name ?? group.projectName : group.projectName,
+                              `updated ${formatRelativeTime(thread.updatedAt)}`,
+                            ].join(" · ")}
+                            onPress={() => {
+                              if (!workspaceId) return;
+                              setChatSessionId(workspaceId, thread.id);
+                              if (thread.projectId) {
+                                setProjectId(workspaceId, thread.projectId);
+                              }
+                              setShowSidebar(false);
+                            }}
+                            title={thread.title}
+                          />
+                        );
+                      })}
+                      {projectRecentDeployments.map((deployment) => (
+                        <ListRow
+                          key={deployment.id}
+                          accessory={<Pill tone={getJobStatusTone(deployment.status)}>{deployment.status}</Pill>}
+                          detail={`deployment · ${formatRelativeTime(deployment.createdAt)}`}
+                          onPress={() => {
+                            router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(deployment.id)}`);
+                            setShowSidebar(false);
+                          }}
+                          title={buildJobSummary(deployment)}
+                        />
+                      ))}
+                      {!group.threads.length && !projectRecentDeployments.length ? (
+                        <Muted>No threads or deployments for this project yet.</Muted>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+            {!projectThreadGroups.length ? (
+              <NoticeCard title="No projects yet" tone="neutral">
+                Start a New Project to create your first thread.
+              </NoticeCard>
+            ) : null}
+          </View>
+        </View>
+      </SideBarModal>
     </SafeAreaView>
   );
 }

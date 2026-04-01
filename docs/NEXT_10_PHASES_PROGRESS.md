@@ -2,193 +2,234 @@
 
 ## Snapshot
 
-- Phase 30: audit completed, IA migration in progress
-- Phase 31: first implementation pass completed
-- Phase 32: first implementation pass completed
-- Phase 33: first implementation pass completed
-- Phase 34: first implementation pass completed
-- Phase 35: first implementation pass completed
-- Phase 37: first implementation pass completed
-- Phases 36, 38, 39, and 40: still open for deeper polish
+- Phase 41: first implementation pass completed
+- Phase 42: first implementation pass completed
+- Phase 43: first implementation pass completed
+- Phase 44: first implementation pass completed
+- Phase 45: first implementation pass completed
+- Phase 46: partially advanced through Home and Chat quick actions
+- Phase 47: first implementation pass completed
+- Phases 48, 49, 50, and 51: still open for denser consistency polish, resilience tuning, heavy-workspace review, and final truth re-audit
 
-## Phase 30
-
-### What Changed
-
-- Audited the current mobile shell, shared work-context state, tab routes, deep-link helpers, and current docs before changing architecture.
-- Confirmed the repo already closed major foundation work around shared context, durable terminal sessions, provider/runtime truth, pricing truth, and release posture.
-- Chose the safer IA migration path:
-  - visible shell becomes `Home / Chat / CLI / More`
-  - `terminal`, `projects`, `usage`, `inbox`, and legacy `runs` stay supported internally for route compatibility
-
-### Why It Improves Usability
-
-- The product can move to the requested mobile IA without discarding already-closed route and state work.
-- Users get a simpler first-read tab model while existing notifications, saved links, and persisted context remain stable.
-
-### Edge Cases Found
-
-- Hidden routes still matter because notifications and older saved links can legitimately target them.
-- The current repo has no persisted collapse-state model yet, which blocks project-centric Chat navigation polish.
-- More currently groups control surfaces well, but not in the requested quick-action vocabulary.
-
-### Deferred
-
-- Full deploy/project relocation into secondary entry points is still tied to screen implementation work.
-- Manual QA for the new four-tab shell remains pending until code lands.
-
-### Tests Added
-
-- `apps/mobile/src/lib/navigation.test.ts`
-
-## Phase 31
+## Phase 41
 
 ### What Changed
 
-- Rebuilt `Home` around a denser snapshot model instead of a light summary card.
-- Added helper-driven classification for:
-  - active chats
-  - active CLI sessions
-  - recent builds/deploys
+- Re-audited the live mobile shell after the previous four-tab work and Gemini’s density pass.
+- Reframed Home around a clearer return-to-work hierarchy instead of only broad workspace summary.
+- Added a top-level “Return to work” action card that prioritizes:
   - blocked work
-  - failed work
-  - queued work
-  - completed work in the last 24 hours
-  - recently updated projects
-- Added persistent collapsible Home sections through the shared mobile work-context store.
+  - recent CLI continuation
+  - recent chat continuation
+  - latest active project fallback
+- Fixed Home section-collapse behavior so sections follow the actual stored collapse state instead of mixed inversion logic.
+- Tightened Home section details so active chats and CLI rows now include project association and clearer recent-activity cues.
 
 ### Why It Improves Usability
 
-- A returning user can now understand current work, recent work, and spend posture from the first screen without opening multiple tabs.
-- Home feels closer to an operations snapshot for one person’s workspace rather than an admin dashboard.
+- Home now answers “what should I do next?” much faster for returning users.
+- The most relevant work is easier to continue without bouncing through multiple tabs first.
 
 ### Edge Cases Found
 
-- Home density depends on staying calm under empty states, not just under busy workspaces.
-- Hidden secondary routes still need clear entry points from Home now that they are no longer top-level tabs.
+- A too-clever collapse default strategy would have risked overriding user intent; keeping the stored state authoritative is safer for now.
+- Busy Home surfaces still need more heavy-workspace tuning once large-list behavior is exercised more aggressively.
 
 ### Deferred
 
-- Richer “approvals waiting” treatment once approval-specific data becomes more explicit in overview payloads.
-- Additional real-device layout tuning after manual QA.
+- More nuanced section defaulting for first-run workspaces.
+- Manual phone QA to tune the exact first-screen fold under high-volume data.
 
 ### Tests Added
 
-- `apps/mobile/src/lib/home-dashboard.test.ts`
+- Existing Home helper coverage remains active through `apps/mobile/src/lib/home-dashboard.test.ts`.
 
-## Phase 32
+## Phase 42
 
 ### What Changed
 
-- Chat now exposes compact quick jumps for `Projects / Threads`, `CLI`, and `Deployments`.
-- Added project-grouped thread sections with persistent collapse state.
-- Kept the transcript and composer conversation-first while making thread switching project-centric.
+- Restored stronger current-context visibility at the top of Chat with a compact current-lane card.
+- Reduced reliance on the sidebar for common actions by surfacing project/thread/CLI/deploy entry points directly in the main Chat surface.
+- Improved the Chat header so it shows the active thread and project context rather than only a generic workspace label.
+- Enhanced thread rows inside the sidebar with stronger scan cues:
+  - current-thread state
+  - active-work count
+  - project association
+  - updated time
+- Corrected the misleading “New Project” affordance to the truthful “New Thread” behavior that the code actually performs.
 
 ### Why It Improves Usability
 
-- Project and thread changes now feel closer to returning to a workspace lane than to reopening a generic list.
-- Chat no longer requires leaving the conversation surface for the most common context switches.
+- Thread hopping is more obvious, and the current lane is easier to understand on a phone.
+- The app no longer overstates project creation when it is really opening a new chat lane.
 
 ### Edge Cases Found
 
-- Collapse state must remain workspace-scoped or one project’s preferences leak into another workspace.
-- Workspace-wide threads still need a dedicated group so they do not disappear when no project is selected.
+- Dense project/thread sets still need more compression work once we do the heavy-workspace pass.
+- Workspace-level threads need to stay visible without being mistaken for project-scoped threads.
 
 ### Deferred
 
-- Richer unread or pinned-thread signals.
-- Inline transcript references to terminal sessions beyond the linked-context cards.
+- Pinned-thread or unread-specific scan cues.
+- Deeper in-transcript affordances tied to richer assistant metadata.
+
+### Tests Added
+
+- Existing grouping coverage remains active through `apps/mobile/src/lib/chat-workspace.test.ts`.
+
+## Phase 43
+
+### What Changed
+
+- Added explicit multi-linked CLI resolution in Chat instead of silently jumping to the first linked terminal session.
+- Introduced a linked-terminal selector modal when more than one session is relevant to the current chat.
+- Updated linked-context chips and quick actions so they route through the same truthful CLI jump logic.
+
+### Why It Improves Usability
+
+- Users can move from conversation to the correct command lane with less confusion.
+- Chat now behaves more like a control surface for nearby execution work without pretending CLI and Chat are the same thing.
+
+### Edge Cases Found
+
+- Archived or stale linked terminal sessions still depend on the durable CLI sanitization path to stay truthful.
+- Multiple terminal links are more common than a single “latest session” assumption suggests.
+
+### Deferred
+
+- Richer deployment/build linkage once the surrounding project history affordances are tightened further.
 
 ### Tests Added
 
 - `apps/mobile/src/lib/chat-workspace.test.ts`
+  - added multi-linked terminal jump-target coverage
 
-## Phase 33
+## Phase 44
 
 ### What Changed
 
-- Added linked-context chips for current project, linked CLI session, and the most relevant deployment/build job.
-- Added direct jumps from Chat into the linked CLI session when terminal work exists for the current thread.
+- Reworked CLI so the main screen shows session state and start/resume actions even before the sidebar opens.
+- Replaced the large empty-state posture with compact “Session strip” and “Start or resume” blocks.
+- Improved the header so the active terminal tab and project scope are visible immediately.
+- Added recent-command suggestions above the composer using durable command history.
+- Kept truthful copy around constrained command capability and non-PTY limits.
 
 ### Why It Improves Usability
 
-- Chat now acts more like the control surface for the surrounding work without collapsing Chat and CLI into one screen.
-- The user can move from conversation to command work with less stress and fewer taps.
+- CLI now feels input-first and continuation-first instead of like a mostly hidden session manager.
+- Users can understand where they are and what they can do without an extra tap.
 
 ### Edge Cases Found
 
-- Linked terminal affordances must stay secondary so Chat does not overread as a terminal screen.
-- Deployment linking depends on truthful project/job scope, not on generic “deployments exist” copy.
+- Long tab names can still crowd compact session buttons and may need truncation work later.
+- Session density will need another pass for heavier workspaces with many concurrent tabs.
 
 ### Deferred
 
-- More structured chat-message references when the backend exposes richer assistant metadata.
+- More aggressive long-output readability work.
+- Better truncation/overflow handling for large active-tab sets.
 
-## Phase 34
+### Tests Added
+
+- Existing CLI grouping coverage remains active through `apps/mobile/src/lib/cli-workbench.test.ts`.
+
+## Phase 45
 
 ### What Changed
 
-- The visible third top-level tab is now `CLI`, while the safe underlying route remains `terminal`.
-- CLI copy now emphasizes direct input/output, durable sessions, and non-PTY truth.
-- Added a clearer `Start or resume` section before deeper session management.
+- Promoted open terminal tabs into the main CLI surface as a compact session strip.
+- Surfaced clearer separation between:
+  - active tabs
+  - resumable tabs
+  - archived tabs
+- Kept rename and archive controls close to the active session instead of hiding them entirely behind secondary navigation.
+- Added reusable recent-command suggestions to reduce retyping during resumed CLI work.
 
 ### Why It Improves Usability
 
-- The visible IA now matches the requested four-tab model without breaking persisted routes and deep links.
-- Users see the command workbench as a place to type first, not just a place to inspect receipts.
+- Parallel terminal work is easier to keep straight on a phone.
+- Users can manage multiple durable tabs without losing the sense of which session is currently live.
 
 ### Edge Cases Found
 
-- The visible label and underlying route name differ intentionally, so docs and helpers must keep that explicit.
+- Compact session strips still need a heavier high-volume pass when there are many open tabs.
+- Resumable and archived sessions remain truthful, but their visual compression can still improve.
 
 ### Deferred
 
-- More aggressive output virtualization for very long sessions.
-
-## Phase 35
-
-### What Changed
-
-- Added helper-driven active/idle/archived CLI session grouping.
-- Surfaced recent and archived sessions more explicitly under the main tab row.
-- Preserved current active tab/session clarity while keeping rename/archive flows intact.
-
-### Why It Improves Usability
-
-- Parallel terminal sessions now read more clearly on a phone-sized screen.
-- Users can distinguish “current”, “ready to resume”, and “archived for replay” faster.
-
-### Edge Cases Found
-
-- Recent session rows must not imply archived sessions are still writable.
-- Session grouping has to stay aligned with durable backend status, not just local UI state.
+- Reopen/archive distinctions inside larger archived lists.
+- Heavier session-switcher tuning for very large tab counts.
 
 ### Tests Added
 
 - `apps/mobile/src/lib/cli-workbench.test.ts`
+  - added recent-command suggestion coverage
 
-## Phase 37
+## Phase 46
 
 ### What Changed
 
-- Reframed `More` around quick secondary actions for `Usage`, `Account`, and `Control Center`.
-- Kept existing deeper modal lanes available as secondary tools instead of primary navigation.
-- Added role-aware quick-action helper coverage for Control Center visibility.
+- Strengthened project and deployment quick actions from Home and Chat rather than routing users immediately into secondary surfaces.
+- Home rows now carry project association for chats and CLI sessions.
+- Chat keeps deploy and project entry points visible from the current lane.
 
 ### Why It Improves Usability
 
-- More now behaves more like a lightweight secondary hub and less like a hidden second navigation system.
-- Usage and account access remain close at hand without implying they deserve permanent top-level tabs.
+- Users are less likely to feel that projects and deployments are stranded in separate corners of the app.
+- Common continuation paths now start from the four-tab shell before falling back to deeper routes.
 
 ### Edge Cases Found
 
-- Control Center must stay role-aware or the UI will over-promise operator access.
-- Usage quick actions must stay honest about billing being outside the app.
+- Project/build history is still partly backend-shaped and needs more unification in a later pass.
 
 ### Deferred
 
-- Stronger visual anchoring for the quick-action interaction after manual device review.
+- A fuller project/deployment history bridge from Chat and Home.
 
 ### Tests Added
 
-- `apps/mobile/src/lib/more-quick-actions.test.ts`
+- No new dedicated helper test in this sub-phase beyond the existing route and helper coverage already in place.
+
+## Phase 47
+
+### What Changed
+
+- Rewired More to use the existing quick-action helper instead of hardcoded button rows.
+- Kept the entry layer focused on `Usage`, `Account`, and role-aware `Control Center`.
+- Preserved deeper secondary panels while making the visible More hub feel more intentional and less generic.
+
+### Why It Improves Usability
+
+- More now behaves more like a compact secondary hub than a loose collection of equally weighted settings.
+- Control Center is no longer shown as a universal affordance by default.
+
+### Edge Cases Found
+
+- The quick-action layer still needs visual tuning after real-device review.
+- The deeper More panels remain broad, so additional decluttering is still possible.
+
+### Deferred
+
+- Further refinement of secondary panel vocabulary and grouping after manual mobile QA.
+
+### Tests Added
+
+- Existing role-aware quick-action coverage remains active through `apps/mobile/src/lib/more-quick-actions.test.ts`.
+
+## Remaining Work
+
+### Phase 48
+
+- Compact design-system consistency pass across Home, Chat, CLI, and More.
+
+### Phase 49
+
+- Resume/reconnect continuity polish and explicit stale-state handling.
+
+### Phase 50
+
+- Heavy-workspace and low-space behavior review for dense mobile usage.
+
+### Phase 51
+
+- Full usability and truth re-audit after the above polish work lands.

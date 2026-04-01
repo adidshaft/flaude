@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet } from "react-native";
+import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
   BottomCardModal,
@@ -20,10 +21,12 @@ import {
   SheetScaffold,
   TerminalLine,
   TerminalPanel,
+  SideBarModal,
+  useThemeStyles,
 } from "../../src/components/primitives";
 import { ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
 import { api, createNonce, type ApiTerminalSession } from "../../src/lib/api";
-import { buildCliSessionGroups } from "../../src/lib/cli-workbench";
+import { buildCliSessionGroups, buildRecentCommandSuggestions } from "../../src/lib/cli-workbench";
 import { formatCompactNumber, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
 import { draftStore } from "../../src/lib/drafts";
 import {
@@ -129,6 +132,7 @@ function getActionErrorMessage(error: unknown, fallback: string) {
 }
 
 export default function RunsScreen() {
+  const { tokens } = useThemeStyles();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ jobId?: string; projectId?: string; terminalSessionId?: string }>();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -152,11 +156,10 @@ export default function RunsScreen() {
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [showProjectSelector, setShowProjectSelector] = useState(false);
-  const [showSessionManager, setShowSessionManager] = useState(false);
+  const [showSidebar, setShowSidebar] = useState(false);
   const [showRenameSession, setShowRenameSession] = useState(false);
   const [sessionTitleDraft, setSessionTitleDraft] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
-
   const selectedProjectId = workContext.projectId;
   const selectedTerminalSessionId = workContext.terminalSessionId;
   const openTerminalSessionIds = workContext.terminalTabSessionIds;
@@ -506,6 +509,7 @@ export default function RunsScreen() {
     () => buildCliSessionGroups(terminalSessionsQuery.data?.terminalSessions),
     [terminalSessionsQuery.data?.terminalSessions],
   );
+  const resumableSessions = cliSessionGroups.idle.slice(0, 4);
   const selectedRunHeading = activeJob?.command?.trim()
     ? activeJob.command
     : selectedTerminalSession
@@ -521,6 +525,10 @@ export default function RunsScreen() {
     : selectedTerminalSession
       ? "Send a short command, reopen a recent tab, or jump to chat when you want natural-language help."
       : "Create a tab first so commands, output, and recovery stay grouped together.";
+  const recentCommandSuggestions = useMemo(
+    () => buildRecentCommandSuggestions(historyJobs),
+    [historyJobs],
+  );
 
   async function refreshTerminalState() {
     if (!workspaceId) {
@@ -699,7 +707,7 @@ export default function RunsScreen() {
     const nextOpenIds = [...new Set([...openTerminalSessionIds, sessionId])];
     setOpenTerminalSessionIds(workspaceId, nextOpenIds);
     setTerminalSessionId(workspaceId, sessionId);
-    setShowSessionManager(false);
+    setShowSidebar(false);
   }
 
   function closeSessionTab(sessionId: string) {
@@ -724,7 +732,7 @@ export default function RunsScreen() {
     try {
       await api.archiveTerminalSession(selectedTerminalSessionId);
       closeSessionTab(selectedTerminalSessionId);
-      setShowSessionManager(false);
+      setShowSidebar(false);
       await refreshTerminalState();
     } catch (error) {
       setActionError(getActionErrorMessage(error, "Terminal tab could not be archived."));
@@ -734,115 +742,23 @@ export default function RunsScreen() {
   }
 
   return (
-    <SheetScaffold
-      hero={
-        <>
-          <SectionTitle
-            eyebrow="CLI"
-            title="CLI workbench"
-            detail="CLI is the input/output-first command surface: durable sessions, direct commands, and replayable output without pretending to be a full unrestricted PTY shell."
-          />
-          <WorkContextCard
-            actions={
-              <>
-                <ActionButton onPress={() => setShowProjectSelector(true)} size="compact" tone="secondary">
-                  Switch project
-                </ActionButton>
-                <ActionButton onPress={() => setShowRenameSession(true)} size="compact" tone="secondary">
-                  Rename tab
-                </ActionButton>
-                <ActionButton onPress={() => setShowSessionManager(true)} size="compact" tone="secondary">
-                  Tabs
-                </ActionButton>
-              </>
-            }
-            detail="Workspace, project, terminal tab, and live command state stay visible here so mobile command work does not drift into the wrong context."
-            items={[
-              {
-                detail: workspaceId ?? "Switch workspaces from More before using terminal tabs.",
-                label: "Workspace",
-                statusLabel: overviewQuery.data?.workspace.status ?? "missing",
-                statusTone: overviewQuery.data?.workspace.status === "active" ? "success" : "warning",
-                value: overviewQuery.data?.workspace.name ?? "No workspace",
-              },
-              {
-                detail: sessionProject
-                  ? sessionProjectSummary?.detail ?? "Project selected"
-                  : "Attach this tab to a project before you send project-local commands.",
-                label: "Project",
-                onPress: () => setShowProjectSelector(true),
-                statusLabel: sessionProject ? "retarget" : "pick",
-                statusTone: sessionProject ? "primary" : "warning",
-                value: sessionProject?.name ?? "Select project",
-              },
-              {
-                detail: selectedTerminalSession
-                  ? `${selectedTerminalSession.lastCommandAt ? `last command ${formatRelativeTime(selectedTerminalSession.lastCommandAt)}` : "no commands yet"}`
-                  : "Open or create a terminal tab first.",
-                label: "CLI tab",
-                onPress: () => setShowSessionManager(true),
-                statusLabel: sessionStatusLabel,
-                statusTone: sessionStatusTone,
-                value: selectedTerminalSession?.title ?? "No tab",
-              },
-              {
-                detail: activeJob ? `${buildJobSummary(activeJob)} · ${formatRelativeTime(activeJob.createdAt)}` : "No active command in this tab.",
-                label: "Active command",
-                statusLabel: activeJob ? getJobStatusLabel(activeJob.status, activeJob) : "idle",
-                statusTone: activeJob ? getJobStatusTone(activeJob.status) : "neutral",
-                value: activeJob?.command ?? "Quiet",
-              },
-            ]}
-            title="Current context"
-          />
-          <Card variant="subtle">
-            <InlineRow>
-              <Pill tone={sessionStatusTone}>{sessionStatusLabel}</Pill>
-              <Pill tone={getRealtimeStatusTone(sessionRealtime.status)}>{getRealtimeStatusLabel(sessionRealtime.status)}</Pill>
-              <Pill tone={getExecutionPostureTone(healthQuery.data?.execution)}>
-                {getExecutionPostureLabel(healthQuery.data?.execution)}
-              </Pill>
-            </InlineRow>
-            <Heading level={2}>{selectedRunHeading}</Heading>
-            <Muted>{selectedRunSummary}</Muted>
-            {activeJobMetaSummary ? <Muted>{activeJobMetaSummary}</Muted> : null}
-            <MetricGrid>
-              <MetricCard
-                detail={`${formatCompactNumber(historyJobs.length)} receipts in this tab`}
-                label="Open tabs"
-                tone={openTerminalSessions.length > 0 ? "primary" : "neutral"}
-                value={formatCompactNumber(openTerminalSessions.length)}
-              />
-              <MetricCard
-                detail={sessionProject ? `${sessionProject.name} · ${sessionProject.type}` : "This tab has no project target yet."}
-                label="Target"
-                tone="neutral"
-                value={sessionProject?.name ?? "Unscoped"}
-              />
-              <MetricCard
-                detail={getRealtimeStatusDescription(sessionRealtime.status)}
-                label="Runtime"
-                tone={getRealtimeStatusTone(sessionRealtime.status)}
-                value={getExecutionRuntimeDescription(healthQuery.data ?? null)}
-              />
-            </MetricGrid>
-            <InlineRow>
-              <Pill tone="primary">persistent session</Pill>
-              <Pill tone="neutral">one command per tab</Pill>
-              <Pill tone={healthQuery.data?.execution.postSpawnInputSupported ? "primary" : "warning"}>
-                {healthQuery.data?.execution.postSpawnInputSupported ? "line input on supported tabs" : "stdin unsupported"}
-              </Pill>
-              <Pill tone="warning">bounded replay</Pill>
-            </InlineRow>
-            <Muted>
-              CLI tabs keep durable metadata and recent output, but this surface is still job-backed command
-              execution rather than a full PTY shell. Post-spawn input is line-based and available only when the
-              terminal is routed through the remote service with the local child executor.
-            </Muted>
-          </Card>
-        </>
-      }
-    >
+    <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, flexDirection: "row", alignItems: "center" }}>
+          <ActionButton onPress={() => setShowSidebar(true)} tone="secondary" size="compact">
+            <Feather name="menu" size={18} color={tokens.text} />
+          </ActionButton>
+          <View style={{ marginLeft: 12, flex: 1 }}>
+            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
+              {selectedTerminalSession?.title ?? "CLI"}
+            </Text>
+            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontProse, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>
+              {sessionProject ? sessionProject.name : "Workspace"} · {selectedTerminalSession ? sessionStatusLabel : "start or resume"}
+            </Text>
+          </View>
+        </View>
+
+        <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
       {!workspaceId ? (
         <NoticeCard title="Workspace unavailable" tone="warning">
           Pick a workspace before opening terminal tabs, submitting commands, or replaying output.
@@ -861,7 +777,7 @@ export default function RunsScreen() {
           {actionError}
         </NoticeCard>
       ) : null}
-      {terminalSessionsQuery.error instanceof Error ? (
+          {terminalSessionsQuery.error instanceof Error ? (
         <NoticeCard
           action={
             <ActionButton onPress={() => void refreshTerminalState()} size="compact" tone="secondary">
@@ -875,85 +791,82 @@ export default function RunsScreen() {
         </NoticeCard>
       ) : null}
 
-      <Card>
-        <Heading level={3}>Start or resume</Heading>
-        <Muted>Create a fresh CLI session, reopen an active one, or fall back to recent tabs without hunting through logs.</Muted>
+      <Card compact variant="subtle">
         <InlineRow>
-          <ActionButton disabled={creatingSession || !workspaceId} onPress={() => void createSession()}>
-            {creatingSession ? "Opening..." : "New CLI"}
-          </ActionButton>
-          <ActionButton onPress={() => setShowSessionManager(true)} tone="secondary">
-            Manage sessions
-          </ActionButton>
+          <Heading level={3}>Session strip</Heading>
+          <Pill tone={cliSessionGroups.active.length > 0 ? "warning" : "neutral"}>
+            {cliSessionGroups.active.length} active
+          </Pill>
+          <Pill tone={cliSessionGroups.idle.length > 0 ? "primary" : "neutral"}>
+            {cliSessionGroups.idle.length} resumable
+          </Pill>
+          <Pill tone="neutral">{cliSessionGroups.archived.length} archived</Pill>
         </InlineRow>
-        <MetricGrid>
-          <MetricCard
-            detail={`${formatCompactNumber(cliSessionGroups.active.length)} active session${cliSessionGroups.active.length === 1 ? "" : "s"}`}
-            label="Active"
-            tone={cliSessionGroups.active.length > 0 ? "warning" : "neutral"}
-            value={formatCompactNumber(cliSessionGroups.active.length)}
-          />
-          <MetricCard
-            detail={`${formatCompactNumber(cliSessionGroups.idle.length)} ready to resume`}
-            label="Idle"
-            tone={cliSessionGroups.idle.length > 0 ? "primary" : "neutral"}
-            value={formatCompactNumber(cliSessionGroups.idle.length)}
-          />
-          <MetricCard
-            detail={`${formatCompactNumber(cliSessionGroups.archived.length)} archived for replay`}
-            label="Archived"
-            tone="neutral"
-            value={formatCompactNumber(cliSessionGroups.archived.length)}
-          />
-        </MetricGrid>
-      </Card>
-
-      <Card>
-        <Heading level={3}>Active tabs</Heading>
-        <Muted>Keep a few CLI sessions open in parallel and make the current active tab obvious at a glance.</Muted>
-        <ScrollView
-          contentContainerStyle={styles.tabRow}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-        >
-          {openTerminalSessions.map((terminalSession) => {
-            const selected = terminalSession.id === selectedTerminalSessionId;
-            const project = overviewQuery.data?.projects.find((candidate) => candidate.id === terminalSession.projectId) ?? null;
-            return (
+        <Muted>
+          CLI is a constrained command workbench. Durable tabs survive app suspension, but full PTY control still stays out of scope.
+        </Muted>
+        <InlineRow>
+          <ActionButton disabled={creatingSession} onPress={() => void createSession()} size="compact">
+            {creatingSession ? "Creating..." : "New tab"}
+          </ActionButton>
+          <ActionButton onPress={() => setShowSidebar(true)} size="compact" tone="secondary">
+            All tabs
+          </ActionButton>
+          {selectedTerminalSession ? (
+            <ActionButton onPress={() => setShowRenameSession(true)} size="compact" tone="secondary">
+              Rename
+            </ActionButton>
+          ) : null}
+          {selectedTerminalSession ? (
+            <ActionButton disabled={savingSession} onPress={() => void archiveSelectedSession()} size="compact" tone="secondary">
+              Archive
+            </ActionButton>
+          ) : null}
+        </InlineRow>
+        {openTerminalSessions.length ? (
+          <InlineRow>
+            {openTerminalSessions.map((terminalSession) => (
               <ActionButton
                 key={terminalSession.id}
                 onPress={() => openSession(terminalSession.id)}
                 size="compact"
-                tone={selected ? "primary" : "secondary"}
+                tone={terminalSession.id === selectedTerminalSessionId ? "primary" : "secondary"}
               >
-                {selected ? `${terminalSession.title} · current` : `${terminalSession.title}${project ? ` · ${project.name}` : ""}`}
+                {terminalSession.title}
               </ActionButton>
-            );
-          })}
-        </ScrollView>
-        {!openTerminalSessions.length ? (
-          <NoticeCard title="No open CLI tabs yet" tone="neutral">
-            Create a session to keep its project target, command history, and output replay together.
+            ))}
+          </InlineRow>
+        ) : (
+          <NoticeCard title="No open tabs yet" tone="neutral">
+            Create a new tab or reopen a recent one to keep command work grouped and resumable.
           </NoticeCard>
-        ) : null}
+        )}
       </Card>
 
-      <Card compact variant="subtle">
-        <Heading level={3}>Recent and archived</Heading>
-        <Muted>Idle and archived sessions still matter on mobile because they are often the fastest path back into ongoing work.</Muted>
-        {cliSessionGroups.recent.slice(0, 4).map((terminalSession) => (
-          <ListRow
-            key={terminalSession.id}
-            accessory={<Pill tone={terminalSession.status === "running" ? "warning" : "neutral"}>{terminalSession.status}</Pill>}
-            detail={terminalSession.lastCommandAt ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}` : "No commands yet"}
-            onPress={() => openSession(terminalSession.id)}
-            title={terminalSession.title}
-          />
-        ))}
-        {!cliSessionGroups.recent.length ? (
-          <Muted>No recent CLI sessions yet.</Muted>
-        ) : null}
-      </Card>
+      {!selectedTerminalSession ? (
+        <Card>
+          <Heading level={3}>Start or resume</Heading>
+          <Muted>Use a new terminal tab for fresh work, or reopen a recent one when you want to keep command history and output together.</Muted>
+          <InlineRow>
+            {resumableSessions.map((terminalSession) => (
+              <ActionButton
+                key={terminalSession.id}
+                onPress={() => openSession(terminalSession.id)}
+                size="compact"
+                tone="secondary"
+              >
+                {terminalSession.title}
+              </ActionButton>
+            ))}
+          </InlineRow>
+          {!resumableSessions.length ? (
+            <NoticeCard title="Nothing resumable yet" tone="neutral">
+              The first command you run will create the durable history this screen can reopen later.
+            </NoticeCard>
+          ) : null}
+        </Card>
+      ) : null}
+
 
       <Card>
         <Heading level={3}>Command input</Heading>
@@ -971,6 +884,18 @@ export default function RunsScreen() {
           onPress={() => setShowProjectSelector(true)}
           title={sessionProject ? `Targeting ${sessionProject.name}` : "Choose a target project"}
         />
+        {recentCommandSuggestions.length ? (
+          <>
+            <Muted>Recent commands</Muted>
+            <InlineRow>
+              {recentCommandSuggestions.map((suggestion) => (
+                <ActionButton key={suggestion} onPress={() => setCommand(suggestion)} size="compact" tone="secondary">
+                  {suggestion}
+                </ActionButton>
+              ))}
+            </InlineRow>
+          </>
+        ) : null}
         <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Command to run in this terminal tab" value={command} />
         <InlineRow>
           {runPresets.map((preset) => (
@@ -1125,83 +1050,63 @@ export default function RunsScreen() {
         ) : null}
       </Card>
 
-      <BottomCardModal
-        actions={
-          <InlineRow>
-            <ActionButton disabled={creatingSession || !workspaceId} onPress={() => void createSession()} tone="secondary">
-              {creatingSession ? "Opening..." : "New tab"}
-            </ActionButton>
-            <ActionButton onPress={() => setShowSessionManager(false)} tone="secondary">
-              Done
-            </ActionButton>
-          </InlineRow>
-        }
-        detail="Closing a tab here only removes it from the current mobile tab strip. Archiving removes the durable terminal session itself after it is idle."
-        onClose={() => setShowSessionManager(false)}
-        title="Terminal tabs"
-        visible={showSessionManager}
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      <SideBarModal
+        onClose={() => setShowSidebar(false)}
+        visible={showSidebar}
       >
-        {selectedTerminalSession ? (
-          <Card compact variant="subtle">
-            <Heading level={3}>Current tab</Heading>
-            <Muted>{selectedTerminalSession.title}</Muted>
-            <InlineRow>
-              <ActionButton onPress={() => setShowRenameSession(true)} size="compact" tone="secondary">
-                Rename
-              </ActionButton>
-              <ActionButton
-                disabled={!selectedTerminalSessionId || !openTerminalSessionIds.includes(selectedTerminalSessionId)}
-                onPress={() => {
-                  if (selectedTerminalSessionId) {
-                    closeSessionTab(selectedTerminalSessionId);
+        <View style={{ gap: 24 }}>
+          <Heading level={2}>Workspace</Heading>
+
+          <View style={{ gap: 4 }}>
+            <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, letterSpacing: 0.5 }}>ACTIVE:   {cliSessionGroups.active.length}</Text>
+            <Text style={{ fontFamily: tokens.fontMono, fontSize: 13, color: tokens.textMuted, letterSpacing: 0.5 }}>IDLE:     {cliSessionGroups.idle.length}</Text>
+            <Text style={{ fontFamily: tokens.fontMono, fontSize: 13, color: tokens.textMuted, letterSpacing: 0.5 }}>ARCHIVED: {cliSessionGroups.archived.length}</Text>
+          </View>
+
+          <ActionButton
+            onPress={() => void createSession()}
+            tone="primary"
+          >
+            <Feather name="plus" size={16} color="#fff" /> Start New Terminal
+          </ActionButton>
+
+          <View style={{ gap: 8 }}>
+            {(terminalSessionsQuery.data?.terminalSessions ?? []).map((terminalSession) => {
+              const project = overviewQuery.data?.projects.find((candidate) => candidate.id === terminalSession.projectId) ?? null;
+              const selected = terminalSession.id === selectedTerminalSessionId;
+              
+              // Status light: green (completed/idle), yellow (running), red (failed) - note: API mostly returns running, idle, archived.
+              const lightColor = 
+                terminalSession.status === 'running' ? tokens.pillWarningText : 
+                terminalSession.status === 'archived' ? tokens.textMuted : 
+                tokens.pillSuccessText;
+
+              return (
+                <ListRow
+                  key={terminalSession.id}
+                  accessory={
+                    <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: lightColor }} />
                   }
-                }}
-                size="compact"
-                tone="secondary"
-              >
-                Close tab
-              </ActionButton>
-              <ActionButton
-                disabled={savingSession || selectedTerminalSession.status === "archived"}
-                onPress={() => void archiveSelectedSession()}
-                size="compact"
-                tone="danger"
-              >
-                {savingSession ? "Archiving..." : "Archive"}
-              </ActionButton>
-            </InlineRow>
-          </Card>
-        ) : null}
-        {(terminalSessionsQuery.data?.terminalSessions ?? []).map((terminalSession) => {
-          const project = overviewQuery.data?.projects.find((candidate) => candidate.id === terminalSession.projectId) ?? null;
-          const open = openTerminalSessionIds.includes(terminalSession.id);
-          const selected = terminalSession.id === selectedTerminalSessionId;
-          return (
-            <ListRow
-              key={terminalSession.id}
-              accessory={
-                <InlineRow>
-                  <Pill tone={selected ? "primary" : terminalSession.status === "running" ? "warning" : "neutral"}>
-                    {selected ? "current" : terminalSession.status}
-                  </Pill>
-                  {open ? <Pill tone="success">open</Pill> : <Pill tone="neutral">recent</Pill>}
-                </InlineRow>
-              }
-              detail={[
-                terminalSession.lastCommandAt ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}` : "no commands yet",
-                project ? project.name : "no project",
-              ].join(" · ")}
-              onPress={() => openSession(terminalSession.id)}
-              title={terminalSession.title}
-            />
-          );
-        })}
-        {!(terminalSessionsQuery.data?.terminalSessions?.length ?? 0) ? (
-          <NoticeCard title="No terminal sessions yet" tone="neutral">
-            Create the first tab to keep direct commands and output grouped together.
-          </NoticeCard>
-        ) : null}
-      </BottomCardModal>
+                  detail={project ? project.name : "no project"}
+                  onPress={() => {
+                    openSession(terminalSession.id);
+                    setShowSidebar(false);
+                  }}
+                  title={terminalSession.title}
+                />
+              );
+            })}
+            {!(terminalSessionsQuery.data?.terminalSessions?.length ?? 0) ? (
+              <NoticeCard title="No terminals" tone="neutral">
+                Create a session below
+              </NoticeCard>
+            ) : null}
+          </View>
+        </View>
+      </SideBarModal>
 
       <BottomCardModal
         actions={
@@ -1240,7 +1145,7 @@ export default function RunsScreen() {
         title="Choose project"
         visible={showProjectSelector}
       />
-    </SheetScaffold>
+    </SafeAreaView>
   );
 }
 

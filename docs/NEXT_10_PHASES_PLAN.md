@@ -4,102 +4,103 @@
 
 ### Already Strong
 
-- Shared mobile work context is real: workspace, project, thread, and terminal session state already persist together.
-- Durable terminal sessions, replay, rename, archive, and idempotent command recovery are already in code, not just in docs.
-- Provider, runtime, pricing, and release-posture truth are materially stronger than a prototype baseline.
-- Deep-link and notification routing already preserve older `runs` payloads without forcing users onto broken paths.
-- Home, Projects, Usage, and More already have calmer loading and retry treatment than earlier phases.
+- The visible shell already matches the required top-level model: `Home / Chat / CLI / More`.
+- Shared mobile work-context state is real and durable across workspace, project, thread, and terminal selections.
+- Terminal sessions already support durable replay, rename, archive, and safe deep-link restoration.
+- Provider/runtime, pricing, and release-posture truth are materially stronger than prototype-level UI copy.
+- Hidden secondary routes still preserve deep links and older notification payloads instead of breaking them.
 
 ### Still Clumsy
 
-- Top-level navigation still spends permanent space on `Projects` and `Usage` even though the requested daily workflow is `Home / Chat / CLI / More`.
-- Home is useful, but it is still a light summary rather than the denser day-start operations snapshot this cycle calls for.
-- Chat still mixes provider control, terminal watch, and thread switching in a way that feels backend-shaped.
-- Terminal is durable, but the screen still reads partly like a terminal-management surface instead of an I/O-first CLI workbench.
-- More is powerful, but it is still a lane list rather than a quick secondary action hub.
+- Home is denser than before, but it still needs a clearer “return to work” hierarchy and better default section behavior.
+- Gemini’s compaction pass improved density, but Chat and CLI now hide too much navigation behind sidebars and menu taps.
+- Chat still makes project/thread switching feel one step farther away than it should on a phone.
+- CLI is more honest than before, but the active-session model is still too management-shaped when it should feel input-first.
+- More is compact, but the quick-action cluster is currently under-explained and not role-aware enough in the visible affordance layer.
 
 ### Still Backend-Shaped
 
-- Route ownership still reflects the previous IA reset: `terminal`, `projects`, and `usage` remain first-class route names even though only one of those should stay visibly primary.
-- Chat thread switching is still list-centric rather than project-centric.
-- Deploy/build visibility is present, but still scattered across project detail, jobs, and notifications.
-- Home and Chat still rely on raw job/query collections more than explicit mobile workflow summaries.
+- Chat still over-exposes provider/runtime mechanics on the main working surface instead of keeping them compactly secondary.
+- Deployment/build visibility still depends on raw job surfaces more than clear mobile workflow entry points.
+- CLI status is accurate, but active/resumable/archived session distinctions are still too close together in the interaction model.
+- Some empty states still fall back to branded placeholder treatment rather than truthful actionable recovery.
 
-### Visible IA Changes Needed
+### Current Surfaces That Still Waste Space
 
-- Keep `/(tabs)/terminal` as the safe canonical route for now, but relabel the visible third tab to `CLI`.
-- Hide `Projects` and `Usage` from the top-level tab bar and keep them as truthful secondary routes.
-- Move project and deployment jumping into `Home`, `Chat`, and context-aware quick actions.
-- Reshape `More` around `Usage`, `Account`, and `Control Center`.
+- Home still spends too much vertical room before the user reaches the most actionable sections.
+- Chat’s header compacted well, but it now hides current context and thread switching behind a sidebar-first pattern.
+- CLI currently uses a large empty state when no session is selected instead of offering a compact “start or resume” workbench.
+- More uses minimal icon rows, but not enough structure to distinguish `Usage`, `Account`, and `Control Center` at a glance.
 
-### Highest Mobile Friction Today
+### First Mobile Friction Users Will Feel
 
-- Too many primary destinations compete at the tab bar.
-- Project/thread hopping from Chat still costs too many taps.
-- Terminal sessions are durable but not surfaced as the obvious next action from conversations.
-- Recent activity, failures, blocked work, and completed work are not summarized tightly enough on the first screen.
-- More still makes users think in control-plane lanes instead of quick secondary actions.
+- Returning to the app does not always make the next likely action obvious quickly enough.
+- Thread hopping in a busy workspace still costs too many taps.
+- Multi-session CLI work is durable, but the active tab is not always prominent enough.
+- Linked chat-to-CLI transitions are present, but multi-link resolution is still too implicit.
+- Dense workspaces risk scrolling fatigue because high-volume states need stronger prioritization and collapse behavior.
 
-## Sequenced Backlog
+## Phase 41-51 Delivery Order
 
-### Phase 30: IA Reset And Audit
+### Phase 41: Home Dashboard V2
 
-- Record the route/state audit and map current routes into `Home / Chat / CLI / More`.
-- Add route-map helpers and tests for visible tabs plus preserved hidden routes.
-- Preserve deep-link compatibility for `terminal`, `runs`, `projects`, `usage`, `inbox`, and project detail.
+- Refine Home into the best “return to work” surface.
+- Clarify next likely action, improve card hierarchy, and set calmer default expansion rules.
+- Strengthen the distinction between attention items, active work, recent work, and usage posture.
 
-### Phase 31: Home Dashboard
+### Phase 42: Chat Project / Thread Navigation V2
 
-- Promote Home into the default day-start snapshot for active work, last-24h work, alerts, spend, active terminals, and recently touched projects.
-- Add compact collapsible sections with calm empty/loading/error states.
-- Keep Home summary-first rather than turning it into an operator console.
+- Improve project-grouped thread scanning with updated-time, activity, and current-thread cues.
+- Reduce tap count for thread switching without making Chat feel like a file browser.
+- Keep project-centric navigation visible even when the transcript remains primary.
 
-### Phase 32: Chat IA Redesign
+### Phase 43: Chat-Linked Workflow Actions
 
-- Add compact Chat quick actions for projects/threads, CLI, and deployments.
-- Shift thread navigation to project-grouped, collapsible sections optimized for mobile scanning.
-- Keep conversation-first layout while making context switches low-stress.
+- Improve direct jumping from chat into linked CLI sessions and relevant deployment/build status.
+- Add a clearer selector when one thread references multiple terminal sessions.
+- Keep linked context compact and secondary to conversation.
 
-### Phase 33: Chat And Terminal Linking
+### Phase 44: CLI Workbench V3
 
-- Turn terminal references and linked context into direct jumps to the relevant CLI session.
-- Keep project, deployment, and linked-terminal chips secondary to the transcript.
-- Preserve durable draft and context scope.
+- Make the command composer, session selector, and truthful capability labels more obvious.
+- Replace passive or brand-heavy empty states with compact action-first recovery.
+- Improve busy, blocked, and disabled-state clarity around command submission.
 
-### Phase 34: CLI Workbench V2
+### Phase 45: Parallel CLI Session Ergonomics
 
-- Reframe the visible third tab as `CLI`.
-- Separate new-session creation, active sessions, and recent/archived sessions more clearly.
-- Keep input and output visually primary.
+- Promote active session switching into the main CLI surface instead of hiding it behind the sidebar.
+- Better separate active, resumable, and archived sessions.
+- Improve rename, archive, reopen, and command-history reuse flows for phone-sized screens.
 
-### Phase 35: CLI Parallel Session Management
+### Phase 46: Deployment And Project Quick Actions
 
-- Tighten the tab/session selector, status labeling, rename/archive flows, and history treatment.
-- Keep the active tab obvious and reduce management friction on a phone-sized screen.
+- Pull project/deployment continuation paths closer to Home and Chat.
+- Keep dedicated routes for compatibility, but make them clearly secondary.
+- Improve “continue latest project” and “open deployment history” affordances.
 
-### Phase 36: Projects And Deployments In The New Ecosystem
+### Phase 47: More Menu V2
 
-- Treat Projects and Usage as secondary routes that remain deep-linkable.
-- Pull project and deployment entry points into Home and Chat quick actions.
-- Keep deploy/build truth scoped to actual backend capability.
+- Make the lower-left secondary hub clearer, lighter, and more role-aware.
+- Distinguish `Usage`, `Account`, and `Control Center` more clearly in copy and visual treatment.
+- Keep operator-only controls gated in both visibility and language.
 
-### Phase 37: More Quick-Action Hub
+### Phase 48: Compact UI System Pass
 
-- Replace the current lane-first framing with a quick-action pattern around `Usage`, `Account`, and `Control Center`.
-- Keep role-aware visibility and truthful billing/control-plane language.
+- Tighten typography, spacing, row heights, icon sizing, and collapse behavior consistently across all four top-level surfaces.
+- Preserve calm whitespace around the primary reading surfaces while fitting more useful information on screen.
 
-### Phase 38: Compact UI System
+### Phase 49: Mobile Resilience And Continuity V2
 
-- Tighten spacing, secondary type scale, chips, list rows, and collapse patterns across all four top-level surfaces.
-- Increase information density without crowding the reading surface.
+- Preserve section collapse state, selected thread, selected terminal tab, and secondary panels through resume and reconnect.
+- Improve duplicate-tap protection, refresh honesty, and stale-state cues.
 
-### Phase 39: Mobile Resilience And Continuity
+### Phase 50: Heavy-Workspace And Low-Space Polish
 
-- Preserve Home, Chat, CLI, and section-collapse context through reconnect, app resume, and stale-query refresh.
-- Keep explicit stale/loading/retry state language calm and honest.
+- Tune busy workspace behavior for many projects, threads, CLI sessions, and dense Home content.
+- Reduce scrolling fatigue with stronger prioritization, compact affordances, and better high-volume defaults.
 
-### Phase 40: Truth And Usability Pass
+### Phase 51: Full Usability And Truth Pass
 
-- Re-audit the major journeys after the IA reset.
-- Narrow or relabel any UX that still promises more than the backend supports.
-- Update backlog, progress, testing, and edge-case docs with what remains open.
+- Re-audit the major journeys after the 41-50 refinements land.
+- Narrow or relabel anything that still overstates backend capability.
+- Update progress, backlog, workflow, testing, and edge-case docs with the remaining truth gaps.

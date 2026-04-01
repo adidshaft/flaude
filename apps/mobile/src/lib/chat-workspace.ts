@@ -7,6 +7,26 @@ import type {
 
 export const workspaceThreadGroupId = "__workspace__";
 
+export type LinkedTerminalJumpTarget =
+  | {
+      activeCount: 0;
+      kind: "none";
+      session: null;
+      sessionCount: 0;
+    }
+  | {
+      activeCount: number;
+      kind: "single";
+      session: ApiTerminalSession;
+      sessionCount: 1;
+    }
+  | {
+      activeCount: number;
+      kind: "multiple";
+      session: ApiTerminalSession;
+      sessionCount: number;
+    };
+
 function getTimestamp(value: string | null | undefined) {
   if (!value) {
     return 0;
@@ -77,6 +97,39 @@ export function getLinkedTerminalSessionsForChat(
     .map((terminalSessionId) => terminalSessionsById.get(terminalSessionId))
     .filter((terminalSession): terminalSession is ApiTerminalSession => Boolean(terminalSession))
     .sort((left, right) => getTimestamp(right.updatedAt) - getTimestamp(left.updatedAt));
+}
+
+export function resolveLinkedTerminalJumpTarget(
+  terminalSessions: ApiTerminalSession[] | null | undefined,
+): LinkedTerminalJumpTarget {
+  const sessions = [...(terminalSessions ?? [])].sort((left, right) => getTimestamp(right.updatedAt) - getTimestamp(left.updatedAt));
+  if (!sessions.length) {
+    return {
+      activeCount: 0,
+      kind: "none",
+      session: null,
+      sessionCount: 0,
+    };
+  }
+
+  const preferredSession = sessions.find((terminalSession) => terminalSession.status === "running") ?? sessions[0];
+  const activeCount = sessions.filter((terminalSession) => terminalSession.status === "running").length;
+
+  if (sessions.length === 1) {
+    return {
+      activeCount,
+      kind: "single",
+      session: preferredSession,
+      sessionCount: 1,
+    };
+  }
+
+  return {
+    activeCount,
+    kind: "multiple",
+    session: preferredSession,
+    sessionCount: sessions.length,
+  };
 }
 
 export function getRecentDeploymentsForProject(

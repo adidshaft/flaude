@@ -3,6 +3,7 @@ import {
   buildProjectThreadGroups,
   getLinkedTerminalSessionsForChat,
   getRecentDeploymentsForProject,
+  resolveLinkedTerminalJumpTarget,
   toggleCollapsedGroup,
   workspaceThreadGroupId,
 } from "./chat-workspace";
@@ -131,5 +132,39 @@ describe("chat workspace helpers", () => {
     ]);
 
     expect(jobs[0]?.id).toBe("job_deploy");
+  });
+
+  it("prefers a running linked terminal and requires explicit selection when multiple sessions are linked", () => {
+    const resolution = resolveLinkedTerminalJumpTarget([
+      {
+        createdAt: "2026-04-01T09:00:00.000Z",
+        currentJobId: null,
+        id: "terminal_idle",
+        lastCommandAt: "2026-04-01T09:10:00.000Z",
+        projectId: "project_1",
+        status: "idle",
+        title: "Idle tab",
+        updatedAt: "2026-04-01T09:10:00.000Z",
+        workspaceId: "workspace_1",
+      },
+      {
+        createdAt: "2026-04-01T10:00:00.000Z",
+        currentJobId: "job_1",
+        id: "terminal_running",
+        lastCommandAt: "2026-04-01T10:30:00.000Z",
+        projectId: "project_1",
+        status: "running",
+        title: "Running tab",
+        updatedAt: "2026-04-01T10:31:00.000Z",
+        workspaceId: "workspace_1",
+      },
+    ]);
+
+    expect(resolution).toMatchObject({
+      activeCount: 1,
+      kind: "multiple",
+      session: { id: "terminal_running" },
+      sessionCount: 2,
+    });
   });
 });

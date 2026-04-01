@@ -1,4 +1,4 @@
-import type { ApiTerminalSession } from "./api";
+import type { ApiJob, ApiTerminalSession } from "./api";
 
 function getTimestamp(value: string | null | undefined) {
   if (!value) {
@@ -29,4 +29,26 @@ export function buildCliSessionGroups(sessions: ApiTerminalSession[] | null | un
     idle: sorted.filter((session) => session.status === "idle"),
     recent: sorted.filter((session) => session.status !== "archived").slice(0, 6),
   };
+}
+
+export function buildRecentCommandSuggestions(
+  jobs: ApiJob[] | null | undefined,
+  limit = 4,
+) {
+  const seenCommands = new Set<string>();
+  const suggestions: string[] = [];
+
+  for (const job of [...(jobs ?? [])].sort((left, right) => getTimestamp(right.createdAt) - getTimestamp(left.createdAt))) {
+    const command = job.command?.trim();
+    if (!command || seenCommands.has(command)) {
+      continue;
+    }
+    seenCommands.add(command);
+    suggestions.push(command);
+    if (suggestions.length >= limit) {
+      break;
+    }
+  }
+
+  return suggestions;
 }

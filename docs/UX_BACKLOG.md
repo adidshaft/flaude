@@ -4,42 +4,46 @@
 
 | Rank | Problem | User impact | Complexity |
 | --- | --- | --- | --- |
-| 1 | Top-level tabs still expose six primary destinations instead of `Home / Chat / CLI / More` | high | medium |
-| 2 | Home does not yet summarize last-24-hour work, failures, blocked items, and active sessions densely enough | high | medium |
-| 3 | Chat thread switching is not yet project-centric or collapsible | high | medium |
-| 4 | Chat quick jumps to CLI and deployments are weaker than the requested mobile workflow | high | medium |
-| 5 | CLI still reads partly like session management instead of an input/output-first workbench | high | medium |
-| 6 | More is still lane-list driven instead of a quick secondary action hub | high | medium |
-| 7 | Projects and deployments still feel stranded from the main Chat workflow | high | medium |
-| 8 | Build/deploy status is visible, but not surfaced cleanly enough on Home | medium | medium |
-| 9 | Last-24-hour completed work is not obvious at app open | medium | low |
-| 10 | Active chats and active terminals are present in data but under-expressed in the first screenful | medium | low |
-| 11 | Collapse state does not yet persist for project-grouped chat navigation | medium | low |
-| 12 | CLI status labels are accurate but still not compact enough for heavy multi-session use | medium | medium |
-| 13 | More mixes account, device, provider, workspace, and security depth into one entry vocabulary | medium | medium |
-| 14 | Home copy still says `runs` in a few places even though the visible workbench is moving toward `CLI` | low | low |
-| 15 | Secondary routes are truthful, but their relationship to the four-tab shell is not explicit enough in docs | low | low |
+| 1 | Home does not yet make the next likely action obvious enough for return-to-work use | high | medium |
+| 2 | Chat project/thread switching is still too sidebar-dependent on a phone | high | medium |
+| 3 | Chat does not yet explain multi-linked CLI references clearly | high | medium |
+| 4 | CLI still hides too much session switching behind the sidebar instead of the main workbench | high | medium |
+| 5 | CLI empty state is still too placeholder-shaped instead of action-shaped | high | low |
+| 6 | More quick actions are present but not role-aware enough in the visible entry layer | high | low |
+| 7 | Some current-context cues regressed during compaction and now feel too hidden | high | medium |
+| 8 | Home section defaults and ordering are not yet tuned for heavy daily use | medium | low |
+| 9 | Build/deploy continuation paths still feel more backend-routed than workflow-native | medium | medium |
+| 10 | Busy workspaces risk scroll fatigue across Home, Chat, and CLI | medium | medium |
+| 11 | Active/resumable/archived CLI sessions are truthful but still too easy to conflate | medium | medium |
+| 12 | Large project/thread sets need stronger scan cues for updated time and activity state | medium | medium |
+| 13 | Some empty states still spend precious mobile space on branding over recovery | medium | low |
+| 14 | Home collapse behavior is inconsistent and risks hiding useful sections too aggressively | medium | low |
+| 15 | More still needs clearer distinction between usage truth, personal account controls, and operator controls | low | low |
 
-## Top IA Mismatches
+## Top IA / Workflow Mismatches
 
 | Rank | Current mismatch | Desired correction |
 | --- | --- | --- |
-| 1 | Visible IA still includes `Projects` and `Usage` as permanent tabs | move both to secondary routes and quick actions |
-| 2 | Visible third tab is `Terminal` rather than `CLI` | relabel visible shell to `CLI` |
-| 3 | More still acts like a grouped control screen, not a quick secondary hub | surface `Usage`, `Account`, and `Control Center` as quick actions |
-| 4 | Chat switching is thread-first | make it project-first with collapsible thread groups |
-| 5 | Deployments are reachable, but not woven into Chat and Home | add deployment jumps in Chat quick actions and Home summaries |
-| 6 | Home is calm but too light | make it the default operational snapshot |
-| 7 | CLI and Chat are linked in data, but not tightly enough in navigation | add direct linked-session jumps |
-| 8 | Legacy route support exists, but the route story is not explicit in the new IA docs | document visible-vs-supported route ownership |
-| 9 | Projects remain a full internal surface without a clear secondary-entry strategy | retain as deep-linked secondary route |
-| 10 | Usage remains a full internal surface without a clear More-menu story | route it through More quick actions and Home summary cards |
+| 1 | Home summarizes broadly but does not yet prioritize “what should I do next?” strongly enough | promote a clear return-to-work hierarchy |
+| 2 | Chat thread navigation is project-grouped but still too hidden inside the sidebar | surface faster project/thread access in the main Chat surface |
+| 3 | Chat jumps to the first linked CLI session even when multiple sessions may exist | require a clearer session-choice path |
+| 4 | CLI is truthful but still too session-management-heavy in the first screenful | make composer and active tab strip primary |
+| 5 | More shows three actions, but Control Center is not sufficiently role-aware at the visible entry point | gate and label it more clearly |
+| 6 | Empty states still sometimes imply “nothing here” instead of “start or resume here” | make empty states action-first |
+| 7 | Project and deployment continuation still depends on deeper routes too early | surface compact quick actions from Home and Chat |
+| 8 | Density is improved, but context visibility dipped in some screens | restore compact context cues without losing calm density |
+| 9 | Heavy-workspace behavior is not yet tuned for many threads or many terminal tabs | strengthen high-volume scan patterns |
+| 10 | Reconnect/resume continuity is supported by state, but not always obvious in the UI | preserve and reflect prior context more explicitly |
 
-## Phase 30-40 Delivery Order
+## Phase 41-51 Delivery Order
 
-1. Four-tab visible shell and route-map tests
-2. Home summary density and collapsible sections
-3. Chat project/thread grouping and quick jumps
-4. CLI relabel and I/O-first presentation
-5. More quick-action hub
-6. Persistence and recovery polish
+1. Home return-to-work hierarchy and collapse tuning
+2. Chat project/thread scan cues and lower-tap switching
+3. Chat-linked CLI and deployment action refinement
+4. CLI active-tab visibility and input ergonomics
+5. CLI parallel-session clarity and history reuse
+6. Project/deployment continuation actions
+7. More role-aware secondary hub polish
+8. Compact system consistency pass
+9. Resume/reconnect continuity pass
+10. Heavy-workspace and full truth re-audit

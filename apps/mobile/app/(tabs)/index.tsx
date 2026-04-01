@@ -90,8 +90,17 @@ export default function HomeScreen() {
 
   const snapshot = useMemo(() => buildHomeSnapshot(overviewQuery.data), [overviewQuery.data]);
   const usage = useMemo(() => summarizeUsage(overviewQuery.data?.usageSummary ?? null), [overviewQuery.data?.usageSummary]);
+  const projectsById = useMemo(
+    () => new Map((overviewQuery.data?.projects ?? []).map((project) => [project.id, project])),
+    [overviewQuery.data?.projects],
+  );
+  const currentThread =
+    overviewQuery.data?.chatSessions.find((chatSession) => chatSession.id === workContext.chatSessionId) ??
+    snapshot.activeChatSessions[0] ??
+    null;
   const currentProject =
     overviewQuery.data?.projects.find((project) => project.id === workContext.projectId) ??
+    (currentThread?.projectId ? projectsById.get(currentThread.projectId) ?? null : null) ??
     snapshot.recentProjects[0]?.project ??
     null;
   const workspaceStatus = overviewQuery.data?.workspace.status ?? "active";
@@ -107,6 +116,39 @@ export default function HomeScreen() {
     updatedAt: overviewQuery.dataUpdatedAt,
   });
   const collapsedSectionIds = workContext.collapsedHomeSectionIds;
+  const primaryAction = snapshot.blockedJobs[0]
+    ? {
+        detail: "Blocked work exists and needs a decision before progress can continue.",
+        label: "Review blocked work",
+        onPress: () => router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(snapshot.blockedJobs[0].id)}`),
+        tone: "danger" as const,
+      }
+    : activeTerminal
+      ? {
+          detail: activeTerminal.lastCommandAt
+            ? `${activeTerminal.title} is the fastest way back into direct command work.`
+            : `${activeTerminal.title} is open and ready for a first command.`,
+          label: "Resume CLI",
+          onPress: () =>
+            router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(activeTerminal.id)}`),
+          tone: activeTerminal.status === "running" ? ("primary" as const) : ("secondary" as const),
+        }
+      : currentThread
+        ? {
+            detail: `${currentThread.title} is the most recent conversation lane in this workspace.`,
+            label: "Continue chat",
+            onPress: () =>
+              router.push(`/(tabs)/chat?chatSessionId=${encodeURIComponent(currentThread.id)}`),
+            tone: "primary" as const,
+          }
+        : snapshot.recentProjects[0]
+          ? {
+              detail: `${snapshot.recentProjects[0].project.name} was the most recently active project.`,
+              label: "Open project",
+              onPress: () => router.push(`/project/${encodeURIComponent(snapshot.recentProjects[0].project.id)}`),
+              tone: "secondary" as const,
+            }
+          : null;
 
   function toggleSection(sectionId: HomeSectionId) {
     if (!workspaceId) {
@@ -120,7 +162,6 @@ export default function HomeScreen() {
       <SectionTitle
         eyebrow="Home"
         title={workspaceName}
-        detail="A compact operations snapshot for current work, recent work, spend posture, and the next safe jump on mobile."
       />
 
       <WorkContextCard
@@ -137,7 +178,6 @@ export default function HomeScreen() {
             </ActionButton>
           </>
         }
-        detail="Home keeps workspace, current project, and the most relevant CLI lane visible before you move deeper."
         items={[
           {
             detail: workspaceId ?? "Switch or re-authenticate from More before continuing.",
@@ -161,6 +201,15 @@ export default function HomeScreen() {
             statusLabel: activeTerminal ? activeTerminal.status : "quiet",
             statusTone: activeTerminal ? (activeTerminal.status === "running" ? "warning" : "neutral") : "neutral",
             value: activeTerminal?.title ?? "No active tab",
+          },
+          {
+            detail: currentThread
+              ? `${currentThread.modelId} · updated ${formatRelativeTime(currentThread.updatedAt)}`
+              : "No recent thread selected yet.",
+            label: "Thread",
+            statusLabel: currentThread ? "ready" : "new",
+            statusTone: currentThread ? "primary" : "neutral",
+            value: currentThread?.title ?? "Start a new lane",
           },
         ]}
         title="Current context"
@@ -189,7 +238,41 @@ export default function HomeScreen() {
         </NoticeCard>
       ) : null}
 
-      <Card variant="subtle">
+      {primaryAction ? (
+        <Card>
+          <InlineRow>
+            <Heading level={3}>Return to work</Heading>
+            <Pill tone={primaryAction.tone === "danger" ? "danger" : "primary"}>next</Pill>
+          </InlineRow>
+          <Heading level={2}>{primaryAction.label}</Heading>
+          <Muted>{primaryAction.detail}</Muted>
+          <InlineRow>
+            <ActionButton onPress={primaryAction.onPress} tone={primaryAction.tone}>
+              {primaryAction.label}
+            </ActionButton>
+            {currentThread ? (
+              <ActionButton
+                onPress={() => router.push(`/(tabs)/chat?chatSessionId=${encodeURIComponent(currentThread.id)}`)}
+                tone="secondary"
+              >
+                Recent thread
+              </ActionButton>
+            ) : null}
+            {activeTerminal ? (
+              <ActionButton
+                onPress={() =>
+                  router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(activeTerminal.id)}`)
+                }
+                tone="secondary"
+              >
+                Recent CLI
+              </ActionButton>
+            ) : null}
+          </InlineRow>
+        </Card>
+      ) : null}
+
+      <Card compact variant="subtle">
         <InlineRow>
           <Pill tone={workspaceStatus === "active" ? "success" : "warning"}>{workspaceStatus}</Pill>
           <Pill tone={snapshot.counts.activeJobs > 0 ? "warning" : "neutral"}>
@@ -203,14 +286,16 @@ export default function HomeScreen() {
           ) : null}
         </InlineRow>
 
-        <Heading level={1}>{formatMoney(Math.max(usage.budgetRemainingCents, 0))} left today</Heading>
-        <Muted>
-          {snapshot.counts.activeJobs > 0
-            ? `${formatCompactNumber(snapshot.counts.activeJobs)} work item${snapshot.counts.activeJobs === 1 ? "" : "s"} still moving.`
-            : snapshot.counts.completedLast24h > 0
-              ? `${formatCompactNumber(snapshot.counts.completedLast24h)} item${snapshot.counts.completedLast24h === 1 ? "" : "s"} settled in the last 24 hours.`
-              : "No active background work right now."}
-        </Muted>
+        <InlineRow>
+          <Heading level={2}>{formatMoney(Math.max(usage.budgetRemainingCents, 0))} left</Heading>
+          <Muted>
+            {snapshot.counts.activeJobs > 0
+              ? `${formatCompactNumber(snapshot.counts.activeJobs)} active`
+              : snapshot.counts.completedLast24h > 0
+                ? `${formatCompactNumber(snapshot.counts.completedLast24h)} settled`
+                : "Idle"}
+          </Muted>
+        </InlineRow>
 
         <MetricGrid>
           <MetricCard
@@ -264,7 +349,7 @@ export default function HomeScreen() {
       <HomeSection
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "attention")}
         count={formatCompactNumber(snapshot.counts.alerts + snapshot.counts.failed + snapshot.counts.blocked)}
-        detail="Failures, policy blocks, queued work, and alerts stay near the top so the first screen explains what needs review."
+        detail="Blocked work, failed work, queue pressure, and alerts"
         onToggle={() => toggleSection("attention")}
         title="Needs attention"
       >
@@ -317,15 +402,19 @@ export default function HomeScreen() {
       <HomeSection
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "threads")}
         count={formatCompactNumber(snapshot.activeChatSessions.length)}
-        detail="Recent threads stay grouped here so a returning user can jump back into the right conversation without hunting."
+        detail="Recent active chats and conversation lanes"
         onToggle={() => toggleSection("threads")}
-        title="Active chats and threads"
+        title="Active chats"
       >
         {snapshot.activeChatSessions.map((chatSession) => (
           <ListRow
             key={chatSession.id}
             accessory={<Pill tone="primary">{chatSession.providerId}</Pill>}
-            detail={`${chatSession.modelId} · updated ${formatRelativeTime(chatSession.updatedAt)}`}
+            detail={[
+              chatSession.projectId ? projectsById.get(chatSession.projectId)?.name ?? "project" : "workspace",
+              chatSession.modelId,
+              `updated ${formatRelativeTime(chatSession.updatedAt)}`,
+            ].join(" · ")}
             onPress={() => router.push(`/(tabs)/chat?chatSessionId=${encodeURIComponent(chatSession.id)}`)}
             title={chatSession.title}
           />
@@ -340,15 +429,18 @@ export default function HomeScreen() {
       <HomeSection
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "cli")}
         count={formatCompactNumber(snapshot.recentTerminalSessions.length)}
-        detail="CLI sessions stay distinct from chats so you can resume direct command work without losing context."
+        detail="Active tabs, resumable tabs, and recent builds or deploys"
         onToggle={() => toggleSection("cli")}
-        title="CLI sessions and deployments"
+        title="CLI & deployments"
       >
         {snapshot.recentTerminalSessions.map((terminalSession) => (
           <ListRow
             key={terminalSession.id}
             accessory={<Pill tone={terminalSession.status === "running" ? "warning" : "neutral"}>{terminalSession.status}</Pill>}
-            detail={terminalSession.lastCommandAt ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}` : "No command yet"}
+            detail={[
+              terminalSession.projectId ? projectsById.get(terminalSession.projectId)?.name ?? "project" : "workspace",
+              terminalSession.lastCommandAt ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}` : "No command yet",
+            ].join(" · ")}
             onPress={() =>
               router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(terminalSession.id)}`)
             }
@@ -374,9 +466,9 @@ export default function HomeScreen() {
       <HomeSection
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "projects")}
         count={formatCompactNumber(snapshot.recentProjects.length)}
-        detail="Projects stay visible as recently touched work, but they no longer need to occupy a permanent top-level tab."
+        detail="Recently updated projects and their latest delivery posture"
         onToggle={() => toggleSection("projects")}
-        title="Recently updated projects"
+        title="Projects"
       >
         {snapshot.recentProjects.map(({ posture, project }) => (
           <ListRow
@@ -397,9 +489,9 @@ export default function HomeScreen() {
       <HomeSection
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "last_24h")}
         count={formatCompactNumber(snapshot.completedLast24h.length)}
-        detail="The last day of settled work stays summarized so Home feels like a real day-to-day workspace dashboard."
+        detail="Work completed or settled in the last 24 hours"
         onToggle={() => toggleSection("last_24h")}
-        title="Completed in the last 24 hours"
+        title="Completed last 24h"
       >
         {snapshot.completedLast24h.slice(0, 6).map((job) => (
           <ListRow

@@ -18,7 +18,10 @@ import {
   ProgressBar,
   Screen,
   SectionTitle,
+  useThemeStyles,
 } from "../../src/components/primitives";
+import { View, Text } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
 import {
@@ -664,80 +667,76 @@ export default function MoreScreen() {
     }
   }
 
+  const { tokens } = useThemeStyles();
+
   return (
     <Screen>
-      <SectionTitle
-        eyebrow="More"
-        title="Secondary actions"
-        detail="More keeps fast secondary access to Usage, Account, and Control Center while preserving truthful operator and billing boundaries."
-      />
+      <View style={{ flex: 1, justifyContent: "flex-end", alignItems: "flex-start", paddingBottom: 48 }}>
+        <Card compact variant="subtle">
+          <InlineRow>
+            <Heading level={3}>More</Heading>
+            <Pill tone="neutral">secondary hub</Pill>
+          </InlineRow>
+          <Muted>Usage, account, and operator controls stay compact here so the main shell can stay focused on work.</Muted>
+          <View style={{ gap: 10 }}>
+            {quickActions.map((action) => {
+              const iconName =
+                action.icon === "activity"
+                  ? "bar-chart-2"
+                  : action.icon === "shield"
+                    ? "shield"
+                    : "user";
+              const tone =
+                action.tone === "danger" ? "danger" : action.tone === "primary" ? "primary" : "secondary";
 
-      <Card variant="subtle">
-        <InlineRow>
-          <Pill tone={currentWorkspace?.status === "active" ? "success" : "warning"}>
-            {currentWorkspace?.status ?? "no workspace"}
-          </Pill>
-          <Pill tone="primary">{meQuery.data?.user.role ?? "user"}</Pill>
-          <Pill tone={health?.runtimeMode === "live" ? "success" : "warning"}>
-            {getRuntimeModeLabel(health?.runtimeMode ?? "mock")}
-          </Pill>
-        </InlineRow>
-        <Heading level={1}>{currentWorkspace?.name ?? "No workspace selected"}</Heading>
-        <Muted>{meQuery.data?.user.email ?? "Signed in"}</Muted>
-        <Muted>{getExecutionRuntimeDescription(health)}</Muted>
-        <MetricGrid>
-          <MetricCard label="Workspaces" tone="primary" value={formatCompactNumber(meQuery.data?.workspaces.length ?? 0)} />
-          <MetricCard label="Unread" tone={launcherUnreadCount > 0 ? "warning" : "success"} value={formatCompactNumber(launcherUnreadCount)} />
-          <MetricCard label="Spend today" tone="neutral" value={formatMoney(usageSummary?.settledCostCents ?? 0)} />
-        </MetricGrid>
-      </Card>
+              return (
+                <ListRow
+                  key={action.id}
+                  accessory={<Pill tone={action.tone}>{action.title}</Pill>}
+                  detail={action.detail}
+                  leading={<Feather name={iconName} size={16} color={tokens.textMuted} />}
+                  onPress={() => {
+                    if (action.id === "usage") {
+                      router.push("/(tabs)/usage");
+                      return;
+                    }
+                    if (action.id === "account") {
+                      setActivePanel("workspace");
+                      return;
+                    }
+                    if (action.id === "control_center") {
+                      setActivePanel("security");
+                    }
+                  }}
+                  title={action.title}
+                  trailing={
+                    <ActionButton
+                      onPress={() => {
+                        if (action.id === "usage") {
+                          router.push("/(tabs)/usage");
+                          return;
+                        }
+                        if (action.id === "account") {
+                          setActivePanel("workspace");
+                          return;
+                        }
+                        if (action.id === "control_center") {
+                          setActivePanel("security");
+                        }
+                      }}
+                      size="compact"
+                      tone={tone}
+                    >
+                      Open
+                    </ActionButton>
+                  }
+                />
+              );
+            })}
+          </View>
+        </Card>
+      </View>
 
-      <Card compact variant="subtle">
-        <Heading>Appearance</Heading>
-        <Muted>Theme switching stays here so the main work tabs do not repeat account and device controls.</Muted>
-        <ActionButton onPress={toggleTheme} size="compact" tone="secondary">
-          Theme: {labelForThemeMode(themeMode)}
-        </ActionButton>
-      </Card>
-
-      <Card>
-        <Heading>Quick actions</Heading>
-        <Muted>These are the secondary destinations that still need to stay close on mobile, without occupying permanent top-level tabs.</Muted>
-        {quickActions.map((action) => (
-          <ListRow
-            key={action.id}
-            accessory={<Pill tone={action.tone}>open</Pill>}
-            detail={action.detail}
-            onPress={() => {
-              if (action.id === "usage") {
-                router.push("/(tabs)/usage");
-                return;
-              }
-              if (action.id === "account") {
-                setActivePanel("workspace");
-                return;
-              }
-              setActivePanel("security");
-            }}
-            title={action.title}
-          />
-        ))}
-      </Card>
-
-      <Card compact>
-        <Heading>More tools</Heading>
-        <Muted>Activity, provider rollout, device delivery truth, and deeper security detail remain available as secondary lanes.</Muted>
-      </Card>
-
-      {laneOptions.map((lane) => (
-        <ListRow
-          key={lane.id}
-          accessory={<Pill tone={lane.accessoryTone}>{lane.accessoryLabel}</Pill>}
-          detail={lane.detail}
-          onPress={() => setActivePanel(lane.id)}
-          title={lane.title}
-        />
-      ))}
 
       <BottomCardModal
         actions={
@@ -877,6 +876,13 @@ export default function MoreScreen() {
         title="Workspace & account"
         visible={activePanel === "workspace"}
       >
+        <Card>
+          <Heading level={3}>Appearance</Heading>
+          <ActionButton onPress={toggleTheme} size="compact" tone="secondary">
+            Theme: {labelForThemeMode(themeMode)}
+          </ActionButton>
+        </Card>
+
         <Card>
           <Heading level={3}>Workspace and app</Heading>
           <Muted>Switch workspaces, keep startup calmness visible, and avoid scattering release or account actions across multiple tabs.</Muted>
