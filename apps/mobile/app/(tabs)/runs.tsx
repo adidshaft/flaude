@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, type Href, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -54,9 +54,11 @@ import { getActiveJobRefetchInterval, getJobsListRefetchInterval } from "../../s
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import {
+  buildRestorableSurfaceHref,
   resolveOpenTerminalSessionIds,
   resolveSelectedProjectId,
   resolveSelectedTerminalSessionId,
+  resolveTerminalRouteRestore,
 } from "../../src/lib/work-context";
 import { useSessionStore } from "../../src/state/session";
 import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
@@ -161,6 +163,7 @@ export default function RunsScreen() {
   const [sessionTitleDraft, setSessionTitleDraft] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const selectedProjectId = workContext.projectId;
+  const selectedTerminalJobId = workContext.terminalJobId;
   const selectedTerminalSessionId = workContext.terminalSessionId;
   const openTerminalSessionIds = workContext.terminalTabSessionIds;
 
@@ -259,60 +262,82 @@ export default function RunsScreen() {
   });
 
   useEffect(() => {
-    if (typeof params.terminalSessionId === "string" && params.terminalSessionId && workspaceId) {
-      setTerminalSessionId(workspaceId, params.terminalSessionId);
-      const nextOpenIds = resolveOpenTerminalSessionIds(
-        terminalSessionsQuery.data?.terminalSessions,
-        [...openTerminalSessionIds, params.terminalSessionId],
-        params.terminalSessionId,
-      );
-      setOpenTerminalSessionIds(workspaceId, nextOpenIds.length ? nextOpenIds : [...openTerminalSessionIds, params.terminalSessionId]);
-    }
-  }, [
-    openTerminalSessionIds,
-    params.terminalSessionId,
-    setOpenTerminalSessionIds,
-    setTerminalSessionId,
-    terminalSessionsQuery.data?.terminalSessions,
-    workspaceId,
-  ]);
-
-  useEffect(() => {
-    if (typeof params.projectId === "string" && params.projectId && workspaceId) {
-      setProjectId(workspaceId, params.projectId);
-    }
-  }, [params.projectId, setProjectId, workspaceId]);
-
-  useEffect(() => {
-    if (!workspaceId || !params.jobId || !jobsQuery.data?.jobs.length) {
+    if (!workspaceId) {
       return;
     }
 
-    const matchingJob = jobsQuery.data.jobs.find((job) => job.id === params.jobId);
-    if (!matchingJob) {
-      return;
+    const routeRestore = resolveTerminalRouteRestore({
+      jobs: jobsQuery.data?.jobs,
+      openTerminalSessionIds,
+      params: {
+        jobId: params.jobId,
+        projectId: params.projectId,
+        terminalSessionId: params.terminalSessionId,
+      },
+      terminalSessions: terminalSessionsQuery.data?.terminalSessions,
+    });
+
+    if (routeRestore.projectId && routeRestore.projectId !== selectedProjectId) {
+      setProjectId(workspaceId, routeRestore.projectId);
     }
 
-    setTerminalJobId(workspaceId, matchingJob.id);
-    if (matchingJob.terminalSessionId) {
-      setTerminalSessionId(workspaceId, matchingJob.terminalSessionId);
-      const nextOpenIds = resolveOpenTerminalSessionIds(
-        terminalSessionsQuery.data?.terminalSessions,
-        [...openTerminalSessionIds, matchingJob.terminalSessionId],
-        matchingJob.terminalSessionId,
-      );
+    if (routeRestore.terminalJobId && routeRestore.terminalJobId !== selectedTerminalJobId) {
+      setTerminalJobId(workspaceId, routeRestore.terminalJobId);
+    }
+
+    if (
+      routeRestore.terminalSessionId &&
+      routeRestore.terminalSessionId !== selectedTerminalSessionId
+    ) {
+      setTerminalSessionId(workspaceId, routeRestore.terminalSessionId);
+    }
+
+    const openIdsUnchanged =
+      routeRestore.openTerminalSessionIds.length === openTerminalSessionIds.length &&
+      routeRestore.openTerminalSessionIds.every((sessionId, index) => sessionId === openTerminalSessionIds[index]);
+    if (!openIdsUnchanged) {
       setOpenTerminalSessionIds(
         workspaceId,
-        nextOpenIds.length ? nextOpenIds : [...openTerminalSessionIds, matchingJob.terminalSessionId],
+        routeRestore.openTerminalSessionIds,
       );
     }
   }, [
     jobsQuery.data?.jobs,
     openTerminalSessionIds,
     params.jobId,
+    params.projectId,
+    params.terminalSessionId,
+    selectedProjectId,
+    selectedTerminalJobId,
+    selectedTerminalSessionId,
     setOpenTerminalSessionIds,
+    setProjectId,
     setTerminalJobId,
     setTerminalSessionId,
+    terminalSessionsQuery.data?.terminalSessions,
+    workspaceId,
+  ]);
+
+  useEffect(() => {
+    if (!workspaceId) {
+      return;
+    }
+
+    const nextOpenIds = resolveOpenTerminalSessionIds(
+      terminalSessionsQuery.data?.terminalSessions,
+      openTerminalSessionIds,
+      selectedTerminalSessionId,
+    );
+    const unchanged =
+      nextOpenIds.length === openTerminalSessionIds.length &&
+      nextOpenIds.every((sessionId, index) => sessionId === openTerminalSessionIds[index]);
+    if (!unchanged) {
+      setOpenTerminalSessionIds(workspaceId, nextOpenIds);
+    }
+  }, [
+    openTerminalSessionIds,
+    selectedTerminalSessionId,
+    setOpenTerminalSessionIds,
     terminalSessionsQuery.data?.terminalSessions,
     workspaceId,
   ]);
@@ -343,30 +368,6 @@ export default function RunsScreen() {
   }, [
     selectedTerminalSessionId,
     setTerminalSessionId,
-    terminalSessionsQuery.data?.terminalSessions,
-    workspaceId,
-  ]);
-
-  useEffect(() => {
-    if (!workspaceId) {
-      return;
-    }
-
-    const nextOpenIds = resolveOpenTerminalSessionIds(
-      terminalSessionsQuery.data?.terminalSessions,
-      openTerminalSessionIds,
-      selectedTerminalSessionId,
-    );
-    const unchanged =
-      nextOpenIds.length === openTerminalSessionIds.length &&
-      nextOpenIds.every((sessionId, index) => sessionId === openTerminalSessionIds[index]);
-    if (!unchanged) {
-      setOpenTerminalSessionIds(workspaceId, nextOpenIds);
-    }
-  }, [
-    openTerminalSessionIds,
-    selectedTerminalSessionId,
-    setOpenTerminalSessionIds,
     terminalSessionsQuery.data?.terminalSessions,
     workspaceId,
   ]);
@@ -928,15 +929,13 @@ export default function RunsScreen() {
                     : "Inspect this project and tell me what terminal command to run next.",
                 })
                 .then(() =>
-                  router.push({
-                    pathname: "/(tabs)/chat",
-                    params: {
-                      ...(activeJob?.id ? { jobId: activeJob.id } : {}),
-                      ...(sessionProject?.id ?? selectedProjectId
-                        ? { projectId: sessionProject?.id ?? selectedProjectId ?? undefined }
-                        : {}),
-                    },
-                  }),
+                  router.push(
+                    buildRestorableSurfaceHref(
+                      "chat",
+                      activeJob?.id ? { jobId: activeJob.id } : {},
+                      { projectId: sessionProject?.id ?? selectedProjectId ?? null },
+                    ) as Href,
+                  ),
                 );
             }}
             tone="secondary"

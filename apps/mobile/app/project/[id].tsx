@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, type Href, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Linking } from "react-native";
 import {
@@ -38,6 +38,7 @@ import {
 } from "../../src/lib/project-detail";
 import { getFreshnessState, getSurfaceErrorSummary } from "../../src/lib/surface-feedback";
 import { useScreenActive } from "../../src/lib/use-screen-active";
+import { buildRestorableSurfaceHref } from "../../src/lib/work-context";
 import { useSessionStore } from "../../src/state/session";
 import { useWorkContextStore } from "../../src/state/work-context";
 
@@ -294,10 +295,7 @@ export default function ProjectDetailScreen() {
           <>
             <ActionButton
               onPress={() =>
-                router.push({
-                  params: { projectId: params.id },
-                  pathname: "/(tabs)/chat",
-                })
+                router.push(buildRestorableSurfaceHref("chat", {}, { projectId: params.id }) as Href)
               }
               size="compact"
               tone="secondary"
@@ -306,10 +304,7 @@ export default function ProjectDetailScreen() {
             </ActionButton>
             <ActionButton
               onPress={() =>
-                router.push({
-                  params: { projectId: params.id },
-                  pathname: "/(tabs)/terminal",
-                })
+                router.push(buildRestorableSurfaceHref("terminal", {}, { projectId: params.id }) as Href)
               }
               size="compact"
               tone="secondary"
@@ -445,10 +440,13 @@ export default function ProjectDetailScreen() {
                       const response = await api.build(workspaceId, params.id, createNonce("build"));
                       setStatusMessage("Build queued. Opening terminal so you can follow logs and status.");
                       await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
-                      router.push({
-                        pathname: "/(tabs)/terminal",
-                        params: { jobId: response.job.id },
-                      });
+                      router.push(
+                        buildRestorableSurfaceHref(
+                          "terminal",
+                          { jobId: response.job.id },
+                          { projectId: params.id },
+                        ) as Href,
+                      );
                     } catch (error) {
                       setStatusMessage(getProjectActionMessage(error));
                     } finally {
@@ -472,10 +470,13 @@ export default function ProjectDetailScreen() {
                       const response = await api.deploy(workspaceId, params.id, createNonce("deploy"));
                       setStatusMessage("Deploy queued. Opening terminal so you can monitor the artifact flow.");
                       await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
-                      router.push({
-                        pathname: "/(tabs)/terminal",
-                        params: { jobId: response.job.id },
-                      });
+                      router.push(
+                        buildRestorableSurfaceHref(
+                          "terminal",
+                          { jobId: response.job.id },
+                          { projectId: params.id },
+                        ) as Href,
+                      );
                     } catch (error) {
                       setStatusMessage(getProjectActionMessage(error));
                     } finally {
@@ -512,10 +513,13 @@ export default function ProjectDetailScreen() {
             key={job.id}
             detail={`${job.type.replaceAll("_", " ")} · ${formatRelativeTime(job.createdAt)}`}
             onPress={() =>
-              router.push({
-                pathname: "/(tabs)/terminal",
-                params: { jobId: job.id },
-              })
+              router.push(
+                buildRestorableSurfaceHref(
+                  "terminal",
+                  { jobId: job.id },
+                  { projectId: params.id },
+                ) as Href,
+              )
             }
             title={job.status.replaceAll("_", " ")}
           />

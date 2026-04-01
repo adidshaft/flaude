@@ -123,6 +123,39 @@ Tests added:
 - draft-store coverage for empty-text thread-local model/mode persistence
 - project-location coverage for generic project-root/no-file state
 
+### Phase 71: Chat / Project / CLI cross-surface coherence
+
+Status: helper and navigation layer improved; larger `runs.tsx` screen cleanup still pending
+
+What changed:
+
+- added a shared terminal-route restore helper in [`apps/mobile/src/lib/work-context.ts`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/work-context.ts) so `jobId`, `terminalSessionId`, and `projectId` deep links restore more deterministically
+- switched key Chat, Projects, Project detail, and CLI jumps to [`buildRestorableSurfaceHref`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/work-context.ts) so project context carries more consistently across surfaces
+- tightened CLI restore behavior so job-linked sessions win without duplicating already-open terminal tabs
+
+Why it improved usability:
+
+- project-linked jumps feel more intentional instead of dropping users into a generic terminal lane
+- deep links are less likely to reopen duplicate terminal tabs or lose project scope on the way
+- the navigation story is cleaner because route construction is less scattered across screen files
+
+Edge cases found:
+
+- project context should be carried across Chat and CLI, but never forged when a surface truly has no project anchor
+- terminal-session route params sometimes arrive before terminal-session lists, so restore logic needs a temporary optimistic hold without turning stale ids into permanent tabs
+- `runs.tsx` still owns too much screen logic even after the restore helper extraction
+
+Deferred:
+
+- route-level rendered tests for Chat and CLI restoration
+- further breakup of [`apps/mobile/app/(tabs)/runs.tsx`](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/runs.tsx)
+- additional continuity polish around background restore and notification-driven entry
+
+Tests added:
+
+- work-context coverage for job/session route restore precedence
+- work-context coverage for non-duplicating tab restore and optimistic session preservation while lists are still loading
+
 ### Phases 71-75: Cross-surface audit, production hardening, and final truth pass
 
 Status: completed through verification and documentation alignment
@@ -130,6 +163,7 @@ Status: completed through verification and documentation alignment
 What changed:
 
 - re-audited route and restore behavior against [`apps/mobile/src/lib/work-context.ts`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/work-context.ts) and [`apps/mobile/src/lib/notification-routing.ts`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/notification-routing.ts)
+- moved more chat/project/terminal jumps onto shared restorable href helpers and centralized terminal route restore state in [`apps/mobile/src/lib/work-context.ts`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/work-context.ts)
 - confirmed the current canonical surface model still matches the intended product shell instead of drifting back toward hidden tabs or remote-desktop framing
 - updated [`docs/CHAT_RENDERING_MODEL.md`](/Users/amanpandey/projects/flaude/docs/CHAT_RENDERING_MODEL.md), [`docs/PROJECT_WORKING_DIRECTORY_MODEL.md`](/Users/amanpandey/projects/flaude/docs/PROJECT_WORKING_DIRECTORY_MODEL.md), [`docs/TESTING.md`](/Users/amanpandey/projects/flaude/docs/TESTING.md), [`docs/UX_BACKLOG.md`](/Users/amanpandey/projects/flaude/docs/UX_BACKLOG.md), and [`docs/EDGE_CASE_REGISTER.md`](/Users/amanpandey/projects/flaude/docs/EDGE_CASE_REGISTER.md) to reflect the shipped compose/rendering/project-scope behavior
 - reran full repo verification on the current branch head
@@ -137,6 +171,7 @@ What changed:
 Why it improved usability:
 
 - the product story is now tighter: Chat, Project detail, Projects, and restore flows all point at the same mobile-first workspace model
+- terminal deep links and follow-up jumps now share one restore path instead of duplicating route-state glue inside the terminal screen
 - the backlog no longer overstates issues that were already addressed in the compose/rendering/project-scope push
 - the remaining risks are now mostly practical ones: device QA, heavy-workspace density, CLI/Home first-screen focus, and the lack of rendered mobile screen tests
 

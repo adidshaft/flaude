@@ -28,6 +28,17 @@ type TerminalSessionLike = Pick<ApiTerminalSession, "id" | "status" | "updatedAt
 
 type RouteParams = Record<string, string | null | undefined>;
 
+type TerminalRouteRestoreInput = {
+  jobs: ApiJob[] | null | undefined;
+  openTerminalSessionIds: string[] | null | undefined;
+  params: {
+    jobId?: string | null;
+    projectId?: string | null;
+    terminalSessionId?: string | null;
+  };
+  terminalSessions: TerminalSessionLike[] | null | undefined;
+};
+
 export const emptyWorkspaceSelection: WorkspaceSelectionRecord = {
   activeJobId: null,
   chatSessionId: null,
@@ -83,6 +94,15 @@ function normalizeHref(href: string): string | null {
   }
 
   return `${url.pathname}${url.search}`;
+}
+
+function normalizeRouteParamValue(value: string | null | undefined) {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 export function resolveSelectedProjectId(
@@ -188,6 +208,40 @@ export function resolveOpenTerminalSessionIds(
     normalizedOpenIds.unshift(selectedTerminalSessionId);
   }
   return normalizedOpenIds;
+}
+
+export function resolveTerminalRouteRestore(input: TerminalRouteRestoreInput) {
+  const projectId = normalizeRouteParamValue(input.params.projectId);
+  const routeJobId = normalizeRouteParamValue(input.params.jobId);
+  const routeTerminalSessionId = normalizeRouteParamValue(input.params.terminalSessionId);
+  const matchingJob = routeJobId
+    ? (input.jobs ?? []).find((job) => job.id === routeJobId) ?? null
+    : null;
+  const terminalSessionId = matchingJob?.terminalSessionId ?? routeTerminalSessionId;
+  const seededOpenIds = Array.from(
+    new Set(
+      [
+        ...(terminalSessionId ? [terminalSessionId] : []),
+        ...(input.openTerminalSessionIds ?? []),
+      ].filter(Boolean),
+    ),
+  );
+  const openTerminalSessionIds = terminalSessionId
+    ? input.terminalSessions?.length
+      ? resolveOpenTerminalSessionIds(
+          input.terminalSessions,
+          seededOpenIds,
+          terminalSessionId,
+        )
+      : seededOpenIds
+    : resolveOpenTerminalSessionIds(input.terminalSessions, input.openTerminalSessionIds, null);
+
+  return {
+    openTerminalSessionIds,
+    projectId,
+    terminalJobId: matchingJob?.id ?? null,
+    terminalSessionId,
+  };
 }
 
 export function getProjectIdForChatSession(

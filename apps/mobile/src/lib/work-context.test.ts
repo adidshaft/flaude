@@ -13,6 +13,7 @@ import {
   resolveSelectedTerminalJobId,
   resolveSelectedTerminalSessionId,
   resolveSurfaceFromHref,
+  resolveTerminalRouteRestore,
 } from "./work-context";
 
 const jobs = [
@@ -93,6 +94,53 @@ describe("work context helpers", () => {
         "terminal_2",
       ),
     ).toEqual(["terminal_2", "terminal_1"]);
+  });
+
+  it("restores terminal deep links without duplicating an already-open tab", () => {
+    expect(
+      resolveTerminalRouteRestore({
+        jobs: [
+          {
+            id: "job_1",
+            status: "running",
+            terminalSessionId: "terminal_2",
+          },
+        ] as ApiJob[],
+        openTerminalSessionIds: ["terminal_2", "terminal_1"],
+        params: {
+          jobId: "job_1",
+          projectId: "project_1",
+          terminalSessionId: "terminal_2",
+        },
+        terminalSessions: [
+          { id: "terminal_1", status: "idle", updatedAt: "2026-04-01T08:00:00.000Z" },
+          { id: "terminal_2", status: "running", updatedAt: "2026-04-01T09:00:00.000Z" },
+        ],
+      }),
+    ).toEqual({
+      openTerminalSessionIds: ["terminal_2", "terminal_1"],
+      projectId: "project_1",
+      terminalJobId: "job_1",
+      terminalSessionId: "terminal_2",
+    });
+  });
+
+  it("keeps a requested terminal tab visible until sessions finish loading", () => {
+    expect(
+      resolveTerminalRouteRestore({
+        jobs: [],
+        openTerminalSessionIds: ["terminal_1"],
+        params: {
+          terminalSessionId: "terminal_2",
+        },
+        terminalSessions: [],
+      }),
+    ).toEqual({
+      openTerminalSessionIds: ["terminal_2", "terminal_1"],
+      projectId: null,
+      terminalJobId: null,
+      terminalSessionId: "terminal_2",
+    });
   });
 
   it("maps legacy runs routes into terminal routes", () => {

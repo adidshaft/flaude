@@ -63,6 +63,7 @@ This cycle should bias toward helper coverage for new truth models plus UI-state
 - Project to Chat and Project to CLI actions preserve the intended project anchor
 - deep links and restore helpers do not silently swap project, thread, or terminal context
 - compatibility routes still resolve to the canonical visible shell without duplicating tabs
+- terminal restore helpers keep `jobId` / `terminalSessionId` precedence deterministic even when session lists load after the route params
 
 ### CLI
 

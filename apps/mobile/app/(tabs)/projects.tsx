@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import {
   ActionButton,
   Card,
@@ -28,7 +28,7 @@ import {
 } from "../../src/lib/project-detail";
 import { filterProjects } from "../../src/lib/project";
 import { useScreenActive } from "../../src/lib/use-screen-active";
-import { resolveSelectedProjectId } from "../../src/lib/work-context";
+import { buildRestorableSurfaceHref, resolveSelectedProjectId } from "../../src/lib/work-context";
 import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
 import { useSessionStore } from "../../src/state/session";
 
@@ -167,10 +167,13 @@ export default function ProjectsScreen() {
                   </ActionButton>
                   <ActionButton
                     onPress={() =>
-                      router.push({
-                        pathname: "/(tabs)/chat",
-                        params: selectedProject ? { projectId: selectedProject.id } : {},
-                      })
+                      router.push(
+                        buildRestorableSurfaceHref(
+                          "chat",
+                          {},
+                          { projectId: selectedProject?.id ?? null },
+                        ) as Href,
+                      )
                     }
                     size="compact"
                     tone="secondary"
@@ -179,10 +182,13 @@ export default function ProjectsScreen() {
                   </ActionButton>
                   <ActionButton
                     onPress={() =>
-                      router.push({
-                        pathname: "/(tabs)/terminal",
-                        params: selectedProject ? { projectId: selectedProject.id } : {},
-                      })
+                      router.push(
+                        buildRestorableSurfaceHref(
+                          "terminal",
+                          {},
+                          { projectId: selectedProject?.id ?? null },
+                        ) as Href,
+                      )
                     }
                     size="compact"
                     tone="secondary"

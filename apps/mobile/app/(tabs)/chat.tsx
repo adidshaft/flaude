@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, type Href, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
@@ -83,6 +83,7 @@ import { getActiveJobRefetchInterval, getJobsListRefetchInterval, shouldFetchDet
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import {
+  buildRestorableSurfaceHref,
   getProjectIdForChatSession,
   resolveSelectedChatSessionId,
   resolveSelectedProjectId,
@@ -643,10 +644,9 @@ export default function ChatScreen() {
 
   function openLinkedTerminal() {
     if (linkedTerminalResolution.kind === "none") {
-      router.push({
-        pathname: "/(tabs)/terminal",
-        params: selectedProject?.id ? { projectId: selectedProject.id } : {},
-      });
+      router.push(
+        buildRestorableSurfaceHref("terminal", {}, { projectId: selectedProject?.id ?? null }) as Href,
+      );
       return;
     }
 
@@ -655,7 +655,13 @@ export default function ChatScreen() {
       return;
     }
 
-    router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(linkedTerminalResolution.session.id)}`);
+    router.push(
+      buildRestorableSurfaceHref(
+        "terminal",
+        { terminalSessionId: linkedTerminalResolution.session.id },
+        { projectId: selectedProject?.id ?? null },
+      ) as Href,
+    );
   }
 
   return (
@@ -773,7 +779,14 @@ export default function ChatScreen() {
                   ? [
                       {
                         label: "Deployment",
-                        onPress: () => router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(recentDeployments[0].id)}`),
+                        onPress: () =>
+                          router.push(
+                            buildRestorableSurfaceHref(
+                              "terminal",
+                              { jobId: recentDeployments[0].id },
+                              { projectId: selectedProject?.id ?? null },
+                            ) as Href,
+                          ),
                         tone: getJobStatusTone(recentDeployments[0].status),
                         value: recentDeployments[0].type,
                       },
@@ -965,7 +978,13 @@ export default function ChatScreen() {
                     accessory={<Pill tone={terminalSession.status === "running" ? "warning" : "neutral"}>{terminalSession.status}</Pill>}
                     detail={terminalSession.lastCommandAt ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}` : "Ready for a command"}
                     onPress={() =>
-                      router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(terminalSession.id)}`)
+                      router.push(
+                        buildRestorableSurfaceHref(
+                          "terminal",
+                          { terminalSessionId: terminalSession.id },
+                          { projectId: selectedProject?.id ?? null },
+                        ) as Href,
+                      )
                     }
                     title={`Open ${terminalSession.title}`}
                   />
@@ -1040,7 +1059,13 @@ export default function ChatScreen() {
         onClose={() => setShowLinkedTerminalSelector(false)}
         onSelect={(terminalSessionId) => {
           setShowLinkedTerminalSelector(false);
-          router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(terminalSessionId)}`);
+          router.push(
+            buildRestorableSurfaceHref(
+              "terminal",
+              { terminalSessionId },
+              { projectId: selectedProject?.id ?? null },
+            ) as Href,
+          );
         }}
         options={linkedTerminalSessions.map((terminalSession) => ({
           detail: terminalSession.lastCommandAt
