@@ -11,7 +11,7 @@ describe("more quick actions", () => {
       workspaceStatus: "active",
     });
 
-    expect(actions.map((action) => action.id)).toEqual(["usage", "account"]);
+    expect(actions.map((action) => action.id)).toEqual(["usage", "support", "account"]);
   });
 
   it("only shows control center when the user can access operator controls", () => {
@@ -23,6 +23,7 @@ describe("more quick actions", () => {
       workspaceStatus: "active",
     });
 
-    expect(actions[2]).toMatchObject({ id: "control_center", tone: "warning" });
+    expect(actions[2]).toMatchObject({ id: "account" });
+    expect(actions[3]).toMatchObject({ id: "control_center", tone: "warning" });
   });
 });

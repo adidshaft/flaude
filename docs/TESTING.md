@@ -10,25 +10,26 @@ pnpm test
 pnpm build
 ```
 
-## Backend Hardening Focus
+## Launch Readiness Focus
 
-This cycle shifts the testing emphasis from mobile UX polish toward backend truth, runtime durability, and failure handling.
+This cycle shifts the testing emphasis from feature completeness to activation, beta trust, and launch truth.
 
 New regression priorities:
 
-- execution policy enforcement and fail-closed behavior
-- adapter-versus-executor truth
-- terminal session lifecycle, replay ordering, duplicate submission, cancel, and reconnect behavior
-- project-aware runtime attribution and working-directory truth
-- build/deploy project-type routing and unsupported-path handling
-- budget enforcement, reversal, retry, and settlement behavior under concurrency
-- observability and audit-event coverage for failures, policy denials, and runtime-path decisions
-- monetization coverage for plans, entitlements, credit-balance enforcement, and billing-state UI truth
+- first-run sign-in, invite, and workspace-selection behavior
+- BYOK setup, managed-live eligibility, and posture truth
+- empty states and first-value routes in Home, Chat, CLI, Projects, and Usage
+- invite-only, restricted, suspended, and revoked access-state handling
+- support and feedback discoverability from the main shell
+- rendered mobile screen evidence for narrow-width and restore-heavy flows
+- activation funnel measurement and launch-readiness truth in docs
 
 Current frontend gap:
 
-- `apps/mobile` is still relying on Vitest helper coverage only; there is not yet a React Native rendered screen-test harness protecting route-level open/close/restore behavior
-- until that harness exists, any stateful mobile interaction change should prefer extracting more pure helpers and documenting the remaining route-risk explicitly
+- `apps/mobile` still relies on helper coverage for most stateful flows
+- there is not yet a broad rendered screen-test harness protecting route-level open/close/restore behavior across onboarding and access states
+- until that harness exists, any onboarding, support, or access-state change should prefer compact helpers, explicit empty states, and doc updates that match the UI truth
+- the strongest truthful alternative today is helper coverage for launch posture, support briefs, empty states, and restore logic, plus narrow phone-width manual passes for the key surfaces
 
 Current automated posture:
 
@@ -36,12 +37,16 @@ Current automated posture:
 - transcript helpers cover file/action extraction, command extraction, diff detection, result highlights, and plain-prose fallback
 - draft-store helpers cover thread-local model/mode persistence, empty-text draft restores, and project draft sanitization
 - project-detail helpers cover project-root, selected-path, and command-focus truth without claiming a persistent shell cwd
+- usage helpers cover settled-versus-pending truth, plan posture, and upgrade-path copy
+- support helpers cover the prefilled beta issue brief and mailto/share draft behavior used by the More support lane
+- more-quick-actions helpers cover the support lane alongside usage, account, and control-center visibility
+- onboarding and beta-access helpers should be added or expanded alongside any activation work
 
-## Backend Hardening Coverage
+## Current Coverage
 
-The current backend evidence already covers important pieces of the runtime model, but it is not yet a full production-hardening suite.
+The repository already covers important truth models, but launch-readiness still needs more direct evidence around activation and access-state behavior.
 
-### Current backend coverage
+### Current backend and mobile coverage
 
 - `packages/security/src/index.test.ts`
   command classification
@@ -71,6 +76,7 @@ The current backend evidence already covers important pieces of the runtime mode
   repeated blocked-command aggregation
   request-id surfacing on blocked-policy responses
   usage-entry-to-job attribution and unsupported project-type routing
+- mobile helper tests already cover release posture, provider readiness, usage truth, workspace billing controls, notification routing, and several transcript and project-scope helpers
 - `apps/api/src/server.realtime.test.ts`
   realtime subscription authorization
   cursor-based replay after reconnect
@@ -94,53 +100,40 @@ The current backend evidence already covers important pieces of the runtime mode
   risk-event payload persistence
   risk-event aggregation and newest-first active sorting
 
-### Backend hardening gaps for this cycle
+### Gaps for this cycle
 
-- execution policy escape attempts beyond current command-pattern coverage
-- duplicate settlement races under failure or retry beyond the current same-key route collapse coverage
-- event sequencing under heavier concurrent writer pressure than the current retry-backed tests cover
-- reconnect-storm and replay-storm behavior beyond the current multi-socket backlog replay proof
-- cancellation races across API, worker, DB lease, and sandbox service
-- output flood and log truncation behavior at scale beyond the current suppression/truncation guards
-- operator-facing observability and audit-event expectations above the current request-scoped envelope
+- first-run onboarding and beta-access state coverage in mobile helper tests
+- invite-to-activation funnel coverage for sign-in, workspace selection, and posture explanation
+- empty-state and first-value route coverage for core mobile surfaces
+- support and feedback flow coverage where the UI exposes triage entry points
+- rendered screen coverage for narrow-width behavior and restore-heavy flows
+- launch-readiness doc alignment for RC checklist and activation funnel
 
-### Required tests for phases 77 through 85
+### Required tests for phases 96 through 105
 
-- execution policy tests
-- interpreter escape tests
-- blocked-command abuse tests
-- session lifecycle tests
-- replay ordering tests
-- duplicate-submit tests
-- cancel/reconnect tests
-- project-runtime attribution tests
-- root/path attribution tests
-- project-type routing tests
-- unsupported build/deploy path tests
-- budget race tests
-- retry/reversal tests
-- concurrent runtime cost tests
-- audit event tests
-- chaos-style failure tests where practical
+- onboarding state tests
+- first-run navigation tests
+- invite and beta-access state tests
+- BYOK setup and provider-eligibility tests
+- empty-state and first-action routing tests
+- support and feedback flow tests
+- gated-state and suspension tests
+- rendered screen tests where feasible
+- activation funnel truth tests
+- RC checklist regression tests for launch-posture copy
 
-Backend posture to expand in this cycle:
+Posture to expand in this cycle:
 
-- `packages/security` policy classification and blocked-command coverage
-- `packages/execution` local-versus-managed runtime tests, cancel behavior, and manifest truth
-- `apps/sandbox` remote execution restart/input/cleanup coverage
-- `packages/db` job lease, remote-execution journal, idempotency, and usage-ledger race coverage
-- `packages/orchestrator` command/build/deploy lifecycle and failure-path coverage
-- `apps/api` route-level contract tests for runs, terminal commands, cancel/input flows, budgets, and unsupported build/deploy paths
+- `apps/mobile` onboarding, beta-access, empty-state, support, and activation coverage
+- `apps/api` truth endpoints that power workspace posture, provider readiness, and gated-state UX
+- docs that reflect the current launch posture without implying public launch or in-app billing
 
-New backend assertions added in this pass should keep covering:
+New assertions added in this pass should keep covering:
 
-- quota forecasting with `settled actual + pending estimate` math instead of `max(estimated, settled)` shortcuts
-- usage-ledger attribution from estimate creation through job enqueue and final settlement
-- terminal-state settlement monotonicity so late retries cannot overwrite a prior settled or reversed outcome
-- request-scoped audit context and policy metadata surviving API, worker, DB, and risk-event paths
-- event replay ordering and concurrent append retry behavior staying monotonic for covered entities
-- public API job/event contracts staying sanitized so screens do not regress back to raw backend payload leakage
-- admin workspace audit-event filters staying bounded, correctly scoped, and operator-readable
+- activation and beta-gating copy staying truthful across onboarding, More, Usage, and support surfaces
+- empty states staying compact while still giving the user a first useful action
+- RC and beta docs staying aligned with the actual product posture
+- rendered mobile routes staying stable enough that helper-only coverage is not the only evidence
 
 ## Monetization Coverage
 
@@ -166,10 +159,12 @@ Manual checks should confirm:
 - `past_due`, `restricted`, and `suspended` copy stays distinct across admin and mobile surfaces
 - launch-stage and upgrade-path labels stay visible on mobile when billing data is present
 - mobile billing notices explain both consequence and next allowed action without implying checkout in the app
+- beta-access copy does not drift into consumer-launch language
+- setup and activation copy explains BYOK without implying free or unlimited usage
 
 ## Regression Focus
 
-This cycle should bias toward helper coverage for new truth models plus UI-state coverage where the interaction becomes more coupled or easier to regress.
+This cycle should bias toward helper coverage for launch-truth models plus UI-state coverage where the interaction becomes more coupled or easier to regress.
 
 ### Home
 
@@ -220,8 +215,17 @@ This cycle should bias toward helper coverage for new truth models plus UI-state
 ### More
 
 - visible quick actions remain `Usage`, `Account`, and role-aware `Control Center`
+- `More` also keeps a lightweight `Support` lane available for beta feedback and issue reporting
 - unauthorized users do not see operator-only affordances
 - quick-action copy does not imply in-app billing or unsupported admin actions
+
+### Onboarding and Access
+
+- first-run sign-in is short and understandable
+- workspace selection is obvious and recoverable
+- invite-only, restricted, suspended, and revoked states remain distinct
+- BYOK setup explains what it enables and what it does not
+- support and feedback entry points stay discoverable from the main shell, especially through `More`
 
 ### Resilience
 
@@ -237,6 +241,14 @@ This cycle should bias toward helper coverage for new truth models plus UI-state
 - project-root / working-directory labels still make sense when hopping between project detail, chat, and terminal
 - richer chat artifact rendering does not make the first screenful feel crowded or card-heavy
 
+### Launch Readiness
+
+- activation funnels still land on a meaningful first action
+- RC copy stays aligned with the beta-companion posture
+- empty states lead to value rather than dead ends
+- beta and restricted states feel intentional, not broken
+- screen-level evidence exists for the flows most likely to regress
+
 ## Manual Mobile Pass
 
 Verify these flows on a phone-sized screen:
@@ -251,14 +263,15 @@ Verify these flows on a phone-sized screen:
 8. Start a new terminal tab from `CLI`.
 9. Resume, rename, archive, and reopen CLI sessions without losing clarity.
 10. Open `Usage`, `Account`, and `Control Center` from `More` with the correct role-aware visibility.
-11. Reopen the app after backgrounding and confirm Home, Chat, and CLI restore useful prior context.
-12. Start a longer chat turn and confirm the compose experience can expand without losing the visible context row, control state, or exit path.
-13. Close focused compose and confirm the full draft is still present in the compact composer.
-14. Change model and mode in one thread, open focused compose, close it, and confirm those controls still match the thread.
-15. Review a structured assistant response and confirm any file references, commands, or work summaries are tied to visible project/job/session truth instead of implied hidden work.
-16. Open a project, jump to terminal, then return to chat and confirm the project-root / working-directory story still feels like one shared context.
-17. Deep-link into chat, project, and CLI routes and confirm the restored context still matches the visible project, thread, and session selection.
-18. Verify that denser rendering still leaves the first screenful calm and readable.
+11. Open `Support` from `More` and confirm the prefilled issue brief is available without exposing secrets.
+12. Reopen the app after backgrounding and confirm Home, Chat, and CLI restore useful prior context.
+13. Start a longer chat turn and confirm the compose experience can expand without losing the visible context row, control state, or exit path.
+14. Close focused compose and confirm the full draft is still present in the compact composer.
+15. Change model and mode in one thread, open focused compose, close it, and confirm those controls still match the thread.
+16. Review a structured assistant response and confirm any file references, commands, or work summaries are tied to visible project/job/session truth instead of implied hidden work.
+17. Open a project, jump to terminal, then return to chat and confirm the project-root / working-directory story still feels like one shared context.
+18. Deep-link into chat, project, and CLI routes and confirm the restored context still matches the visible project, thread, and session selection.
+19. Verify that denser rendering still leaves the first screenful calm and readable.
 
 ## Truth Checks
 

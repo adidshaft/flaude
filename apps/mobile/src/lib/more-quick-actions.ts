@@ -2,8 +2,8 @@ type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 
 export type MoreQuickAction = {
   detail: string;
-  icon: "activity" | "shield" | "user";
-  id: "account" | "control_center" | "usage";
+  icon: "activity" | "life-buoy" | "shield" | "user";
+  id: "account" | "control_center" | "support" | "usage";
   title: string;
   tone: Tone;
 };
@@ -25,6 +25,16 @@ export function buildMoreQuickActions(input: {
       id: "usage",
       title: "Usage",
       tone: input.unreadCount > 0 ? "warning" : "primary",
+    },
+    {
+      detail:
+        input.workspaceStatus === "suspended"
+          ? "Report launch blockers or workspace confusion with a prefilled beta issue brief."
+          : "Report bugs, share beta feedback, or capture confusing states with a prefilled issue brief.",
+      icon: "life-buoy",
+      id: "support",
+      title: "Support",
+      tone: input.riskEventCount > 0 ? "warning" : "neutral",
     },
     {
       detail:

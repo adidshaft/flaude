@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
+import { Linking, Share, Text, View } from "react-native";
 import {
   ActionButton,
   BottomCardModal,
@@ -20,7 +21,6 @@ import {
   SectionTitle,
   useThemeStyles,
 } from "../../src/components/primitives";
-import { View, Text } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatMoney, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
@@ -77,6 +77,14 @@ import {
   getReleasePostureConstraints,
   getReleasePostureSummary,
 } from "../../src/lib/release-posture";
+import { getWorkspaceAccessBanner } from "../../src/lib/access-states";
+import {
+  buildSupportIssueBrief,
+  buildSupportIssueMailtoUrl,
+  getSupportPostureDetail,
+  getSupportPostureLabel,
+  getSupportPostureSummary,
+} from "../../src/lib/support-and-feedback";
 import { buildMoreQuickActions } from "../../src/lib/more-quick-actions";
 import {
   assessStartupTiming,
@@ -207,7 +215,7 @@ export default function MoreScreen() {
   const themeMode = useThemeStore((state) => state.mode);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
 
-  const [activePanel, setActivePanel] = useState<MoreLane | null>(null);
+  const [activePanel, setActivePanel] = useState<MoreLane | "support" | null>(null);
   const [stepUpPassword, setStepUpPassword] = useState("");
   const [providerLabel, setProviderLabel] = useState("Workspace OpenAI Key");
   const [providerId, setProviderId] = useState("openai");
@@ -223,6 +231,7 @@ export default function MoreScreen() {
   const [workspaceStatus, setWorkspaceStatus] = useState<"active" | "suspended">("active");
   const [stepUpMessage, setStepUpMessage] = useState<string | null>(null);
   const [adminMessage, setAdminMessage] = useState<string | null>(null);
+  const [supportMessage, setSupportMessage] = useState<string | null>(null);
   const [savingControls, setSavingControls] = useState(false);
   const [showRiskHistory, setShowRiskHistory] = useState(false);
   const [selectedRiskEventId, setSelectedRiskEventId] = useState<string | null>(null);
@@ -348,6 +357,11 @@ export default function MoreScreen() {
 
   const currentWorkspace =
     meQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId) ?? null;
+  const accessBanner = getWorkspaceAccessBanner({
+    billingStatus: adminWorkspaceQuery.data?.workspace.billingStatus ?? null,
+    planId: adminWorkspaceQuery.data?.workspace.planId ?? currentWorkspace?.planId ?? null,
+    status: adminWorkspaceQuery.data?.workspace.status ?? currentWorkspace?.status ?? null,
+  });
   const otherWorkspaces = useMemo(
     () => (meQuery.data?.workspaces ?? []).filter((workspace) => workspace.id !== workspaceId),
     [meQuery.data?.workspaces, workspaceId],
@@ -365,6 +379,7 @@ export default function MoreScreen() {
   const usageSummary = overviewQuery.data?.usageSummary ?? null;
   const jobs = jobsQuery.data?.jobs ?? [];
   const finishedJobs = jobs.filter((job) => ["succeeded", "failed", "canceled", "timed_out", "blocked_by_policy"].includes(job.status));
+  const launcherUnreadCount = overviewQuery.data?.notifications.length ?? 0;
   const inboxNotifications = useMemo(
     () => sortInboxNotifications(notificationsQuery.data?.notifications ?? []),
     [notificationsQuery.data?.notifications],
@@ -391,9 +406,39 @@ export default function MoreScreen() {
     currentDevice: currentDeviceRecord,
     localState: notificationRegistration,
   });
+  const supportIssueContext = useMemo(
+    () =>
+      ({
+        billingChannelLabel: getBillingChannelLabel(),
+        currentWorkspaceBillingStatus: adminWorkspaceQuery.data?.workspace.billingStatus ?? null,
+        currentWorkspaceId: workspaceId,
+        currentWorkspaceName: currentWorkspace?.name ?? overviewQuery.data?.workspace.name ?? null,
+        currentWorkspacePlanId: adminWorkspaceQuery.data?.workspace.planId ?? null,
+        currentWorkspaceStatus: overviewQuery.data?.workspace.status ?? null,
+        deviceId,
+        notificationRegistrationStatus: effectiveNotificationRegistration.status,
+        releaseChannelLabel: getReleaseChannelLabel(),
+        runtimeModeLabel: getRuntimeModeLabel(runtimeMode),
+        riskEventCount: riskEvents.length,
+        screenLabel: "More",
+        unreadCount: launcherUnreadCount,
+      }) as const,
+    [
+      adminWorkspaceQuery.data?.workspace.billingStatus,
+      adminWorkspaceQuery.data?.workspace.planId,
+      currentWorkspace?.name,
+      deviceId,
+      effectiveNotificationRegistration.status,
+      launcherUnreadCount,
+      overviewQuery.data?.workspace.name,
+      overviewQuery.data?.workspace.status,
+      riskEvents.length,
+      runtimeMode,
+      workspaceId,
+    ],
+  );
   const selectedRiskEvent =
     riskEvents.find((event) => event.id === selectedRiskEventId) ?? riskEvents[0] ?? null;
-  const launcherUnreadCount = overviewQuery.data?.notifications.length ?? 0;
   const activityErrorSummary =
     notificationsQuery.error != null
       ? getSurfaceErrorSummary(notificationsQuery.error)
@@ -626,6 +671,32 @@ export default function MoreScreen() {
     router.replace("/sign-in");
   }
 
+  async function openSupportMailDraft() {
+    setSupportMessage(null);
+
+    try {
+      const href = buildSupportIssueMailtoUrl(supportIssueContext);
+      await Linking.openURL(href);
+      setSupportMessage("Support draft opened with the current beta context.");
+    } catch (error) {
+      setSupportMessage(error instanceof Error ? error.message : "Unable to open the support draft.");
+    }
+  }
+
+  async function shareSupportBrief() {
+    setSupportMessage(null);
+
+    try {
+      await Share.share({
+        message: buildSupportIssueBrief(supportIssueContext),
+        title: "Flaude beta support brief",
+      });
+      setSupportMessage("Support brief is ready to send or paste into your beta ticket.");
+    } catch (error) {
+      setSupportMessage(error instanceof Error ? error.message : "Unable to share the support brief.");
+    }
+  }
+
   async function switchWorkspace(nextWorkspaceId: string) {
     if (!nextWorkspaceId || nextWorkspaceId === workspaceId) {
       return;
@@ -754,6 +825,8 @@ export default function MoreScreen() {
               const iconName =
                 action.icon === "activity"
                   ? "bar-chart-2"
+                  : action.icon === "life-buoy"
+                    ? "life-buoy"
                   : action.icon === "shield"
                     ? "shield"
                     : "user";
@@ -775,6 +848,10 @@ export default function MoreScreen() {
                       setActivePanel("workspace");
                       return;
                     }
+                    if (action.id === "support") {
+                      setActivePanel("support");
+                      return;
+                    }
                     if (action.id === "control_center") {
                       setActivePanel("security");
                     }
@@ -789,6 +866,10 @@ export default function MoreScreen() {
                         }
                         if (action.id === "account") {
                           setActivePanel("workspace");
+                          return;
+                        }
+                        if (action.id === "support") {
+                          setActivePanel("support");
                           return;
                         }
                         if (action.id === "control_center") {
@@ -806,6 +887,20 @@ export default function MoreScreen() {
             })}
           </View>
         </Card>
+
+        {accessBanner ? (
+          <NoticeCard
+            action={
+              <ActionButton onPress={() => setActivePanel("workspace")} size="compact" tone="secondary">
+                {accessBanner.actionLabel}
+              </ActionButton>
+            }
+            title={accessBanner.title}
+            tone={accessBanner.tone}
+          >
+            {accessBanner.detail}
+          </NoticeCard>
+        ) : null}
       </View>
 
 
@@ -931,6 +1026,61 @@ export default function MoreScreen() {
             />
           ))}
           {!archivedNotifications.length ? <Muted>No read alerts are archived yet.</Muted> : null}
+        </Card>
+      </BottomCardModal>
+
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton onPress={() => void openSupportMailDraft()} size="compact" tone="primary">
+              Report issue
+            </ActionButton>
+            <ActionButton onPress={() => void shareSupportBrief()} size="compact" tone="secondary">
+              Share brief
+            </ActionButton>
+            <ActionButton onPress={() => setActivePanel(null)} tone="secondary">
+              Done
+            </ActionButton>
+          </InlineRow>
+        }
+        detail={getSupportPostureDetail()}
+        onClose={() => setActivePanel(null)}
+        title="Support & feedback"
+        visible={activePanel === "support"}
+      >
+        <Card>
+          <InlineRow>
+            <Pill
+              tone={
+                supportIssueContext.currentWorkspaceStatus === "suspended"
+                  ? "warning"
+                  : supportIssueContext.currentWorkspaceBillingStatus === "restricted"
+                    ? "danger"
+                    : "primary"
+              }
+            >
+              {getSupportPostureLabel({
+                currentWorkspaceBillingStatus: supportIssueContext.currentWorkspaceBillingStatus,
+                currentWorkspaceStatus: supportIssueContext.currentWorkspaceStatus,
+              })}
+            </Pill>
+            <Pill tone="neutral">{supportIssueContext.releaseChannelLabel}</Pill>
+            <Pill tone="neutral">{supportIssueContext.billingChannelLabel}</Pill>
+          </InlineRow>
+          <Heading level={3}>Issue brief</Heading>
+          <Muted>{getSupportPostureSummary()}</Muted>
+          <Muted>{supportIssueContext.currentWorkspaceName ?? "No workspace selected"}</Muted>
+          <MetricGrid>
+            <MetricCard label="Surface" tone="primary" value={supportIssueContext.screenLabel} />
+            <MetricCard label="Runtime" tone="neutral" value={supportIssueContext.runtimeModeLabel ?? "unknown"} />
+            <MetricCard label="Unread" tone={supportIssueContext.unreadCount > 0 ? "warning" : "neutral"} value={formatCompactNumber(supportIssueContext.unreadCount)} />
+            <MetricCard label="Risk" tone={supportIssueContext.riskEventCount > 0 ? "warning" : "success"} value={formatCompactNumber(supportIssueContext.riskEventCount)} />
+          </MetricGrid>
+          <Card compact variant="subtle">
+            <Muted>Workspace, plan, billing, runtime, notification, and device context are already prefilled in the support draft.</Muted>
+            <Muted>Add a short description of what happened before you send or share it.</Muted>
+          </Card>
+          {supportMessage ? <Muted>{supportMessage}</Muted> : null}
         </Card>
       </BottomCardModal>
 
