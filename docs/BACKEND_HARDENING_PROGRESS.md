@@ -192,22 +192,27 @@ What changed:
 - usage entries are now linked back to the queued job after creation so audit trails can attribute spend to a concrete run
 - enqueue failures now reverse the provisional usage reservation instead of leaving orphaned pending spend behind
 - usage summary data now carries explicit pending-versus-settled counters and estimate totals for reconciliation views
+- idempotency now uses an atomic claim/complete/release flow instead of `read -> act -> save`, so concurrent same-key chat and terminal submits reuse one side effect instead of racing duplicate jobs or usage reservations
+- same-key idempotency reuse now fails closed with `409 idempotency_key_reused_with_different_request` when the request body changes
 
 Edge cases found:
 
 - budget preflight still is not a full reservation lock under concurrency, so bursty parallel requests remain a future hardening target
 - terminal usage settlement needs to stay monotonic so late retries or cancel paths cannot overwrite an already settled outcome
+- pending idempotency claims still rely on bounded polling and release-on-failure rather than a stronger long-lived reservation primitive
 
 Deferred:
 
 - stronger transactional reservation semantics for budget checks under concurrency
-- broader retry and duplicate-submit stress coverage for chat-turn budgeting
+- broader duplicate-settlement and retry stress coverage beyond the new same-key route-level collapse proofs
 
 Tests added:
 
 - API coverage for `settled + pending` budget enforcement in `apps/api/src/server.test.ts`
 - API coverage for usage-entry-to-job linkage in `apps/api/src/server.test.ts`
 - DB coverage for usage-entry attachment and first-settlement preservation in `packages/db/src/index.test.ts`
+- DB coverage for idempotency claim, completion, mismatch, and release behavior in `packages/db/src/index.test.ts`
+- API coverage for concurrent same-key chat and terminal submit reuse plus mismatched body rejection in `apps/api/src/server.test.ts`
 
 ### Phase 82: Observability and audit trail improvements
 
@@ -247,17 +252,18 @@ What changed:
 - replay-order assertions now protect terminal and job history consumers from out-of-order regressions in the covered paths
 - `/v1/realtime` now authorizes each subscription target before replaying entity events instead of trusting any authenticated socket to subscribe blindly
 - realtime sockets now reject invalid cursors, bound subscription fan-out per connection, and replay the missing backlog immediately on subscribe so reconnect behavior is explicit and test-backed
+- multi-socket reconnect coverage now proves the same terminal backlog can be replayed cleanly across several reconnecting sockets for one session instead of only the single-socket happy path
 - repeated policy-blocked command attempts now merge into one active risk event with occurrence counts instead of creating an operator-noise storm
 - command output streaming now clamps after 200 emitted lines per job and records suppression state in the job payload so terminal history stays durable without unlimited event fan-out
 
 Edge cases found:
 
-- reconnect storms are now narrowed by per-socket subscription limits and cursor validation, but worker restarts mid-task and output floods still do not have a broad chaos harness
-- blocked-command loops are now aggregated, but provider failure fan-out and broader multi-socket storm behavior remain only partially covered
+- reconnect storms are now narrowed by per-socket subscription limits, cursor validation, and multi-socket replay coverage, but worker restarts mid-task and output floods still do not have a broad chaos harness
+- blocked-command loops are now aggregated, but provider failure fan-out and higher-volume reconnect abuse remain only partially covered
 
 Deferred:
 
-- broader reconnect-storm and multi-socket fanout integration coverage
+- broader reconnect-storm saturation coverage beyond the current four-socket replay proof
 - worker/sandbox restart chaos drills beyond the targeted existing tests
 - byte-level output flood and duplicate-submit abuse suites
 
@@ -265,7 +271,7 @@ Tests added:
 
 - concurrent append and ordered replay coverage in `packages/db/src/index.test.ts`
 - route-level event ordering assertions in `apps/api/src/server.testing-guide.test.ts`
-- websocket subscription authorization, cursor replay, and subscription-cap coverage in `apps/api/src/server.realtime.test.ts`
+- websocket subscription authorization, cursor replay, multi-socket backlog replay, and subscription-cap coverage in `apps/api/src/server.realtime.test.ts`
 - risk-event aggregation coverage in `packages/db/src/index.test.ts` and `apps/api/src/server.test.ts`
 - output suppression coverage in `packages/execution/src/index.test.ts` and `packages/orchestrator/src/index.test.ts`
 

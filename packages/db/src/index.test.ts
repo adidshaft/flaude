@@ -516,6 +516,71 @@ describe("@flaude/db terminal sessions", () => {
   });
 });
 
+describe("@flaude/db idempotency", () => {
+  it("claims once, completes once, and rejects mismatched reuse", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-idempotency-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const first = await store.beginIdempotency("chat:session_1", "key-1", "hash-1");
+      expect(first).toEqual({
+        state: "claimed",
+      });
+
+      const pending = await store.beginIdempotency("chat:session_1", "key-1", "hash-1");
+      expect(pending).toEqual({
+        state: "pending",
+      });
+
+      await store.completeIdempotency("chat:session_1", "key-1", "hash-1", {
+        jobId: "job_1",
+        messageId: "message_1",
+      });
+
+      const completed = await store.beginIdempotency("chat:session_1", "key-1", "hash-1");
+      expect(completed).toEqual({
+        responseJson: {
+          jobId: "job_1",
+          messageId: "message_1",
+        },
+        state: "completed",
+      });
+
+      const mismatch = await store.beginIdempotency("chat:session_1", "key-1", "hash-2");
+      expect(mismatch).toEqual({
+        state: "mismatch",
+      });
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("allows one concurrent claim and releases pending placeholders after failure", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-idempotency-concurrency-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const [first, second] = await Promise.all([
+        store.beginIdempotency("job:workspace_1:sandbox_command", "key-2", "hash-1"),
+        store.beginIdempotency("job:workspace_1:sandbox_command", "key-2", "hash-1"),
+      ]);
+
+      expect([first.state, second.state].sort()).toEqual(["claimed", "pending"]);
+
+      await store.releaseIdempotency("job:workspace_1:sandbox_command", "key-2", "hash-1");
+
+      const reclaimed = await store.beginIdempotency("job:workspace_1:sandbox_command", "key-2", "hash-1");
+      expect(reclaimed).toEqual({
+        state: "claimed",
+      });
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("@flaude/db risk events", () => {
   it("lists bounded risk events, acknowledges them, and resolves them with operator notes", async () => {
     const root = await mkdtemp(join(tmpdir(), "flaude-db-risk-events-"));

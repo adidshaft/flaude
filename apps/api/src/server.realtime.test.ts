@@ -464,4 +464,146 @@ describe("Flaude API realtime", () => {
       await closeTestServer(app);
     }
   }, 20_000);
+
+  it("replays terminal backlog across multiple reconnecting sockets for the same session", async () => {
+    const app = await createTestServer();
+    const baseUrl = await listenTestServer(app);
+
+    try {
+      const registerResponse = await app.inject({
+        method: "POST",
+        payload: {
+          deviceId: "device_realtime_multisocket",
+          email: "realtime-multisocket@example.com",
+          name: "Realtime Multisocket",
+          password: "mobile-first",
+        },
+        url: "/v1/auth/register",
+      });
+      const registerBody = registerResponse.json() as {
+        currentWorkspaceId: string;
+        project: { id: string };
+        tokens: { accessToken: string };
+      };
+
+      const authHeaders = {
+        authorization: `Bearer ${registerBody.tokens.accessToken}`,
+      };
+
+      const terminalSessionResponse = await app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "realtime-multisocket-session-1",
+        },
+        method: "POST",
+        payload: {
+          projectId: registerBody.project.id,
+          title: "Storm replay session",
+          workspaceId: registerBody.currentWorkspaceId,
+        },
+        url: "/v1/terminal/sessions",
+      });
+      const terminalSessionBody = terminalSessionResponse.json() as {
+        terminalSession: { id: string };
+      };
+
+      const sendCommandResponse = await app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "realtime-multisocket-command-1",
+        },
+        method: "POST",
+        payload: {
+          command: "pwd",
+        },
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+      });
+      expect(sendCommandResponse.statusCode).toBe(200);
+
+      await waitFor(async () => {
+        const response = await app.inject({
+          headers: authHeaders,
+          method: "GET",
+          url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}`,
+        });
+        const body = response.json() as {
+          terminalSession: { currentJobId: string | null; status: string };
+        };
+
+        return body.terminalSession.currentJobId === null && body.terminalSession.status === "idle";
+      }, 10_000);
+
+      const terminalEventsResponse = await app.inject({
+        headers: authHeaders,
+        method: "GET",
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/events`,
+      });
+      expect(terminalEventsResponse.statusCode).toBe(200);
+      const terminalEventsBody = terminalEventsResponse.json() as {
+        events: Array<{ eventType: string; seq: number }>;
+      };
+      const acceptedEvent = terminalEventsBody.events.find((event) => event.eventType === "terminal.command_accepted");
+      expect(acceptedEvent?.seq).toBeTypeOf("number");
+
+      const sockets = await Promise.all(
+        Array.from({ length: 4 }, () => openRealtimeSocket(baseUrl, registerBody.tokens.accessToken)),
+      );
+      const inboxes = sockets.map((socket) => createRealtimeInbox(socket));
+
+      try {
+        await Promise.all(
+          sockets.map((socket, index) => {
+            socket.send(
+              JSON.stringify({
+                cursor: acceptedEvent?.seq ?? -1,
+                entityId: terminalSessionBody.terminalSession.id,
+                entityType: "terminal_session",
+                type: "subscribe",
+              }),
+            );
+
+            return expect(
+              inboxes[index].next(
+                (message) =>
+                  message.type === "subscribed" &&
+                  message.key === `terminal_session:${terminalSessionBody.terminalSession.id}`,
+              ),
+            ).resolves.toMatchObject({
+              key: `terminal_session:${terminalSessionBody.terminalSession.id}`,
+              type: "subscribed",
+            });
+          }),
+        );
+
+        const replayedMessages = await Promise.all(
+          inboxes.map((inbox) =>
+            inbox.next(
+              (message) =>
+                message.type === "event" &&
+                message.event?.entityId === terminalSessionBody.terminalSession.id &&
+                message.event?.eventType === "terminal.command_finished",
+            ),
+          ),
+        );
+
+        for (const message of replayedMessages) {
+          expect(message).toMatchObject({
+            event: {
+              entityId: terminalSessionBody.terminalSession.id,
+              entityType: "terminal_session",
+              eventType: "terminal.command_finished",
+              payload: {
+                status: "succeeded",
+              },
+            },
+            type: "event",
+          });
+        }
+      } finally {
+        sockets.forEach((socket) => socket.close());
+      }
+    } finally {
+      await closeTestServer(app);
+    }
+  }, 20_000);
 });

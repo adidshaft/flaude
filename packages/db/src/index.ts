@@ -172,6 +172,12 @@ type IdempotencyRecord = {
   createdAt: string;
 };
 
+export type BeginIdempotencyResult =
+  | { state: "claimed" }
+  | { state: "completed"; responseJson: JsonRecord }
+  | { state: "mismatch" }
+  | { state: "pending" };
+
 type CreateWorkspaceInput = {
   name: string;
   ownerUserId: string;
@@ -3983,7 +3989,61 @@ export class FlaudeStore {
       : null;
   }
 
-  async saveIdempotency(scope: string, key: string, requestHash: string, responseJson: JsonRecord | null) {
+  async beginIdempotency(scope: string, key: string, requestHash: string): Promise<BeginIdempotencyResult> {
+    const keyHash = hashToken(key);
+
+    const insert = await this.db.query<{ id: string }>(
+      `insert into idempotency_keys (id, scope, key_hash, request_hash, response_json, created_at)
+       values ($1, $2, $3, $4, null, $5)
+       on conflict (scope, key_hash) do nothing
+       returning id`,
+      [`idem_${randomUUID()}`, scope, keyHash, requestHash, nowIso()],
+    );
+
+    if (insert.rows[0]?.id) {
+      return {
+        state: "claimed",
+      };
+    }
+
+    const existing = await this.db.query<{
+      request_hash: string;
+      response_json: unknown;
+    }>(
+      `select request_hash, response_json
+         from idempotency_keys
+        where scope = $1 and key_hash = $2
+        limit 1`,
+      [scope, keyHash],
+    );
+
+    const row = existing.rows[0];
+    if (!row) {
+      return {
+        state: "claimed",
+      };
+    }
+
+    if (row.request_hash !== requestHash) {
+      return {
+        state: "mismatch",
+      };
+    }
+
+    const responseJson = parseJson(row.response_json, null);
+    if (responseJson) {
+      return {
+        responseJson,
+        state: "completed",
+      };
+    }
+
+    return {
+      state: "pending",
+    };
+  }
+
+  async completeIdempotency(scope: string, key: string, requestHash: string, responseJson: JsonRecord | null) {
     const record: IdempotencyRecord = {
       id: `idem_${randomUUID()}`,
       scope,
@@ -3994,15 +4054,27 @@ export class FlaudeStore {
     };
 
     await this.db.query(
-      `insert into idempotency_keys (id, scope, key_hash, request_hash, response_json, created_at)
-       values ($1, $2, $3, $4, $5::jsonb, $6)
-       on conflict (scope, key_hash) do update
-         set request_hash = excluded.request_hash,
-             response_json = excluded.response_json`,
-      [record.id, record.scope, record.keyHash, record.requestHash, stringifyJson(responseJson), record.createdAt],
+      `update idempotency_keys
+          set response_json = $4::jsonb
+        where scope = $1
+          and key_hash = $2
+          and request_hash = $3
+          and response_json is null`,
+      [record.scope, record.keyHash, record.requestHash, stringifyJson(responseJson)],
     );
 
     return record;
+  }
+
+  async releaseIdempotency(scope: string, key: string, requestHash: string) {
+    await this.db.query(
+      `delete from idempotency_keys
+        where scope = $1
+          and key_hash = $2
+          and request_hash = $3
+          and response_json is null`,
+      [scope, hashToken(key), requestHash],
+    );
   }
 
   async createArtifact(record: Omit<ArtifactRecord, "id" | "createdAt">) {

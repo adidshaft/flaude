@@ -100,17 +100,30 @@ describe("Flaude API", () => {
     };
     expect(terminalSessionBody.terminalSession.status).toBe("idle");
 
-    const sendCommandResponse = await app.inject({
-      headers: {
-        ...authHeaders,
-        "idempotency-key": "terminal-command-1",
-      },
-      method: "POST",
-      payload: {
-        command: "pwd",
-      },
-      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
-    });
+    const [sendCommandResponse, duplicateSendCommandResponse] = await Promise.all([
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "terminal-command-1",
+        },
+        method: "POST",
+        payload: {
+          command: "pwd",
+        },
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+      }),
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "terminal-command-1",
+        },
+        method: "POST",
+        payload: {
+          command: "pwd",
+        },
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+      }),
+    ]);
     expect(sendCommandResponse.statusCode).toBe(200);
     const sendCommandBody = sendCommandResponse.json() as {
       job: { id: string; payload: Record<string, unknown>; terminalSessionId: string | null };
@@ -127,17 +140,6 @@ describe("Flaude API", () => {
     expect(sendCommandBody.job.payload).not.toHaveProperty("auditContext");
     expect(sendCommandBody.job.payload).not.toHaveProperty("executionPolicy");
 
-    const duplicateSendCommandResponse = await app.inject({
-      headers: {
-        ...authHeaders,
-        "idempotency-key": "terminal-command-1",
-      },
-      method: "POST",
-      payload: {
-        command: "pwd",
-      },
-      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
-    });
     expect(duplicateSendCommandResponse.statusCode).toBe(200);
     const duplicateSendCommandBody = duplicateSendCommandResponse.json() as {
       job: { id: string };
@@ -146,6 +148,16 @@ describe("Flaude API", () => {
     expect(duplicateSendCommandBody.job.id).toBe(sendCommandBody.job.id);
     expect(duplicateSendCommandBody.terminalSession.currentJobId).toBe(sendCommandBody.job.id);
     expect(duplicateSendCommandBody.terminalSession.status).toBe("running");
+
+    const usageEntries = await (
+      app as unknown as {
+        store: {
+          listUsageEntries: (workspaceId: string, limit?: number) => Promise<Array<{ category: string; jobId: string | null }>>;
+        };
+      }
+    ).store.listUsageEntries(registerBody.currentWorkspaceId, 20);
+    expect(usageEntries.filter((entry) => entry.category === "run")).toHaveLength(1);
+    expect(usageEntries.find((entry) => entry.category === "run")?.jobId).toBe(sendCommandBody.job.id);
 
     await waitFor(async () => {
       const response = await app.inject({
@@ -346,6 +358,96 @@ describe("Flaude API", () => {
         code: "terminal_session_busy",
       },
     });
+  });
+
+  it("reuses the original terminal job and usage reservation for concurrent same-key submits", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_terminal_idempotency_test",
+        email: "terminal-idempotency@example.com",
+        name: "Terminal Idempotency Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-idempotency-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Duplicate terminal submit guard",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    const [firstResponse, secondResponse] = await Promise.all([
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "terminal-idempotency-command-1",
+        },
+        method: "POST",
+        payload: {
+          command: "sleep 0.2",
+        },
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+      }),
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "terminal-idempotency-command-1",
+        },
+        method: "POST",
+        payload: {
+          command: "sleep 0.2",
+        },
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+      }),
+    ]);
+
+    expect(firstResponse.statusCode).toBe(200);
+    expect(secondResponse.statusCode).toBe(200);
+    const firstBody = firstResponse.json() as {
+      job: { id: string };
+      terminalSession: { currentJobId: string | null };
+    };
+    const secondBody = secondResponse.json() as {
+      job: { id: string };
+      terminalSession: { currentJobId: string | null };
+    };
+    expect(firstBody.job.id).toBe(secondBody.job.id);
+    expect(firstBody.terminalSession.currentJobId).toBe(firstBody.job.id);
+    expect(secondBody.terminalSession.currentJobId).toBe(firstBody.job.id);
+
+    const usageEntries = await (
+      app as unknown as {
+        store: {
+          listUsageEntries: (workspaceId: string, limit?: number) => Promise<Array<{ category: string; jobId: string | null }>>;
+        };
+      }
+    ).store.listUsageEntries(registerBody.currentWorkspaceId, 20);
+
+    expect(usageEntries.filter((entry) => entry.category === "run")).toHaveLength(1);
+    expect(usageEntries.find((entry) => entry.category === "run")?.jobId).toBe(firstBody.job.id);
   });
 
   it("drains embedded worker shutdown while a terminal command is still running", async () => {
@@ -615,6 +717,173 @@ describe("Flaude API", () => {
     ).toBe(true);
   });
 
+  it("reuses the original chat job and usage reservation for concurrent duplicate message submits", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_chat_idempotency_test",
+        email: "chat-idempotency@example.com",
+        name: "Chat Idempotency Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createChatSessionResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        modelId: "mock/ship-fast",
+        projectId: registerBody.project.id,
+        providerId: "mock",
+        title: "Duplicate submit guard",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/chat/sessions",
+    });
+    expect(createChatSessionResponse.statusCode).toBe(200);
+    const chatSessionBody = createChatSessionResponse.json() as {
+      chatSession: { id: string };
+    };
+
+    const [firstResponse, secondResponse] = await Promise.all([
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "chat-idempotency-message-1",
+        },
+        method: "POST",
+        payload: {
+          content: "Plan the next backend hardening slice.",
+        },
+        url: `/v1/chat/sessions/${chatSessionBody.chatSession.id}/messages`,
+      }),
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "chat-idempotency-message-1",
+        },
+        method: "POST",
+        payload: {
+          content: "Plan the next backend hardening slice.",
+        },
+        url: `/v1/chat/sessions/${chatSessionBody.chatSession.id}/messages`,
+      }),
+    ]);
+    expect(firstResponse.statusCode).toBe(200);
+    expect(secondResponse.statusCode).toBe(200);
+    const firstBody = firstResponse.json() as {
+      job: { id: string };
+      message: { id: string };
+    };
+    const secondBody = secondResponse.json() as {
+      job: { id: string };
+      message: { id: string };
+    };
+
+    expect(secondBody.job.id).toBe(firstBody.job.id);
+    expect(secondBody.message.id).toBe(firstBody.message.id);
+
+    const usageEntries = await (
+      app as unknown as {
+        store: {
+          listUsageEntries: (workspaceId: string, limit?: number) => Promise<Array<{ category: string; jobId: string | null }>>;
+        };
+      }
+    ).store.listUsageEntries(registerBody.currentWorkspaceId, 20);
+
+    expect(usageEntries.filter((entry) => entry.category === "chat")).toHaveLength(1);
+    expect(usageEntries.find((entry) => entry.category === "chat")?.jobId).toBe(firstBody.job.id);
+  });
+
+  it("rejects idempotency-key reuse when the request body changes", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_chat_idempotency_mismatch_test",
+        email: "chat-idempotency-mismatch@example.com",
+        name: "Chat Idempotency Mismatch Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createChatSessionResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        modelId: "mock/ship-fast",
+        projectId: registerBody.project.id,
+        providerId: "mock",
+        title: "Duplicate mismatch guard",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/chat/sessions",
+    });
+    expect(createChatSessionResponse.statusCode).toBe(200);
+    const chatSessionBody = createChatSessionResponse.json() as {
+      chatSession: { id: string };
+    };
+
+    const firstResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-idempotency-mismatch-1",
+      },
+      method: "POST",
+      payload: {
+        content: "Plan the next backend hardening slice.",
+      },
+      url: `/v1/chat/sessions/${chatSessionBody.chatSession.id}/messages`,
+    });
+    expect(firstResponse.statusCode).toBe(200);
+
+    const mismatchedResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-idempotency-mismatch-1",
+      },
+      method: "POST",
+      payload: {
+        content: "Plan a different backend hardening slice.",
+      },
+      url: `/v1/chat/sessions/${chatSessionBody.chatSession.id}/messages`,
+    });
+    expect(mismatchedResponse.statusCode).toBe(409);
+    expect(mismatchedResponse.json()).toMatchObject({
+      error: {
+        code: "idempotency_key_reused_with_different_request",
+      },
+    });
+
+    const usageEntries = await (
+      app as unknown as {
+        store: {
+          listUsageEntries: (workspaceId: string, limit?: number) => Promise<Array<{ category: string }>>;
+        };
+      }
+    ).store.listUsageEntries(registerBody.currentWorkspaceId, 20);
+    expect(usageEntries.filter((entry) => entry.category === "chat")).toHaveLength(1);
+  });
+
   it("blocks interpreter commands on the local terminal executor", async () => {
     const app = await createTestServer();
 
@@ -713,7 +982,14 @@ describe("Flaude API", () => {
       terminalSession: { id: string };
     };
 
-    for (const idempotencyKey of ["terminal-policy-aggregate-command-1", "terminal-policy-aggregate-command-2"]) {
+    for (const idempotencyKey of [
+      "terminal-policy-aggregate-command-1",
+      "terminal-policy-aggregate-command-2",
+      "terminal-policy-aggregate-command-3",
+      "terminal-policy-aggregate-command-4",
+      "terminal-policy-aggregate-command-5",
+      "terminal-policy-aggregate-command-6",
+    ]) {
       const blockedResponse = await app.inject({
         headers: {
           ...authHeaders,
@@ -762,7 +1038,7 @@ describe("Flaude API", () => {
     expect(riskBody.riskEvents[0]?.payload).toMatchObject({
       aggregationKey: expect.any(String),
       kind: "policy_blocked",
-      occurrenceCount: 2,
+      occurrenceCount: 6,
       recentJobIds: [],
     });
   });

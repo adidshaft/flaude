@@ -62,7 +62,10 @@ The current backend evidence already covers important pieces of the runtime mode
 - `apps/api/src/server.test.ts`
   durable terminal session behavior
   one-active-command enforcement
+  concurrent same-key terminal-submit reuse for job and usage reservation
   shutdown drain
+  concurrent same-key chat-message reuse for job and usage reservation
+  idempotency mismatch rejection for changed request bodies
   local interpreter blocking
   repeated blocked-command aggregation
   request-id surfacing on blocked-policy responses
@@ -70,6 +73,7 @@ The current backend evidence already covers important pieces of the runtime mode
 - `apps/api/src/server.realtime.test.ts`
   realtime subscription authorization
   cursor-based replay after reconnect
+  multi-socket terminal backlog replay after reconnect
   per-socket subscription bounds and invalid-cursor rejection
 - `apps/api/src/server.testing-guide.test.ts`
   route-level event ordering and replay assertions
@@ -81,6 +85,7 @@ The current backend evidence already covers important pieces of the runtime mode
 - `packages/db/src/index.test.ts`
   leased job reclaim
   stale lease protection
+  idempotency claim/release and mismatch handling
   remote execution journal monotonicity
   event audit-context round-tripping
   replay ordering
@@ -91,9 +96,9 @@ The current backend evidence already covers important pieces of the runtime mode
 ### Backend hardening gaps for this cycle
 
 - execution policy escape attempts beyond current command-pattern coverage
-- duplicate request and duplicate settlement races under concurrency
+- duplicate settlement races under failure or retry beyond the current same-key route collapse coverage
 - event sequencing under heavier concurrent writer pressure than the current retry-backed tests cover
-- reconnect-storm and replay-storm behavior for terminal sessions
+- reconnect-storm and replay-storm behavior beyond the current multi-socket backlog replay proof
 - cancellation races across API, worker, DB lease, and sandbox service
 - output flood and log truncation behavior at scale beyond the current suppression/truncation guards
 - operator-facing observability and audit-event expectations above the current request-scoped envelope

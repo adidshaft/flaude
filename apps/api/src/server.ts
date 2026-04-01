@@ -1070,14 +1070,46 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     const requestHash = createHash("sha256").update(JSON.stringify(body ?? {})).digest("hex");
-    const existing = await store.getIdempotency(scope, key, requestHash);
-    if (existing?.responseJson) {
-      return existing.responseJson as T;
+    const maxWaitAttempts = 40;
+
+    for (let attempt = 0; attempt < maxWaitAttempts; attempt += 1) {
+      const begin = await store.beginIdempotency(scope, key, requestHash);
+
+      if (begin.state === "completed") {
+        return begin.responseJson as T;
+      }
+
+      if (begin.state === "mismatch") {
+        throwApiError(
+          request,
+          409,
+          "idempotency_key_reused_with_different_request",
+          "This idempotency key was already used for a different request payload.",
+        );
+      }
+
+      if (begin.state === "claimed") {
+        try {
+          const response = await action();
+          await store.completeIdempotency(scope, key, requestHash, response);
+          return response;
+        } catch (error) {
+          await store.releaseIdempotency(scope, key, requestHash);
+          throw error;
+        }
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
 
-    const response = await action();
-    await store.saveIdempotency(scope, key, requestHash, response);
-    return response;
+    throwApiError(
+      request,
+      409,
+      "idempotency_in_progress",
+      "A matching request is already in progress. Retry shortly.",
+      undefined,
+      true,
+    );
   }
 
   function getUsageForecast(summary: Awaited<ReturnType<FlaudeStore["getUsageSummary"]>>) {
