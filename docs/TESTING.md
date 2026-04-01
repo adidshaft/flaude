@@ -10,6 +10,20 @@ pnpm test
 pnpm build
 ```
 
+## Backend Hardening Focus
+
+This cycle shifts the testing emphasis from mobile UX polish toward backend truth, runtime durability, and failure handling.
+
+New regression priorities:
+
+- execution policy enforcement and fail-closed behavior
+- adapter-versus-executor truth
+- terminal session lifecycle, replay ordering, duplicate submission, cancel, and reconnect behavior
+- project-aware runtime attribution and working-directory truth
+- build/deploy project-type routing and unsupported-path handling
+- budget enforcement, reversal, retry, and settlement behavior under concurrency
+- observability and audit-event coverage for failures, policy denials, and runtime-path decisions
+
 Current gap:
 
 - `apps/mobile` is still relying on Vitest helper coverage only; there is not yet a React Native rendered screen-test harness protecting route-level open/close/restore behavior
@@ -21,6 +35,15 @@ Current automated posture:
 - transcript helpers cover file/action extraction, command extraction, diff detection, result highlights, and plain-prose fallback
 - draft-store helpers cover thread-local model/mode persistence, empty-text draft restores, and project draft sanitization
 - project-detail helpers cover project-root, selected-path, and command-focus truth without claiming a persistent shell cwd
+
+Backend posture to expand in this cycle:
+
+- `packages/security` policy classification and blocked-command coverage
+- `packages/execution` local-versus-managed runtime tests, cancel behavior, and manifest truth
+- `apps/sandbox` remote execution restart/input/cleanup coverage
+- `packages/db` job lease, remote-execution journal, idempotency, and usage-ledger race coverage
+- `packages/orchestrator` command/build/deploy lifecycle and failure-path coverage
+- `apps/api` route-level contract tests for runs, terminal commands, cancel/input flows, budgets, and unsupported build/deploy paths
 
 ## Regression Focus
 
@@ -118,6 +141,9 @@ Verify these flows on a phone-sized screen:
 ## Truth Checks
 
 - CLI never implies unrestricted PTY, cursor control, or remote-desktop behavior.
+- execution posture must distinguish local fallback, remote service with local executor, and isolated sandbox.
+- deny-all or allowlisted egress claims must only be strong when the active executor can actually enforce them.
+- line input must stay explicitly limited and never imply general interactive stdin.
 - Empty states always explain the next truthful action.
 - Deployment/build entry points do not promise unsupported project behavior.
 - More does not leak operator-only controls to non-operators.
