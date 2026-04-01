@@ -67,5 +67,5 @@ Operators cannot yet answer cleanly enough:
 
 1. merge risk-register context and noisy stream suppression into the workspace audit timeline
 2. strengthen ledger and budget observability around estimate, reserve, settle, reverse, and duplicate paths
-3. add abuse-focused tests for blocked-command loops, reconnect storms, and output floods
+3. add broader abuse-focused tests for multi-socket reconnect storms, provider failure fan-out, and duplicate-submit loops
 4. replace retry-based event sequencing with a stronger allocator if concurrent write pressure grows

@@ -49,6 +49,7 @@ The current backend evidence already covers important pieces of the runtime mode
 - `packages/execution/src/index.test.ts`
   workspace path escape rejection
   local execution manifests and cleanup
+  local output flood truncation by byte budget
   managed-adapter fail-closed behavior
   managed-vendor polling, resume, cancel retry, and input forwarding
   build/deploy artifact manifest generation
@@ -63,6 +64,7 @@ The current backend evidence already covers important pieces of the runtime mode
   one-active-command enforcement
   shutdown drain
   local interpreter blocking
+  repeated blocked-command aggregation
   request-id surfacing on blocked-policy responses
   usage-entry-to-job attribution and unsupported project-type routing
 - `apps/api/src/server.realtime.test.ts`
