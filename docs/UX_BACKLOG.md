@@ -19,9 +19,9 @@
 | 13 | Some current-context cues regressed during compaction and now feel too hidden | low | medium |
 | 14 | Home collapse behavior can still hide useful sections too aggressively in edge cases | low | low |
 | 15 | Compact metadata lines in Chat could still overrun on smaller Android devices without more truncation tuning | low | low |
-| 16 | Long chat composition still needs a fuller-screen posture on mobile so the composer does not feel cramped | medium | medium |
-| 17 | Assistant replies still need a cleaner structured summary treatment so file/work outputs are easier to scan | medium | medium |
-| 18 | Project-root / working-directory truth is still too implicit across project detail, Chat, and CLI | medium | medium |
+| 16 | Focused compose is in place now, but narrow-device keyboard behavior and long-label QA still need a physical-device pass | low | low |
+| 17 | Assistant replies now have structured summaries, but linked project/job context remains intentionally conservative and route-level render coverage is still thin | low | medium |
+| 18 | Project-root / working-directory truth is much clearer in Projects and Project detail, but Chat and CLI still lack the same compact visible scope cue | low | medium |
 
 ## Top IA / Workflow Mismatches
 
@@ -37,17 +37,17 @@
 | 8 | Density is improved, but context visibility dipped in some screens | restore compact context cues without losing calm density |
 | 9 | Heavy-workspace behavior is not yet tuned for many threads or many terminal tabs | strengthen high-volume scan patterns |
 | 10 | Reconnect/resume continuity is supported by state, but not always obvious in the UI | preserve and reflect prior context more explicitly |
-| 11 | Chat fullscreen compose and structured summaries are not yet part of the everyday mobile workflow | make compose immersion and assistant summaries work as one coherent lane |
+| 11 | Chat fullscreen compose and structured summaries now exist in the main workflow, but they still need device QA and heavy-workspace tuning | verify the new lane on real devices and keep it compact under denser usage |
 
-## Phase A-F And 48-64 Delivery Order
+## Post-Push Delivery Order
 
-1. Keep per-thread model and conversation-mode controls compact, truthful, and stable in Chat.
-2. Tune Home return-to-work hierarchy and collapse defaults under heavier daily use.
-3. Continue reducing Chat and CLI dependence on overflow navigation.
-4. Tune CLI high-volume session management and overflow handling.
+1. Tune Home return-to-work hierarchy and collapse defaults under heavier daily use.
+2. Continue reducing Chat and CLI dependence on overflow navigation in busy workspaces.
+3. Tune CLI high-volume session management and overflow handling.
+4. Verify focused compose, compact metadata rows, and structured summaries on narrow real devices.
 5. Improve project/deployment continuation actions from Home and Chat.
 6. Tighten More and deeper secondary panels.
-7. Run the compact-system consistency pass.
-8. Run the resume/reconnect continuity pass.
+7. Add a rendered mobile screen-test harness for stateful routes.
+8. Run the next compact-system consistency pass.
 9. Tune heavy-workspace behavior.
-10. Finish the RC-quality usability and truth audit.
+10. Finish the next RC-quality usability and truth audit.

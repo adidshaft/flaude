@@ -15,6 +15,13 @@ Current gap:
 - `apps/mobile` is still relying on Vitest helper coverage only; there is not yet a React Native rendered screen-test harness protecting route-level open/close/restore behavior
 - until that harness exists, any stateful mobile interaction change should prefer extracting more pure helpers and documenting the remaining route-risk explicitly
 
+Current automated posture:
+
+- compose summary helpers cover focus/expand thresholds, lane context labels, and draft-length summaries
+- transcript helpers cover file/action extraction, command extraction, diff detection, result highlights, and plain-prose fallback
+- draft-store helpers cover thread-local model/mode persistence, empty-text draft restores, and project draft sanitization
+- project-detail helpers cover project-root, selected-path, and command-focus truth without claiming a persistent shell cwd
+
 ## Regression Focus
 
 This cycle should bias toward helper coverage for new truth models plus UI-state coverage where the interaction becomes more coupled or easier to regress.

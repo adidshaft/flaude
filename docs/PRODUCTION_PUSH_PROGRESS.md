@@ -2,7 +2,7 @@
 
 ## Baseline
 
-Status: phases 65 through 70 landed in the mobile client; helper/model coverage is green, while screen-level render tests are still a known gap
+Status: phases 65 through 75 are closed for this cycle; repo-wide `pnpm typecheck`, `pnpm test`, and `pnpm build` are green, while device QA and screen-level render tests remain the main open risks
 
 ## Current Product Assessment
 
@@ -122,3 +122,41 @@ Tests added:
 - transcript helper coverage for basename/full-path dedupe and plain-prose fallback
 - draft-store coverage for empty-text thread-local model/mode persistence
 - project-location coverage for generic project-root/no-file state
+
+### Phases 71-75: Cross-surface audit, production hardening, and final truth pass
+
+Status: completed through verification and documentation alignment
+
+What changed:
+
+- re-audited route and restore behavior against [`apps/mobile/src/lib/work-context.ts`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/work-context.ts) and [`apps/mobile/src/lib/notification-routing.ts`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/notification-routing.ts)
+- confirmed the current canonical surface model still matches the intended product shell instead of drifting back toward hidden tabs or remote-desktop framing
+- updated [`docs/CHAT_RENDERING_MODEL.md`](/Users/amanpandey/projects/flaude/docs/CHAT_RENDERING_MODEL.md), [`docs/PROJECT_WORKING_DIRECTORY_MODEL.md`](/Users/amanpandey/projects/flaude/docs/PROJECT_WORKING_DIRECTORY_MODEL.md), [`docs/TESTING.md`](/Users/amanpandey/projects/flaude/docs/TESTING.md), [`docs/UX_BACKLOG.md`](/Users/amanpandey/projects/flaude/docs/UX_BACKLOG.md), and [`docs/EDGE_CASE_REGISTER.md`](/Users/amanpandey/projects/flaude/docs/EDGE_CASE_REGISTER.md) to reflect the shipped compose/rendering/project-scope behavior
+- reran full repo verification on the current branch head
+
+Why it improved usability:
+
+- the product story is now tighter: Chat, Project detail, Projects, and restore flows all point at the same mobile-first workspace model
+- the backlog no longer overstates issues that were already addressed in the compose/rendering/project-scope push
+- the remaining risks are now mostly practical ones: device QA, heavy-workspace density, CLI/Home first-screen focus, and the lack of rendered mobile screen tests
+
+Edge cases found:
+
+- focused compose is functionally correct in code, but still needs narrow-device keyboard QA
+- structured assistant summaries are truthful because they stay message-derived first, but they still need route-level rendering coverage
+- project-root and command-focus truth is strong on Projects and Project detail, but Chat and CLI still rely more on surrounding context than a shared visible scope card
+
+Deferred:
+
+- deeper cleanup of [`apps/mobile/app/(tabs)/runs.tsx`](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/runs.tsx)
+- heavier Home and CLI return-to-work tuning
+- a React Native rendered screen-test harness
+- manual phone-sized QA for focused compose, dense transcript replies, and heavy-workspace scanning
+
+Tests added:
+
+- no new automated tests in this final audit phase
+- repo-wide verification rerun:
+  - `pnpm typecheck`
+  - `pnpm test`
+  - `pnpm build`
