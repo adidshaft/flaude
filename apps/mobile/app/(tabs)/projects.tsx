@@ -15,6 +15,7 @@ import {
   ScreenList,
   SectionTitle,
 } from "../../src/components/primitives";
+import { ProjectScopeCard } from "../../src/components/project-scope-card";
 import { ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
 import { api, type ApiProjectSummary } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime } from "../../src/lib/dashboard";
@@ -177,7 +178,12 @@ export default function ProjectsScreen() {
                     Open chat
                   </ActionButton>
                   <ActionButton
-                    onPress={() => router.push("/(tabs)/terminal")}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(tabs)/terminal",
+                        params: selectedProject ? { projectId: selectedProject.id } : {},
+                      })
+                    }
                     size="compact"
                     tone="secondary"
                   >
@@ -185,7 +191,7 @@ export default function ProjectsScreen() {
                   </ActionButton>
                 </>
               }
-              detail="Keep the current workspace and target project obvious before you jump into files, chat, or terminal work."
+              detail="Keep the current workspace, project root, and follow-up scope obvious before you jump into files, chat, or terminal work."
               items={[
                 {
                   detail: workspaceId ?? "Sign in or switch workspaces from More.",
@@ -209,14 +215,11 @@ export default function ProjectsScreen() {
             />
 
             {selectedProject ? (
-              <Card compact variant="subtle">
-                <InlineRow>
-                  <Heading level={3}>Project root posture</Heading>
-                  <Pill tone="primary">{selectedProjectLocation.projectRootLabel}</Pill>
-                </InlineRow>
-                <Muted>{selectedProjectLocation.projectRootDetail}</Muted>
-                <Muted>{selectedProjectLocation.directoryDetail}</Muted>
-              </Card>
+              <ProjectScopeCard
+                model={selectedProjectLocation}
+                showSelectedPath={false}
+                title="Selected project scope"
+              />
             ) : null}
 
             <Card compact variant="subtle">

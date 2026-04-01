@@ -2,7 +2,7 @@
 
 ## Baseline
 
-Status: phase 65 baseline documented, implementation not yet started
+Status: phases 65 through 70 landed in the mobile client; helper/model coverage is green, while screen-level render tests are still a known gap
 
 ## Current Product Assessment
 
@@ -31,7 +31,7 @@ Status: phase 65 baseline documented, implementation not yet started
 - `apps/mobile/app/(tabs)/runs.tsx` is too large and mixes session restore, command workbench, replay, and management controls
 - `apps/mobile/app/project/[id].tsx` is too large and still too card-shaped for faster file/workflow scanning
 - assistant responses are still too dependent on plain text reading even when the content clearly contains coding-work structure
-- focused compose still feels like duplicated chat UI rather than one promoted writing experience
+- focused compose still needs device-level QA even after the shared mobile writing-lane extraction
 
 ### Current Cleanup Pressure
 
@@ -81,3 +81,44 @@ Deferred from baseline:
 Tests added:
 
 - none in this baseline doc phase
+
+### Phases 66-70: Compose, rendering, and project-scope push
+
+Status: completed in code, with route-level render coverage still deferred
+
+What changed:
+
+- extracted chat compose UI into [`apps/mobile/src/components/chat/compose.tsx`](/Users/amanpandey/projects/flaude/apps/mobile/src/components/chat/compose.tsx) so compact and focused compose share the same thread-local truth
+- added focused-compose state cues for draft restore, thread-control saves, and same-thread draft persistence
+- made focused compose keyboard-aware so long prompts stay usable when the software keyboard is open
+- extracted assistant transcript rendering into [`apps/mobile/src/components/chat/transcript.tsx`](/Users/amanpandey/projects/flaude/apps/mobile/src/components/chat/transcript.tsx)
+- expanded [`apps/mobile/src/lib/chat-transcript.ts`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/chat-transcript.ts) to derive compact file, command, diff, and result summaries from assistant prose without pretending the backend stores typed tool cards
+- expanded [`apps/mobile/src/lib/project-detail.ts`](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/project-detail.ts) with a clearer project-root / selected-path / command-focus model
+- added [`apps/mobile/src/components/project-scope-card.tsx`](/Users/amanpandey/projects/flaude/apps/mobile/src/components/project-scope-card.tsx) and tightened Projects and Project detail around project-root truth instead of taller duplicated explanation cards
+- updated project-to-CLI launch behavior so terminal entry preserves selected project context more explicitly
+
+Why it improved usability:
+
+- longer prompts now have a calmer mobile writing lane without breaking thread-local model or mode state
+- assistant turns expose coding-work clues earlier, so users can scan files, commands, and results before reading all prose
+- project detail and the projects surface now explain where work lives relative to the project root more directly
+- code ownership is cleaner because compose UI, transcript rendering, and project-scope presentation are no longer buried inside one giant screen file each
+
+Edge cases found:
+
+- transcript artifact summaries and diff previews are still presentation-derived from plain text and must stay clearly secondary to the raw message body
+- basename and full-path file references can collide, so summaries must keep preferring the fuller root-relative path
+- project-root wording must stay honest when no file is selected and when the screen only knows project scope, not a deeper directory
+- the mobile repo still lacks a rendered screen-test harness, so open/close route behavior is less protected than the helper layer
+
+Deferred:
+
+- route/component coverage for focused compose open-close-submit behavior on device-sized layouts
+- route/component coverage for transcript rendering states and project-detail stale-path pruning
+- deeper cleanup of [`apps/mobile/app/(tabs)/runs.tsx`](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/runs.tsx) and later cross-surface restoration work
+
+Tests added:
+
+- transcript helper coverage for basename/full-path dedupe and plain-prose fallback
+- draft-store coverage for empty-text thread-local model/mode persistence
+- project-location coverage for generic project-root/no-file state

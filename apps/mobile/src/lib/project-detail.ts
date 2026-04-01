@@ -6,10 +6,6 @@ type ProjectLike = {
   type?: string | null;
 };
 
-type ProjectArtifact = {
-  kind: string;
-};
-
 type ProjectFileLike = {
   path: string;
   updatedAt: string;
@@ -18,6 +14,22 @@ type ProjectFileLike = {
 type ProjectLocationModelInput = {
   projectName?: string | null;
   selectedPath?: string | null;
+};
+
+export type ProjectLocationModel = {
+  activeFileLabel: string;
+  commandFocusDetail: string;
+  commandFocusLabel: string;
+  commandFocusStatusLabel: "directory focus" | "root focus";
+  commandFocusTone: "neutral" | "primary";
+  hasSelectedPath: boolean;
+  projectRootDetail: string;
+  projectRootLabel: string;
+  selectedDirectoryLabel: string;
+  selectedPathDetail: string;
+  selectedPathLabel: string;
+  selectedPathStatusLabel: "pick a file" | "selected path";
+  selectedPathTone: "neutral" | "primary";
 };
 
 function isTerminalStatus(status: string) {
@@ -321,72 +333,36 @@ export function summarizeProjectFileMetadata(input: {
   };
 }
 
-export function buildProjectLocationModel(input: ProjectLocationModelInput) {
-  const directory = getDirectoryFromPath(input.selectedPath);
+export function buildProjectLocationModel(input: ProjectLocationModelInput): ProjectLocationModel {
+  const hasSelectedPath = Boolean(input.selectedPath);
+  const selectedDirectoryLabel = getDirectoryFromPath(input.selectedPath);
   const projectRootLabel = input.projectName ? `${input.projectName} root` : "project root";
   const activeFileLabel = input.selectedPath ? getFileName(input.selectedPath) : "No file selected";
+  const commandFocusLabel = hasSelectedPath && selectedDirectoryLabel !== "project root"
+    ? selectedDirectoryLabel
+    : projectRootLabel;
 
   return {
     activeFileLabel,
-    directory,
-    directoryDetail: input.selectedPath
-      ? `Commands can stay focused on ${directory}, but mobile does not preserve a shell cwd between runs.`
-      : "Pick a file to anchor the next terminal hop or chat request more tightly.",
-    projectRootDetail: input.selectedPath
-      ? `${input.selectedPath} resolves relative to the durable ${projectRootLabel}, not a device-local folder browser.`
-      : `Files, previews, and deploy artifacts stay attached to the durable ${projectRootLabel}.`,
+    commandFocusDetail: hasSelectedPath
+      ? `Chat and terminal follow-up can target ${commandFocusLabel}, but each command still starts without a persistent shell cwd.`
+      : `Without a selected path, chat and terminal follow-up stay scoped to ${projectRootLabel}. Mobile still does not preserve a shell cwd between commands.`,
+    commandFocusLabel,
+    commandFocusStatusLabel: hasSelectedPath && selectedDirectoryLabel !== "project root"
+      ? "directory focus"
+      : "root focus",
+    commandFocusTone: hasSelectedPath ? "primary" : "neutral",
+    hasSelectedPath,
+    projectRootDetail: hasSelectedPath
+      ? `${input.selectedPath} stays relative to the durable ${projectRootLabel}, not a device-local folder browser.`
+      : `Files, previews, and command targeting stay attached to the durable ${projectRootLabel}.`,
     projectRootLabel,
-  };
-}
-
-export function buildProjectPreviewSummary(input: {
-  artifacts: ProjectArtifact[];
-  previewUrl: string | null;
-}) {
-  const artifactKinds = new Set(input.artifacts.map((artifact) => artifact.kind));
-  const hasBuildArtifact = artifactKinds.has("build");
-  const hasPreviewArtifact = artifactKinds.has("preview");
-  const hasDeployArtifact = artifactKinds.has("deploy");
-
-  if (input.previewUrl) {
-    return {
-      detail: hasDeployArtifact
-        ? "Preview is ready on this device, and the latest deploy artifact is already recorded."
-        : "Preview is ready on this device. Use Terminal if you need the full job trail.",
-      label: "Preview ready",
-      tone: "success" as const,
-    };
-  }
-
-  if (hasPreviewArtifact) {
-    return {
-      detail: "A preview artifact exists, but the signed preview route is not ready in this snapshot yet.",
-      label: "Preview syncing",
-      tone: "warning" as const,
-    };
-  }
-
-  if (hasDeployArtifact) {
-    return {
-      detail: hasBuildArtifact
-        ? "Build and deploy package artifacts exist, even though this project has no mobile preview route."
-        : "A deploy artifact exists, but this project does not have a mobile preview route to open here.",
-      label: hasBuildArtifact ? "Package artifacts ready" : "Deploy recorded",
-      tone: "primary" as const,
-    };
-  }
-
-  if (hasBuildArtifact) {
-    return {
-      detail: "A build package artifact exists and can be opened from this project screen.",
-      label: "Package ready",
-      tone: "primary" as const,
-    };
-  }
-
-  return {
-    detail: "No preview artifact is ready yet. Build first, then reopen this project when the run settles.",
-    label: "No preview yet",
-    tone: "neutral" as const,
+    selectedDirectoryLabel,
+    selectedPathDetail: hasSelectedPath
+      ? `${activeFileLabel} stays inside ${projectRootLabel} and can tighten follow-up work on phone.`
+      : "Pick a file when you want chat or terminal follow-up to narrow beyond the project root.",
+    selectedPathLabel: input.selectedPath ?? "No file selected",
+    selectedPathStatusLabel: hasSelectedPath ? "selected path" : "pick a file",
+    selectedPathTone: hasSelectedPath ? "primary" : "neutral",
   };
 }

@@ -97,6 +97,34 @@ describe("draft storage helpers", () => {
     });
   });
 
+  it("keeps thread-local model and mode even when the draft text is empty", async () => {
+    const drafts = createDraftStore(createMemoryStorage());
+
+    await drafts.saveChatDraft(
+      "ws_9",
+      {
+        selectedConversationMode: "fast",
+        selectedProviderModel: "openai::gpt-5",
+        text: "   ",
+      },
+      {
+        chatSessionId: "chat_1",
+        projectId: "project_1",
+      },
+    );
+
+    await expect(
+      drafts.readChatDraft("ws_9", {
+        chatSessionId: "chat_1",
+        projectId: "project_1",
+      }),
+    ).resolves.toEqual({
+      selectedConversationMode: "fast",
+      selectedProviderModel: "openai::gpt-5",
+      text: "   ",
+    });
+  });
+
   it("drops empty run drafts to avoid stale blank state", async () => {
     const drafts = createDraftStore(createMemoryStorage());
 

@@ -63,9 +63,10 @@ Allowed examples:
 
 - changed or referenced files
 - file action summaries such as edited, saved, created, or reviewed, when the assistant content states them clearly
-- commands mentioned or run summaries when the nearby linked job/session truth supports them
-- build or deploy result summaries when the current linked project/job state supports them
+- commands mentioned or run summaries when the nearby linked job/session truth supports them or when the assistant text clearly includes them
+- build, deploy, package, or preview result summaries when the message text or current linked project/job state supports them
 - project or terminal linkage chips when that context is actually selected or linked
+- compact diff previews when the assistant message actually contains a diff-style fenced block
 
 Disallowed examples:
 
@@ -76,9 +77,13 @@ Disallowed examples:
 
 ## Current Production-Push Gaps
 
-- the current transcript helper can identify prose structure and file references, but it does not yet produce a richer coding-work artifact model
-- the active Chat screen already has linked project/job/session truth that is not yet rendered compactly enough inside assistant turns
-- current assistant turns are still too dependent on prose-first scanning for `what changed`, `what ran`, and `what should be inspected next`
+- the current transcript helper now derives limited coding-work artifact summaries from assistant prose:
+  - file references with inferred actions when the prose states them clearly
+  - commands mentioned in fenced code or inline monospace form
+  - compact result highlights such as test/build/preview/package status
+- those summaries are still client-derived and must never be mistaken for backend-owned typed transcript parts
+- the active Chat screen still has linked project/job/session truth that is not yet fused into richer route-level rendering or fully covered by screen tests
+- current assistant turns are improved for `what changed` and `what ran`, but they still lean on prose for deeper workflow interpretation and next-step guidance
 
 ## Focused Compose Rules
 
@@ -93,6 +98,7 @@ Disallowed examples:
 - use compact chips, rows, and collapsible artifact sections instead of tall cards
 - keep model and mode controls near the composer in both compact and focused compose states
 - make coding-work summaries clearly secondary to the main prose, but faster to scan than prose alone
+- if diff-like content is present, render it compactly and distinctly from command output
 
 ## Failure And Fallback Rules
 
@@ -100,3 +106,4 @@ Disallowed examples:
 - if linked project or terminal context is missing, do not fabricate workflow cards
 - if a response is simple prose, keep it simple prose
 - if file references are ambiguous, prefer a smaller honest summary over a louder misleading one
+- if a fenced block looks like a diff, treat it as a compact preview and do not misclassify it as a command log

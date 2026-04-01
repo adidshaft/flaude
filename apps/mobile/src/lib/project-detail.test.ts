@@ -250,8 +250,59 @@ describe("project detail helpers", () => {
       }),
     ).toMatchObject({
       activeFileLabel: "Button.tsx",
-      directory: "src/components",
+      commandFocusLabel: "src/components",
+      commandFocusStatusLabel: "directory focus",
       projectRootLabel: "Landing site root",
+      selectedDirectoryLabel: "src/components",
+      selectedPathLabel: "src/components/Button.tsx",
+      selectedPathStatusLabel: "selected path",
+    });
+  });
+
+  it("falls back to project-root command focus when no file is selected", () => {
+    expect(
+      buildProjectLocationModel({
+        projectName: "Landing site",
+        selectedPath: null,
+      }),
+    ).toMatchObject({
+      commandFocusLabel: "Landing site root",
+      commandFocusStatusLabel: "root focus",
+      projectRootLabel: "Landing site root",
+      selectedPathLabel: "No file selected",
+      selectedPathStatusLabel: "pick a file",
+    });
+  });
+
+  it("keeps the generic root model honest when the screen only knows project-root scope", () => {
+    expect(
+      buildProjectLocationModel({
+        projectName: null,
+        selectedPath: null,
+      }),
+    ).toMatchObject({
+      activeFileLabel: "No file selected",
+      commandFocusDetail: expect.stringContaining("project root"),
+      commandFocusLabel: "project root",
+      commandFocusStatusLabel: "root focus",
+      projectRootDetail: expect.stringContaining("project root"),
+      projectRootLabel: "project root",
+      selectedPathLabel: "No file selected",
+      selectedPathStatusLabel: "pick a file",
+    });
+  });
+
+  it("keeps root-level files anchored to the project root instead of inventing a nested cwd", () => {
+    expect(
+      buildProjectLocationModel({
+        projectName: "Landing site",
+        selectedPath: "README.md",
+      }),
+    ).toMatchObject({
+      commandFocusLabel: "Landing site root",
+      commandFocusStatusLabel: "root focus",
+      selectedDirectoryLabel: "project root",
+      selectedPathLabel: "README.md",
     });
   });
 });

@@ -16,6 +16,7 @@ import {
   Screen,
   SectionTitle,
 } from "../../src/components/primitives";
+import { ProjectScopeCard } from "../../src/components/project-scope-card";
 import { WorkContextCard } from "../../src/components/work-context";
 import { api, createNonce, type RequestError } from "../../src/lib/api";
 import { formatRelativeTime } from "../../src/lib/dashboard";
@@ -317,7 +318,7 @@ export default function ProjectDetailScreen() {
             </ActionButton>
           </>
         }
-        detail="Project detail now keeps the current workspace and file context obvious before you save, build, or deploy."
+        detail="Project detail keeps workspace, preview posture, and the current path visible before you save, build, or deploy."
         items={[
           {
             detail: workspaceId ?? "Switch workspaces from More before reopening this project.",
@@ -334,32 +335,23 @@ export default function ProjectDetailScreen() {
             value: projectQuery.data?.project.name ?? "Loading project",
           },
           {
-            detail: selectedFile
-              ? hasUnsavedChanges
-                ? "Local draft preserved on this device until you save or discard it."
-                : `Updated ${formatRelativeTime(selectedFile.updatedAt)}`
-              : "Choose a file to inspect or edit.",
-            label: "File",
-            statusLabel: hasUnsavedChanges ? "unsaved" : lane,
-            statusTone: hasUnsavedChanges ? "warning" : "neutral",
-            value: selectedFile?.path ?? "Select file",
+            detail: hasUnsavedChanges
+              ? "Local draft preserved on this device until you save or discard it."
+              : selectedFile
+                ? `Updated ${formatRelativeTime(selectedFile.updatedAt)}`
+                : projectLocationModel.selectedPathDetail,
+            label: "Path",
+            statusLabel: hasUnsavedChanges
+              ? "unsaved"
+              : projectLocationModel.selectedPathStatusLabel,
+            statusTone: hasUnsavedChanges ? "warning" : projectLocationModel.selectedPathTone,
+            value: projectLocationModel.selectedPathLabel,
           },
         ]}
         title="Current context"
       />
 
-      <Card compact variant="subtle">
-        <InlineRow>
-          <Heading level={3}>Project root and command focus</Heading>
-          <Pill tone="primary">{projectLocationModel.projectRootLabel}</Pill>
-        </InlineRow>
-        <Muted>{projectLocationModel.projectRootDetail}</Muted>
-        <InlineRow>
-          <Pill tone="neutral">{projectLocationModel.directory}</Pill>
-          <Pill tone={selectedPath ? "primary" : "neutral"}>{projectLocationModel.activeFileLabel}</Pill>
-        </InlineRow>
-        <Muted>{projectLocationModel.directoryDetail}</Muted>
-      </Card>
+      <ProjectScopeCard model={projectLocationModel} title="Project scope" />
 
       {!workspaceId ? (
         <NoticeCard title="Workspace unavailable" tone="warning">
@@ -533,7 +525,7 @@ export default function ProjectDetailScreen() {
 
       <Card compact>
         <InlineRow>
-          <Heading>Workspace files</Heading>
+          <Heading>Project files</Heading>
           <Pill tone={lane === "files" ? "primary" : "neutral"}>
             {lane === "files" ? "browse" : "edit"}
           </Pill>
@@ -542,7 +534,7 @@ export default function ProjectDetailScreen() {
           </Pill>
         </InlineRow>
         <Muted>
-          Search files relative to the project root, reopen recent paths, and keep local drafts attached to the project so switching around a phone-sized editor feels less brittle.
+          Search from the project root, reopen recent paths, and keep local drafts attached to this project so phone-sized file work stays anchored.
         </Muted>
         <InlineRow>
           <ActionButton
@@ -715,7 +707,7 @@ export default function ProjectDetailScreen() {
                   : `.${selectedFileMetadata.extension}`}{" "}
                 · {selectedFileMetadata.directory}
               </Muted>
-              <Muted>{projectLocationModel.projectRootDetail}</Muted>
+              <Muted>Command focus: {projectLocationModel.commandFocusLabel}</Muted>
               <Muted>Updated {formatRelativeTime(selectedFileMetadata.updatedAt)}</Muted>
             </Card>
           ) : null}

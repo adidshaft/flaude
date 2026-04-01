@@ -1,14 +1,12 @@
-import { type ComponentProps, useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
-  BottomDock,
   Card,
   Divider,
-  Field,
   Heading,
   InlineRow,
   ListRow,
@@ -21,6 +19,8 @@ import {
   SideBarModal,
   useThemeStyles,
 } from "../../src/components/primitives";
+import { CompactChatComposer, FocusedComposeModal } from "../../src/components/chat/compose";
+import { AssistantMessageContent } from "../../src/components/chat/transcript";
 import { ContextChipRow, ContextSelectorModal } from "../../src/components/work-context";
 import { api, createNonce } from "../../src/lib/api";
 import {
@@ -36,7 +36,6 @@ import {
   getModelMetadataLine,
   type ConversationMode,
 } from "../../src/lib/chat-controls";
-import { buildTranscriptBlocks, extractFileReferences } from "../../src/lib/chat-transcript";
 import {
   buildPrimaryThreadShortlist,
   buildProjectThreadGroups,
@@ -209,10 +208,6 @@ export default function ChatScreen() {
   const collapsedChatProjectIds = workContext.collapsedChatProjectIds;
   const selectedProjectId = workContext.projectId;
   const selectedJobId = workContext.activeJobId;
-  const draftLineCount = useMemo(
-    () => Math.max(1, draft.split(/\r\n|\r|\n/).length),
-    [draft],
-  );
   const jobRealtime = useRealtimeSubscription("job", selectedJobId, {
     enabled: screenActive && Boolean(selectedJobId),
   });
@@ -980,165 +975,65 @@ export default function ChatScreen() {
           ) : null}
         </ScrollView>
 
-        <BottomDock>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <InlineRow>
-              <ComposerControlChip
-                icon="sliders"
-                onPress={() => setShowConversationModeSelector(true)}
-                text={getConversationModeLabel(selectedConversationMode)}
-              />
-              <ComposerControlChip
-                icon="cpu"
-                onPress={() => setShowModelSelector(true)}
-                text={getCompactModelLabel(selectedCatalogEntry)}
-              />
-              <ComposerControlChip
-                icon="plus-circle"
-                onPress={() => setShowAddContextMenu(true)}
-                text="Add context"
-              />
-              <ComposerControlChip
-                icon="maximize-2"
-                onPress={() => setShowComposeModal(true)}
-                text={draft.trim().length > 140 || draftLineCount > 3 ? "Focus compose" : "Expand"}
-              />
-            </InlineRow>
-          </ScrollView>
-          <InlineRow>
-            <Pill tone="neutral">{selectedConversationMode === "planning" ? "planning bias" : "fast bias"}</Pill>
-            <Pill tone={selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"}>
-              {selectedCatalogEntry ? getModelCostClass(selectedCatalogEntry.costTier) : "Pending"}
-            </Pill>
-            {selectedCatalogEntry ? (
-              <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
-                {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
-              </Pill>
-            ) : null}
-          </InlineRow>
-          <InlineRow>
-            {selectedProject ? <Pill tone="neutral">{selectedProject.name}</Pill> : null}
-            {selectedChatSession ? <Pill tone="primary">durable thread</Pill> : <Pill tone="neutral">new lane</Pill>}
-            {selectedJobId ? <Pill tone="neutral">terminal linked</Pill> : null}
-            {!draftRestored ? <Muted>Restoring draft...</Muted> : null}
-            {updatingThreadPreferences ? <Muted>Updating thread controls…</Muted> : null}
-          </InlineRow>
-          {controlMessage ? <Muted>{controlMessage}</Muted> : null}
-          {selectedCatalogEntry ? <Muted>{`${selectedProviderSummary} · ${selectedModelMetadata}`}</Muted> : null}
-          <Muted>{getConversationModeRuntimeTruth(selectedConversationMode)}</Muted>
-          <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 8 }}>
-            <View style={{ flex: 1, gap: 6 }}>
-              <Field
-                multiline
-                numberOfLines={3}
-                onChangeText={setDraft}
-                placeholder="Tell Flaude what to inspect, code, or run in natural language..."
-                style={{ maxHeight: 148, minHeight: 88, textAlignVertical: "top" }}
-                value={draft}
-              />
-              <InlineRow>
-                <Muted>
-                  {draftLineCount} line{draftLineCount === 1 ? "" : "s"} in draft
-                </Muted>
-                <ActionButton onPress={() => setShowComposeModal(true)} size="compact" tone="secondary">
-                  {draft.trim().length > 140 || draftLineCount > 3 ? "Focus compose" : "Expand"}
-                </ActionButton>
-              </InlineRow>
-            </View>
-            <ActionButton disabled={!canSubmit} onPress={() => void submit()} size="compact">
-              {sending ? "..." : "Send"}
-            </ActionButton>
-          </View>
-        </BottomDock>
+        <CompactChatComposer
+          canSubmit={canSubmit}
+          controlMessage={controlMessage}
+          draft={draft}
+          draftRestored={draftRestored}
+          modeBiasLabel={selectedConversationMode === "planning" ? "planning bias" : "fast bias"}
+          modeLabel={getConversationModeLabel(selectedConversationMode)}
+          modelAvailabilityLabel={
+            selectedCatalogEntry ? getProviderAvailabilityLabel(selectedCatalogEntry.readiness) : null
+          }
+          modelAvailabilityTone={
+            selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"
+          }
+          modelCostLabel={selectedCatalogEntry ? getModelCostClass(selectedCatalogEntry.costTier) : "Pending"}
+          modelLabel={getCompactModelLabel(selectedCatalogEntry)}
+          modelMetadataLine={
+            selectedCatalogEntry ? `${selectedProviderSummary} · ${selectedModelMetadata}` : null
+          }
+          onChangeDraft={setDraft}
+          onOpenAddContext={() => setShowAddContextMenu(true)}
+          onOpenCompose={() => setShowComposeModal(true)}
+          onOpenConversationMode={() => setShowConversationModeSelector(true)}
+          onOpenModel={() => setShowModelSelector(true)}
+          onSubmit={() => void submit()}
+          projectName={selectedProject?.name}
+          runtimeTruth={getConversationModeRuntimeTruth(selectedConversationMode)}
+          sending={sending}
+          threadStateLabel={selectedChatSession ? "durable thread" : "new lane"}
+          updatingThreadPreferences={updatingThreadPreferences}
+        />
       </KeyboardAvoidingView>
 
-      <Modal animationType="slide" onRequestClose={() => setShowComposeModal(false)} visible={showComposeModal}>
-        <SafeAreaView style={{ backgroundColor: tokens.background, flex: 1 }}>
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-            <View style={{ flex: 1, gap: 16, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-              <InlineRow>
-                <ActionButton onPress={() => setShowComposeModal(false)} size="compact" tone="secondary">
-                  Close
-                </ActionButton>
-                <View style={{ flex: 1 }}>
-                  <Text
-                    numberOfLines={1}
-                    style={{ color: tokens.text, fontFamily: tokens.fontStrong, fontSize: 17, fontWeight: "700" }}
-                  >
-                    Full-screen compose
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      color: tokens.textMuted,
-                      fontFamily: tokens.fontProse,
-                      fontSize: 12,
-                      lineHeight: 16,
-                    }}
-                  >
-                    {selectedChatSession?.title ?? "New lane"} · {selectedProject?.name ?? "Workspace-wide"}
-                  </Text>
-                </View>
-                <ActionButton disabled={!canSubmit} onPress={() => void submit()} size="compact">
-                  {sending ? "Sending..." : "Send"}
-                </ActionButton>
-              </InlineRow>
-
-              <Card compact variant="subtle">
-                <InlineRow>
-                  {selectedProject ? <Pill tone="primary">{selectedProject.name}</Pill> : <Pill tone="neutral">Workspace-wide</Pill>}
-                  <Pill tone="neutral">{getConversationModeLabel(selectedConversationMode)}</Pill>
-                  <Pill tone={selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"}>
-                    {getCompactModelLabel(selectedCatalogEntry)}
-                  </Pill>
-                </InlineRow>
-                <Muted>
-                  Longer prompts can expand here without hiding the current lane. The transcript remains durable, and unsupported attachments still stay clearly gated.
-                </Muted>
-                <InlineRow>
-                  <ComposerControlChip
-                    icon="sliders"
-                    onPress={() => setShowConversationModeSelector(true)}
-                    text={getConversationModeLabel(selectedConversationMode)}
-                  />
-                  <ComposerControlChip
-                    icon="cpu"
-                    onPress={() => setShowModelSelector(true)}
-                    text={getCompactModelLabel(selectedCatalogEntry)}
-                  />
-                  <ComposerControlChip
-                    icon="plus-circle"
-                    onPress={() => setShowAddContextMenu(true)}
-                    text="Add context"
-                  />
-                </InlineRow>
-              </Card>
-
-              <View style={{ flex: 1, gap: 10 }}>
-                <Field
-                  multiline
-                  onChangeText={setDraft}
-                  placeholder="Tell Flaude what to inspect, code, or run in natural language..."
-                  style={{ flex: 1, minHeight: 320, paddingTop: 14, textAlignVertical: "top" }}
-                  value={draft}
-                />
-                <InlineRow>
-                  <Pill tone="neutral">
-                    {draftLineCount} line{draftLineCount === 1 ? "" : "s"}
-                  </Pill>
-                  {selectedCatalogEntry ? (
-                    <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
-                      {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
-                    </Pill>
-                  ) : null}
-                </InlineRow>
-                <Muted>{selectedCatalogEntry ? selectedProviderSummary : "Choose a provider before you send."}</Muted>
-                <Muted>{getConversationModeRuntimeTruth(selectedConversationMode)}</Muted>
-              </View>
-            </View>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-      </Modal>
+      <FocusedComposeModal
+        canSubmit={canSubmit}
+        controlMessage={controlMessage}
+        draft={draft}
+        draftRestored={draftRestored}
+        modeLabel={getConversationModeLabel(selectedConversationMode)}
+        modelAvailabilityLabel={
+          selectedCatalogEntry ? getProviderAvailabilityLabel(selectedCatalogEntry.readiness) : null
+        }
+        modelAvailabilityTone={
+          selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"
+        }
+        modelLabel={getCompactModelLabel(selectedCatalogEntry)}
+        onChangeDraft={setDraft}
+        onClose={() => setShowComposeModal(false)}
+        onOpenAddContext={() => setShowAddContextMenu(true)}
+        onOpenConversationMode={() => setShowConversationModeSelector(true)}
+        onOpenModel={() => setShowModelSelector(true)}
+        onSubmit={() => void submit()}
+        projectName={selectedProject?.name}
+        providerSummary={selectedCatalogEntry ? selectedProviderSummary : "Choose a provider before you send."}
+        runtimeTruth={getConversationModeRuntimeTruth(selectedConversationMode)}
+        sending={sending}
+        threadTitle={selectedChatSession?.title}
+        updatingThreadPreferences={updatingThreadPreferences}
+        visible={showComposeModal}
+      />
 
       <ContextSelectorModal
         detail="This thread links to more than one CLI session. Pick the one you want to open."
@@ -1527,186 +1422,5 @@ function ChatTranscript({
         </ActionButton>
       ) : null}
     </View>
-  );
-}
-
-function AssistantMessageContent({
-  content,
-  streaming = false,
-}: {
-  content: string;
-  streaming?: boolean;
-}) {
-  const { tokens } = useThemeStyles();
-  const blocks = useMemo(() => buildTranscriptBlocks(content), [content]);
-  const fileReferences = useMemo(() => extractFileReferences(content), [content]);
-  const sectionTitles = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          blocks
-            .map((block) => ("title" in block ? block.title : null))
-            .filter((value): value is string => Boolean(value)),
-        ),
-      ).slice(0, 3),
-    [blocks],
-  );
-
-  return (
-    <View style={{ gap: 10 }}>
-      {sectionTitles.length || fileReferences.length ? (
-        <InlineRow>
-          {sectionTitles.map((title) => (
-            <Pill key={title} tone="primary">
-              {title}
-            </Pill>
-          ))}
-          {fileReferences.map((reference) => (
-            <Pill key={reference} tone="neutral">
-              {reference}
-            </Pill>
-          ))}
-        </InlineRow>
-      ) : null}
-
-      {blocks.map((block, index) => {
-        if (block.kind === "code") {
-          return (
-            <View
-              key={`code:${index}`}
-              style={{
-                backgroundColor: tokens.terminalBackground,
-                borderColor: tokens.terminalBorder,
-                borderRadius: 12,
-                borderWidth: 1,
-                gap: 6,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-              }}
-            >
-              {block.language ? <Muted mono>{block.language}</Muted> : null}
-              <Text
-                style={{
-                  color: tokens.terminalText,
-                  fontFamily: tokens.fontMono,
-                  fontSize: 13,
-                  lineHeight: 19,
-                }}
-              >
-                {block.code}
-              </Text>
-            </View>
-          );
-        }
-
-        return (
-          <View key={`${block.kind}:${index}`} style={{ gap: 6 }}>
-            {block.title ? (
-              <Text
-                style={{
-                  color: tokens.text,
-                  fontFamily: tokens.fontStrong,
-                  fontSize: 13,
-                  fontWeight: "700",
-                }}
-              >
-                {block.title}
-              </Text>
-            ) : null}
-            {block.kind === "paragraph" ? (
-              <Text
-                style={{
-                  color: tokens.text,
-                  fontFamily: tokens.fontProse,
-                  fontSize: 15,
-                  lineHeight: 22,
-                }}
-              >
-                {block.text}
-              </Text>
-            ) : (
-              <View style={{ gap: 6 }}>
-                {block.items.map((item, itemIndex) => (
-                  <View key={`${block.kind}:${index}:${itemIndex}`} style={{ flexDirection: "row", gap: 8 }}>
-                    <Text
-                      style={{
-                        color: tokens.textMuted,
-                        fontFamily: tokens.fontStrong,
-                        fontSize: 13,
-                        lineHeight: 21,
-                      }}
-                    >
-                      {block.kind === "numbered_list" ? `${itemIndex + 1}.` : "•"}
-                    </Text>
-                    <Text
-                      style={{
-                        color: tokens.text,
-                        flex: 1,
-                        fontFamily: tokens.fontProse,
-                        fontSize: 15,
-                        lineHeight: 22,
-                      }}
-                    >
-                      {item}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
-        );
-      })}
-
-      {streaming ? <Muted>Streaming into the durable transcript…</Muted> : null}
-    </View>
-  );
-}
-
-function ComposerControlChip({
-  icon,
-  onPress,
-  text,
-}: {
-  icon: ComponentProps<typeof Feather>["name"];
-  onPress: () => void;
-  text: string;
-}) {
-  const { tokens } = useThemeStyles();
-
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => ({
-        opacity: pressed ? 0.78 : 1,
-      })}
-    >
-      <View
-        style={{
-          alignItems: "center",
-          backgroundColor: tokens.cardSubtle,
-          borderColor: tokens.border,
-          borderRadius: 999,
-          borderWidth: 1,
-          flexDirection: "row",
-          gap: 6,
-          paddingHorizontal: 10,
-          paddingVertical: 7,
-        }}
-      >
-        <Feather color={tokens.textMuted} name={icon} size={13} />
-        <Text
-          numberOfLines={1}
-          style={{
-            color: tokens.text,
-            fontFamily: tokens.fontStrong,
-            fontSize: 12,
-            fontWeight: "600",
-          }}
-        >
-          {text}
-        </Text>
-        <Feather color={tokens.textMuted} name="chevron-down" size={12} />
-      </View>
-    </Pressable>
   );
 }
