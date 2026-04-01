@@ -856,4 +856,38 @@ describe("mobile api delivery history", () => {
     expect(result.tokens.sessionId).toBe("session_1");
     expect(json).toHaveBeenCalledTimes(1);
   });
+
+  it("posts activation checkpoints against the current workspace", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({ ok: true }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.trackActivationCheckpoint("workspace_1", {
+      checkpoint: "workspace.activation_viewed",
+      detail: "Viewed Home activation context.",
+      surface: "Home",
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/workspaces/workspace_1/activation-events",
+      expect.objectContaining({
+        body: JSON.stringify({
+          checkpoint: "workspace.activation_viewed",
+          detail: "Viewed Home activation context.",
+          surface: "Home",
+        }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+          "Content-Type": "application/json",
+        }),
+        method: "POST",
+      }),
+    );
+    expect(result.ok).toBe(true);
+  });
 });

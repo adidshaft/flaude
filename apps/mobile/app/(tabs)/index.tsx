@@ -1,4 +1,4 @@
-import { type PropsWithChildren, useMemo } from "react";
+import { type PropsWithChildren, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import {
@@ -35,6 +35,8 @@ import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
 import { buildRestorableSurfaceHref, buildSurfaceHref } from "../../src/lib/work-context";
+import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "../../src/lib/access-states";
+import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 
 const pushRoute = (href: string) => router.push(href as Parameters<typeof router.push>[0]);
 
@@ -126,6 +128,10 @@ export default function HomeScreen() {
     null;
   const workspaceStatus = overviewQuery.data?.workspace.status ?? "active";
   const workspaceName = overviewQuery.data?.workspace.name ?? "Flaude";
+  const accessBanner = getWorkspaceAccessBanner({
+    planId: overviewQuery.data?.workspace.planId ?? null,
+    status: overviewQuery.data?.workspace.status ?? null,
+  });
   const activeTerminal =
     snapshot.activeTerminalSessions[0] ?? snapshot.recentTerminalSessions[0] ?? null;
   const currentTerminal =
@@ -199,6 +205,22 @@ export default function HomeScreen() {
             }
           : null;
 
+  useEffect(() => {
+    if (!workspaceId || !overviewQuery.data) {
+      return;
+    }
+
+    void trackActivationCheckpoint({
+      checkpoint:
+        accessBanner?.tone === "danger"
+          ? "workspace.blocked_viewed"
+          : "workspace.activation_viewed",
+      detail: accessBanner?.detail ?? "Viewed Home activation context.",
+      surface: "Home",
+      workspaceId,
+    });
+  }, [accessBanner, overviewQuery.data, workspaceId]);
+
   function toggleSection(sectionId: HomeSectionId) {
     if (!workspaceId) {
       return;
@@ -248,11 +270,13 @@ export default function HomeScreen() {
         }
         items={[
           {
-            detail: workspaceId ?? "Switch or re-authenticate from More before continuing.",
+            detail: workspaceId
+              ? accessBanner?.detail ?? "Switch or re-authenticate from More before continuing."
+              : "Switch or re-authenticate from More before continuing.",
             label: "Workspace",
             onPress: () => pushRoute("/(tabs)/more"),
-            statusLabel: workspaceStatus,
-            statusTone: workspaceStatus === "active" ? "success" : "warning",
+            statusLabel: accessBanner?.title ?? workspaceStatus,
+            statusTone: accessBanner?.tone ?? (workspaceStatus === "active" ? "success" : "warning"),
             value: workspaceName,
           },
           {
@@ -316,6 +340,19 @@ export default function HomeScreen() {
       {!workspaceId ? (
         <NoticeCard title="Workspace unavailable" tone="warning">
           Sign in again or switch workspaces from More before using Chat, CLI, or project routes.
+        </NoticeCard>
+      ) : null}
+      {accessBanner ? (
+        <NoticeCard
+          action={
+            <ActionButton onPress={() => pushRoute("/(tabs)/more")} size="compact" tone="secondary">
+              {accessBanner.actionLabel}
+            </ActionButton>
+          }
+          title={accessBanner.title}
+          tone={accessBanner.tone}
+        >
+          {accessBanner.detail}
         </NoticeCard>
       ) : null}
       {loadingState ? (
@@ -590,7 +627,20 @@ export default function HomeScreen() {
           />
         ))}
         {!snapshot.activeChatSessions.length ? (
-          <NoticeCard title="No recent chats" tone="neutral">
+          <NoticeCard
+            action={
+              <InlineRow>
+                <ActionButton onPress={() => pushRoute("/(tabs)/chat")} size="compact" tone="primary">
+                  {getEmptySurfacePrompt("home").actionLabel}
+                </ActionButton>
+                <ActionButton onPress={() => pushRoute("/(tabs)/projects")} size="compact" tone="secondary">
+                  Open Projects
+                </ActionButton>
+              </InlineRow>
+            }
+            title="No recent chats"
+            tone="neutral"
+          >
             Start from Chat when you want a fresh thread or project-scoped conversation.
           </NoticeCard>
         ) : null}
@@ -649,9 +699,21 @@ export default function HomeScreen() {
           />
         ))}
         {!snapshot.recentTerminalSessions.length && !snapshot.recentDeploymentJobs.length ? (
-          <NoticeCard title="CLI is quiet" tone="neutral">
-            Start a new CLI tab when you need direct command work, or open Chat for intent-first
-            work.
+          <NoticeCard
+            action={
+              <InlineRow>
+                <ActionButton onPress={() => pushRoute("/(tabs)/terminal")} size="compact" tone="primary">
+                  Open CLI
+                </ActionButton>
+                <ActionButton onPress={() => pushRoute("/(tabs)/chat")} size="compact" tone="secondary">
+                  Open Chat
+                </ActionButton>
+              </InlineRow>
+            }
+            title="CLI is quiet"
+            tone="neutral"
+          >
+            Start a new CLI tab when you need direct command work, or open Chat for intent-first work.
           </NoticeCard>
         ) : null}
       </HomeSection>
@@ -673,7 +735,20 @@ export default function HomeScreen() {
           />
         ))}
         {!snapshot.recentProjects.length ? (
-          <NoticeCard title="No active projects" tone="neutral">
+          <NoticeCard
+            action={
+              <InlineRow>
+                <ActionButton onPress={() => pushRoute("/(tabs)/chat")} size="compact" tone="primary">
+                  Start chat
+                </ActionButton>
+                <ActionButton onPress={() => pushRoute("/(tabs)/projects")} size="compact" tone="secondary">
+                  Open Projects
+                </ActionButton>
+              </InlineRow>
+            }
+            title="No active projects"
+            tone="neutral"
+          >
             Projects appear here once files, previews, builds, or deploy jobs start moving.
           </NoticeCard>
         ) : null}
@@ -704,9 +779,21 @@ export default function HomeScreen() {
           />
         ))}
         {!snapshot.completedLast24h.length ? (
-          <NoticeCard title="No settled work yet" tone="neutral">
-            Completed work will accumulate here after the first chat, CLI, build, or deploy actions
-            settle.
+          <NoticeCard
+            action={
+              <InlineRow>
+                <ActionButton onPress={() => pushRoute("/(tabs)/usage")} size="compact" tone="primary">
+                  Open Usage
+                </ActionButton>
+                <ActionButton onPress={() => pushRoute("/(tabs)/chat")} size="compact" tone="secondary">
+                  Start chat
+                </ActionButton>
+              </InlineRow>
+            }
+            title="No settled work yet"
+            tone="neutral"
+          >
+            Completed work will accumulate here after the first chat, CLI, build, or deploy actions settle.
           </NoticeCard>
         ) : null}
       </HomeSection>

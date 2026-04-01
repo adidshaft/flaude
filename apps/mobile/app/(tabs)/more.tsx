@@ -78,6 +78,7 @@ import {
   getReleasePostureSummary,
 } from "../../src/lib/release-posture";
 import { getWorkspaceAccessBanner } from "../../src/lib/access-states";
+import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import {
   buildSupportIssueBrief,
   buildSupportIssueMailtoUrl,
@@ -541,6 +542,19 @@ export default function MoreScreen() {
     }
   }, [riskEvents, selectedRiskEventId]);
 
+  useEffect(() => {
+    if (activePanel !== "workspace" || !workspaceId) {
+      return;
+    }
+
+    void trackActivationCheckpoint({
+      checkpoint: "provider_setup_viewed",
+      detail: "Opened workspace activation and provider setup controls.",
+      surface: "More",
+      workspaceId,
+    });
+  }, [activePanel, workspaceId]);
+
   async function performStepUp() {
     setStepUpMessage(null);
 
@@ -571,6 +585,12 @@ export default function MoreScreen() {
         label: providerLabel,
         providerId,
         secret: providerSecret,
+      });
+      await trackActivationCheckpoint({
+        checkpoint: "provider_key_saved",
+        detail: `Saved a ${providerId} workspace provider key.`,
+        surface: "More",
+        workspaceId,
       });
       setProviderSecret("");
       setProviderActionMessage("Provider key saved into the current workspace.");
@@ -675,6 +695,12 @@ export default function MoreScreen() {
     setSupportMessage(null);
 
     try {
+      await trackActivationCheckpoint({
+        checkpoint: "support.report_opened",
+        detail: "Opened the support mail draft from More.",
+        surface: "More",
+        workspaceId,
+      });
       const href = buildSupportIssueMailtoUrl(supportIssueContext);
       await Linking.openURL(href);
       setSupportMessage("Support draft opened with the current beta context.");

@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "./access-states";
+
+describe("access state helpers", () => {
+  it("describes invited beta and restricted workspace posture clearly", () => {
+    expect(
+      getWorkspaceAccessBanner({
+        planId: "beta_byok",
+        status: "active",
+      }),
+    ).toMatchObject({
+      actionLabel: "Review access",
+      title: "Invited beta access",
+      tone: "primary",
+    });
+
+    expect(
+      getWorkspaceAccessBanner({
+        billingStatus: "restricted",
+        planId: "pilot_managed",
+        status: "active",
+      }),
+    ).toMatchObject({
+      actionLabel: "Open More",
+      title: "Billing restricted",
+      tone: "danger",
+    });
+
+    expect(
+      getWorkspaceAccessBanner({
+        planId: "team_managed",
+        status: "suspended",
+      }),
+    ).toMatchObject({
+      actionLabel: "Open More",
+      title: "Workspace suspended",
+      tone: "danger",
+    });
+  });
+
+  it("keeps empty-state prompts compact and action-oriented", () => {
+    expect(getEmptySurfacePrompt("home")).toMatchObject({
+      actionLabel: "Start chat",
+      secondaryActionLabel: "Open More",
+      title: "No recent work yet",
+    });
+
+    expect(getEmptySurfacePrompt("projects")).toMatchObject({
+      actionLabel: "Open chat",
+      secondaryActionLabel: "Review access",
+      title: "No projects yet",
+    });
+
+    expect(getEmptySurfacePrompt("usage")).toMatchObject({
+      actionLabel: "Open chat",
+      secondaryActionLabel: "Open CLI",
+      title: "No usage entries yet",
+    });
+
+    expect(getEmptySurfacePrompt("chat")).toMatchObject({
+      actionLabel: "Send first prompt",
+      secondaryActionLabel: "Choose thread",
+      title: "Start a durable chat lane",
+    });
+  });
+});

@@ -88,6 +88,8 @@ import {
   resolveSelectedChatSessionId,
   resolveSelectedProjectId,
 } from "../../src/lib/work-context";
+import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "../../src/lib/access-states";
+import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import { useSessionStore } from "../../src/state/session";
 import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
 
@@ -426,6 +428,10 @@ export default function ChatScreen() {
     overviewQuery.data?.projects[0] ??
     null;
   const selectedProjectSummary = selectedProject ? getProjectSurfaceSummary(selectedProject) : null;
+  const accessBanner = getWorkspaceAccessBanner({
+    planId: overviewQuery.data?.workspace.planId ?? null,
+    status: overviewQuery.data?.workspace.status ?? null,
+  });
   const projectThreadGroups = useMemo(
     () => buildProjectThreadGroups(overviewQuery.data?.projects, overviewQuery.data?.chatSessions),
     [overviewQuery.data?.chatSessions, overviewQuery.data?.projects],
@@ -629,6 +635,12 @@ export default function ChatScreen() {
         queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
         queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
       ]);
+      await trackActivationCheckpoint({
+        checkpoint: "chat.first_started",
+        detail: "Sent the first successful chat turn from mobile.",
+        surface: "Chat",
+        workspaceId,
+      });
       setShowComposeModal(false);
     } finally {
       setSending(false);
@@ -795,8 +807,22 @@ export default function ChatScreen() {
                 ]}
                 detail="Linked context stays secondary to the transcript, but it should still be tappable when the conversation references active work."
                 showHelperText={false}
-                title="Linked context"
-              />
+              title="Linked context"
+            />
+          ) : null}
+
+          {accessBanner ? (
+            <NoticeCard
+              action={
+                <ActionButton onPress={() => router.push("/(tabs)/more")} size="compact" tone="secondary">
+                  {accessBanner.actionLabel}
+                </ActionButton>
+              }
+              title={accessBanner.title}
+              tone={accessBanner.tone}
+            >
+              {accessBanner.detail}
+            </NoticeCard>
           ) : null}
 
           {!workspaceId ? (
@@ -1414,7 +1440,11 @@ function ChatTranscript({
             : "The socket dropped. Flaude is reconnecting while the durable transcript stays authoritative."}
         </NoticeCard>
       ) : null}
-      {!messages.length && !streamingText ? <Muted>No messages yet. Send the first prompt from the phone.</Muted> : null}
+      {!messages.length && !streamingText ? (
+        <NoticeCard title={getEmptySurfacePrompt("chat").title} tone="neutral">
+          {getEmptySurfacePrompt("chat").detail}
+        </NoticeCard>
+      ) : null}
       {messages.length > visibleMessages.length ? (
         <Muted>{messages.length - visibleMessages.length} earlier messages are collapsed to keep the composer close.</Muted>
       ) : null}

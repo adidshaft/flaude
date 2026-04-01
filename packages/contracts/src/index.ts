@@ -110,6 +110,7 @@ export const eventTypeSchema = z.enum([
   "usage.updated",
   "notification.created",
   "policy.blocked",
+  "workspace.activation_checkpoint",
   "workspace.billing_updated",
   "terminal.session_created",
   "terminal.session_updated",

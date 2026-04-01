@@ -6,8 +6,10 @@ Flaude is still an invited beta, so support should stay lightweight, truthful, a
 
 - Open `More`
 - Choose `Support`
-- Use `Report issue` to open a prefilled mail draft
+- Use `Report issue` to open a prefilled mail draft when the device can handle `mailto:` links
 - Use `Share brief` if you want to route the same context through another app or workflow
+
+If a device cannot open the mail draft directly, the user should still see a graceful failure message and can fall back to sharing the same brief through another app.
 
 The support brief is intentionally compact and beta-appropriate. It includes:
 
@@ -56,4 +58,3 @@ When a support report lands, the operator should:
 - Support must not promise billing changes from the mobile app.
 - Support must not ask the user to expose secrets, provider keys, or token values.
 - Support should keep the product feeling calm, deliberate, and beta-safe.
-

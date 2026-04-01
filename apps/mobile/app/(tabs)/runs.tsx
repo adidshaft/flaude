@@ -54,6 +54,7 @@ import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
 import { getActiveJobRefetchInterval, getJobsListRefetchInterval } from "../../src/lib/query-policy";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
+import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import {
   buildRestorableSurfaceHref,
   resolveOpenTerminalSessionIds,
@@ -567,6 +568,12 @@ export default function RunsScreen() {
         setTerminalSessionId(workspaceId, nextSessionId);
       }
       await refreshTerminalState();
+      await trackActivationCheckpoint({
+        checkpoint: "cli.first_started",
+        detail: "Created a durable terminal tab from mobile.",
+        surface: "CLI",
+        workspaceId,
+      });
       return response.terminalSession;
     } catch (error) {
       setActionError(getActionErrorMessage(error, "Terminal tab could not be created."));

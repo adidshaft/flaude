@@ -133,6 +133,17 @@ export type ApiWorkspaceSummary = {
   status: "active" | "suspended";
 };
 
+export type ApiActivationCheckpoint =
+  | "auth.signed_in"
+  | "workspace.activation_viewed"
+  | "workspace.blocked_viewed"
+  | "provider_setup_viewed"
+  | "provider_key_saved"
+  | "chat.first_started"
+  | "cli.first_started"
+  | "project.first_opened"
+  | "support.report_opened";
+
 export type ApiProjectSummary = {
   createdAt: string;
   id: string;
@@ -714,7 +725,7 @@ export const api = {
         stepUpUntil: string | null;
       };
       user: { email: string; id: string; name: string; role: string };
-      workspaces: Array<{ id: string; name: string; status: string }>;
+      workspaces: ApiWorkspaceSummary[];
     }>("/v1/me"),
   fetchNotificationDeliveries: (workspaceId: string, limit = 20) =>
     request<ApiNotificationDeliveryHistory>(
@@ -857,7 +868,7 @@ export const api = {
       currentWorkspaceId: string | null;
       tokens: { accessToken: string; refreshToken: string; sessionId: string };
       user: { email: string; id: string; name: string; role: string };
-      workspaces: Array<{ id: string; name: string; status: string }>;
+      workspaces: ApiWorkspaceSummary[];
     }>("/v1/auth/login", {
       body: input,
       method: "POST",
@@ -876,7 +887,7 @@ export const api = {
       currentWorkspaceId: string | null;
       tokens: { accessToken: string; refreshToken: string; sessionId: string };
       user: { email: string; id: string; name: string; role: string };
-      workspaces: Array<{ id: string; name: string; status: string }>;
+      workspaces: ApiWorkspaceSummary[];
     }>("/v1/auth/register", {
       body: input,
       method: "POST",
@@ -937,6 +948,14 @@ export const api = {
     ),
   archiveTerminalSession: (terminalSessionId: string) =>
     request<{ terminalSession: ApiTerminalSession }>(`/v1/terminal/sessions/${terminalSessionId}/archive`, {
+      method: "POST",
+    }),
+  trackActivationCheckpoint: (
+    workspaceId: string,
+    input: { checkpoint: ApiActivationCheckpoint; detail?: string; surface?: string },
+  ) =>
+    request<{ ok: boolean }>(`/v1/workspaces/${workspaceId}/activation-events`, {
+      body: input,
       method: "POST",
     }),
   createTerminalSession: (

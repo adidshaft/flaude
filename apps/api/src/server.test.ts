@@ -748,6 +748,75 @@ describe("Flaude API", () => {
     });
   });
 
+  it("records workspace activation checkpoints in the admin audit timeline", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_activation_events",
+        email: "activation@example.com",
+        name: "Activation Owner",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+
+    const activationResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        checkpoint: "workspace.activation_viewed",
+        detail: "Viewed Home activation context.",
+        surface: "Home",
+      },
+      url: `/v1/workspaces/${registerBody.currentWorkspaceId}/activation-events`,
+    });
+
+    expect(activationResponse.statusCode).toBe(200);
+    expect(activationResponse.json()).toEqual({ ok: true });
+
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const auditEventsResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url:
+        `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/audit-events` +
+        `?eventType=workspace.activation_checkpoint&limit=5`,
+    });
+
+    expect(auditEventsResponse.statusCode).toBe(200);
+    expect(auditEventsResponse.json()).toMatchObject({
+      auditEvents: [
+        expect.objectContaining({
+          details: expect.objectContaining({
+            checkpoint: "workspace.activation_viewed",
+            detail: "Viewed Home activation context.",
+            surface: "Home",
+          }),
+          entityId: registerBody.currentWorkspaceId,
+          entityType: "workspace",
+          eventType: "workspace.activation_checkpoint",
+          summary: "Recorded activation checkpoint: workspace.activation_viewed",
+        }),
+      ],
+    });
+  });
+
   it("reuses the original terminal job and usage reservation for concurrent same-key submits", async () => {
     const app = await createTestServer();
 

@@ -11,6 +11,12 @@ type Tokens = {
   sessionId: string | null;
 };
 
+type WorkspaceSummary = {
+  id: string;
+  name: string;
+  status: string;
+};
+
 export type NotificationRegistrationState = {
   message: string | null;
   status:
@@ -33,6 +39,7 @@ type SessionState = {
   currentWorkspaceId: string | null;
   deviceId: string;
   hasHydrated: boolean;
+  availableWorkspaces: WorkspaceSummary[];
   notificationRegistration: NotificationRegistrationState;
   notificationRegistrationSyncNonce: number;
   refreshToken: string | null;
@@ -51,7 +58,14 @@ type SessionState = {
   setCurrentWorkspaceId: (value: string | null) => void;
   setHydrated: (value: boolean) => void;
   setNotificationRegistration: (value: Partial<NotificationRegistrationState>) => void;
-  setSession: (tokens: Tokens, extras: { currentWorkspaceId?: string | null; user?: SessionState["user"] }) => Promise<void>;
+  setSession: (
+    tokens: Tokens,
+    extras: {
+      currentWorkspaceId?: string | null;
+      user?: SessionState["user"];
+      workspaces?: WorkspaceSummary[];
+    },
+  ) => Promise<void>;
   setSessionNotice: (value: string | null) => void;
   setUser: (value: SessionState["user"]) => void;
 };
@@ -71,6 +85,7 @@ export const useSessionStore = create<SessionState>()(
       currentWorkspaceId: null,
       deviceId: createDeviceId(),
       hasHydrated: false,
+      availableWorkspaces: [],
       notificationRegistration: {
         message: null,
         status: "idle",
@@ -109,6 +124,7 @@ export const useSessionStore = create<SessionState>()(
         set({
           accessToken: null,
           currentWorkspaceId: null,
+          availableWorkspaces: [],
           notificationRegistration: {
             message: null,
             status: "idle",
@@ -155,6 +171,7 @@ export const useSessionStore = create<SessionState>()(
         await SecureStore.setItemAsync(TOKENS_KEY, JSON.stringify(tokens));
         set({
           accessToken: tokens.accessToken,
+          availableWorkspaces: extras.workspaces ?? get().availableWorkspaces,
           currentWorkspaceId: extras.currentWorkspaceId ?? get().currentWorkspaceId,
           refreshToken: tokens.refreshToken,
           sessionNotice: null,

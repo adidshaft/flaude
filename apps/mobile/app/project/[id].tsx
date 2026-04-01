@@ -22,6 +22,7 @@ import { api, createNonce, type RequestError } from "../../src/lib/api";
 import { formatRelativeTime } from "../../src/lib/dashboard";
 import { draftStore } from "../../src/lib/drafts";
 import { getProjectArtifactSupport, getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
+import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import {
   addRecentProjectPath,
   buildProjectLocationModel,
@@ -248,6 +249,19 @@ export default function ProjectDetailScreen() {
   const projectFreshness = getFreshnessState(projectQuery.dataUpdatedAt);
   const fileFreshness = getFreshnessState(fileQuery.dataUpdatedAt);
   const projectErrorSummary = projectQuery.error ? getSurfaceErrorSummary(projectQuery.error) : null;
+
+  useEffect(() => {
+    if (!workspaceId || !projectQuery.data?.project) {
+      return;
+    }
+
+    void trackActivationCheckpoint({
+      checkpoint: "project.first_opened",
+      detail: `Opened project ${projectQuery.data.project.name}.`,
+      surface: "Project",
+      workspaceId,
+    });
+  }, [projectQuery.data?.project, workspaceId]);
   const fileErrorSummary = fileQuery.error ? getSurfaceErrorSummary(fileQuery.error) : null;
   const filteredFiles = useMemo(
     () => filterProjectFiles(projectQuery.data?.files ?? [], fileSearchQuery),

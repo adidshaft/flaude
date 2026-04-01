@@ -358,6 +358,12 @@ export async function buildServer(configInput?: AppConfig) {
           planId: typeof payload.planId === "string" ? payload.planId : null,
           status: typeof payload.status === "string" ? payload.status : null,
         };
+      case "workspace.activation_checkpoint":
+        return {
+          checkpoint: typeof payload.checkpoint === "string" ? payload.checkpoint : null,
+          detail: typeof payload.detail === "string" ? payload.detail : null,
+          surface: typeof payload.surface === "string" ? payload.surface : null,
+        };
       default:
         return typeof payload === "object" && payload ? payload : {};
     }
@@ -402,6 +408,10 @@ export async function buildServer(configInput?: AppConfig) {
         return typeof details.message === "string" && details.message.length
           ? `Policy blocked action: ${details.message}`
           : "Policy blocked action";
+      case "workspace.activation_checkpoint":
+        return typeof details.checkpoint === "string" && details.checkpoint.length
+          ? `Recorded activation checkpoint: ${details.checkpoint}`
+          : "Recorded activation checkpoint";
       case "terminal.session_created":
         return "Created terminal session";
       case "terminal.session_updated":
@@ -1607,6 +1617,57 @@ export async function buildServer(configInput?: AppConfig) {
       usageSummary,
       workspace,
     };
+  });
+
+  app.post("/v1/workspaces/:id/activation-events", async (request) => {
+    const auth = await authenticate(request);
+    const workspaceId = getRouteParam(request, "id");
+    await requireWorkspace(request, workspaceId);
+    const body =
+      request.body && typeof request.body === "object" && !Array.isArray(request.body)
+        ? (request.body as Record<string, unknown>)
+        : {};
+    const checkpoint = typeof body.checkpoint === "string" ? body.checkpoint.trim() : "";
+    const detail = typeof body.detail === "string" ? body.detail.trim() : null;
+    const surface = typeof body.surface === "string" ? body.surface.trim() : null;
+    const allowedCheckpoints = new Set([
+      "auth.signed_in",
+      "workspace.activation_viewed",
+      "workspace.blocked_viewed",
+      "provider_setup_viewed",
+      "provider_key_saved",
+      "chat.first_started",
+      "cli.first_started",
+      "project.first_opened",
+      "support.report_opened",
+    ]);
+
+    if (!checkpoint || !allowedCheckpoints.has(checkpoint)) {
+      throwApiError(
+        request,
+        400,
+        "activation_checkpoint_invalid",
+        "Activation checkpoint is not supported.",
+      );
+    }
+
+    await appendAuditEvent({
+      auditContext: {
+        requestId: request.id,
+        userId: auth.user.id,
+      },
+      entityId: workspaceId,
+      entityType: "workspace",
+      eventType: "workspace.activation_checkpoint",
+      payload: {
+        checkpoint,
+        detail,
+        surface,
+      },
+      workspaceId,
+    });
+
+    return { ok: true };
   });
 
   app.get("/v1/jobs", async (request) => {

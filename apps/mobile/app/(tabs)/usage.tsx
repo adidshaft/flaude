@@ -22,6 +22,7 @@ import { api } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime } from "../../src/lib/dashboard";
 import { getFreshnessState, getSurfaceErrorSummary } from "../../src/lib/surface-feedback";
 import { useScreenActive } from "../../src/lib/use-screen-active";
+import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "../../src/lib/access-states";
 import {
   buildUsageHeadline,
   getBillingAccessLabel,
@@ -79,6 +80,10 @@ export default function UsageScreen() {
   const settlementDetail = describeUsageSettlement(data?.summary ?? null, data?.reconciliation ?? null);
   const freshness = getFreshnessState(query.dataUpdatedAt);
   const errorSummary = query.error ? getSurfaceErrorSummary(query.error) : null;
+  const accessBanner = getWorkspaceAccessBanner({
+    billingStatus: data?.billing?.billingStatus ?? null,
+    planId: data?.billing?.entitlements.planId ?? data?.summary?.planId ?? null,
+  });
   const listData: UsageListItem[] = usageView === "breakdown" ? breakdown : recentEntries.slice(0, 20);
   const hasSettlementAttention =
     (data?.reconciliation.pendingEntries ?? 0) > 0 ||
@@ -92,12 +97,24 @@ export default function UsageScreen() {
       keyExtractor={(item, index) => ("pendingCount" in item ? item.category : item.id ?? String(index))}
       ListEmptyComponent={
         <Card>
-          <Heading level={3}>{usageView === "breakdown" ? "No usage categories yet" : "No usage entries yet"}</Heading>
+          <Heading level={3}>
+            {usageView === "breakdown" ? "No usage categories yet" : getEmptySurfacePrompt("usage").title}
+          </Heading>
           <Muted>
             {usageView === "breakdown"
               ? "This workspace has not produced enough settled work to separate spend by category yet."
-              : "Estimated and settled entries will appear here after the first completed run or chat turn."}
+              : getEmptySurfacePrompt("usage").detail}
           </Muted>
+          {usageView !== "breakdown" ? (
+            <InlineRow>
+              <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="primary">
+                {getEmptySurfacePrompt("usage").actionLabel}
+              </ActionButton>
+              <ActionButton onPress={() => router.push("/(tabs)/terminal")} size="compact" tone="secondary">
+                {getEmptySurfacePrompt("usage").secondaryActionLabel}
+              </ActionButton>
+            </InlineRow>
+          ) : null}
         </Card>
       }
       ListHeaderComponent={
@@ -156,6 +173,19 @@ export default function UsageScreen() {
           {!workspaceId ? (
             <NoticeCard title="Workspace unavailable" tone="warning">
               Pick a workspace before reviewing budget, token, or settlement posture.
+            </NoticeCard>
+          ) : null}
+          {accessBanner ? (
+            <NoticeCard
+              action={
+                <ActionButton onPress={() => router.push("/(tabs)/more")} size="compact" tone="secondary">
+                  {accessBanner.actionLabel}
+                </ActionButton>
+              }
+              title={accessBanner.title}
+              tone={accessBanner.tone}
+            >
+              {accessBanner.detail}
             </NoticeCard>
           ) : null}
 

@@ -31,6 +31,7 @@ import { useScreenActive } from "../../src/lib/use-screen-active";
 import { buildRestorableSurfaceHref, resolveSelectedProjectId } from "../../src/lib/work-context";
 import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
 import { useSessionStore } from "../../src/state/session";
+import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "../../src/lib/access-states";
 
 export default function ProjectsScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -70,6 +71,10 @@ export default function ProjectsScreen() {
     overviewQuery.data?.projects.find((project) => project.id === selectedProjectId) ??
     overviewQuery.data?.projects[0] ??
     null;
+  const accessBanner = getWorkspaceAccessBanner({
+    planId: overviewQuery.data?.workspace.planId ?? null,
+    status: overviewQuery.data?.workspace.status ?? null,
+  });
   const previewReadyCount = overviewQuery.data?.projects.filter((project) => Boolean(project.previewUrl)).length ?? 0;
   const buildLikeJobs = (jobsQuery.data?.jobs ?? []).filter((job) => job.type === "build" || job.type === "deploy");
   const activeProjectJobs = buildLikeJobs.filter(
@@ -109,13 +114,23 @@ export default function ProjectsScreen() {
           !overviewQuery.isLoading ? (
             <Card>
               <Heading level={3}>
-                {projectSearchQuery.trim().length > 0 ? "No matching projects" : "No projects yet"}
+                {projectSearchQuery.trim().length > 0 ? "No matching projects" : getEmptySurfacePrompt("projects").title}
               </Heading>
               <Muted>
                 {projectSearchQuery.trim().length > 0
                   ? "Try a shorter project name or type filter."
-                  : "Create or seed a project from chat, then return here to keep files, preview posture, and terminal work together."}
+                  : getEmptySurfacePrompt("projects").detail}
               </Muted>
+              {projectSearchQuery.trim().length > 0 ? null : (
+                <InlineRow>
+                  <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="primary">
+                    {getEmptySurfacePrompt("projects").actionLabel}
+                  </ActionButton>
+                  <ActionButton onPress={() => router.push("/(tabs)/more")} size="compact" tone="secondary">
+                    {getEmptySurfacePrompt("projects").secondaryActionLabel}
+                  </ActionButton>
+                </InlineRow>
+              )}
             </Card>
           ) : null
         }
@@ -135,6 +150,19 @@ export default function ProjectsScreen() {
             {overviewQuery.isLoading ? (
               <NoticeCard title="Loading projects" tone="primary">
                 Pulling the active workspace project list, preview posture, and latest related jobs.
+              </NoticeCard>
+            ) : null}
+            {accessBanner ? (
+              <NoticeCard
+                action={
+                  <ActionButton onPress={() => router.push("/(tabs)/more")} size="compact" tone="secondary">
+                    {accessBanner.actionLabel}
+                  </ActionButton>
+                }
+                title={accessBanner.title}
+                tone={accessBanner.tone}
+              >
+                {accessBanner.detail}
               </NoticeCard>
             ) : null}
             {overviewQuery.error instanceof Error ? (

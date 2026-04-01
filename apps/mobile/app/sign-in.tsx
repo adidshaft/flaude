@@ -1,8 +1,27 @@
 import { useEffect, useState } from "react";
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
-import { Field, Screen, useThemeStyles } from "../src/components/primitives";
+import {
+  Card,
+  Divider,
+  Field,
+  Heading,
+  InlineRow,
+  ListRow,
+  Muted,
+  Pill,
+  Screen,
+  SectionTitle,
+  useThemeStyles,
+} from "../src/components/primitives";
 import { api } from "../src/lib/api";
+import { trackActivationCheckpoint } from "../src/lib/activation-events";
+import {
+  getActivationCopy,
+  getByokPrimer,
+  getOnboardingPrimer,
+  pickPreferredWorkspaceId,
+} from "../src/lib/onboarding";
 import { useSessionStore } from "../src/state/session";
 
 const IS_DEV = typeof __DEV__ !== "undefined" && __DEV__;
@@ -24,7 +43,13 @@ function isAuthMessage(value: string | null) {
     normalizedValue.includes("email") ||
     normalizedValue.includes("incorrect") ||
     normalizedValue.includes("connection") ||
-    normalizedValue.includes("network")
+    normalizedValue.includes("network") ||
+    normalizedValue.includes("workspace") ||
+    normalizedValue.includes("beta") ||
+    normalizedValue.includes("invite") ||
+    normalizedValue.includes("byok") ||
+    normalizedValue.includes("provider") ||
+    normalizedValue.includes("billing")
   );
 }
 
@@ -47,6 +72,8 @@ export default function SignInScreen() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const visibleSessionNotice = isAuthMessage(sessionNotice) ? sessionNotice : null;
   const visibleError = error;
+  const onboardingPrimer = getOnboardingPrimer();
+  const byokPrimer = getByokPrimer();
 
   useEffect(() => {
     if (!sessionNotice) {
@@ -69,16 +96,35 @@ export default function SignInScreen() {
         mode === "login"
           ? await api.login({ deviceId, email, password })
           : await api.register({ deviceId, email, name, password });
+      const preferredWorkspaceId = pickPreferredWorkspaceId(
+        response.workspaces,
+        response.currentWorkspaceId,
+      );
 
       if (IS_DEV) {
-        console.info("[sign-in] success", { sessionId: response.tokens.sessionId, workspaceId: response.currentWorkspaceId });
+        console.info("[sign-in] success", {
+          sessionId: response.tokens.sessionId,
+          workspaceCount: response.workspaces.length,
+          workspaceId: preferredWorkspaceId,
+        });
       }
+
       setSessionNotice(null);
       await setSession(response.tokens, {
-        currentWorkspaceId: response.currentWorkspaceId,
+        currentWorkspaceId: preferredWorkspaceId,
         user: response.user,
+        workspaces: response.workspaces,
       });
       setUser(response.user);
+      await trackActivationCheckpoint({
+        checkpoint: "auth.signed_in",
+        detail:
+          mode === "login"
+            ? "Returned invited beta user signed in."
+            : "Invited beta user created an account.",
+        surface: "SignIn",
+        workspaceId: preferredWorkspaceId,
+      });
       router.replace("/(tabs)");
     } catch (submissionError) {
       if (IS_DEV) {
@@ -92,65 +138,57 @@ export default function SignInScreen() {
 
   return (
     <Screen>
-      <View style={{ flex: 1, justifyContent: "space-between" }}>
-        {/* Top: Massive Negative Space & Branding Hero */}
-        <View style={{ paddingTop: 80, paddingHorizontal: 28, gap: 12 }}>
-          <View
-            style={{
-              height: 48,
-              width: 48,
-              borderRadius: 14,
-              backgroundColor: tokens.primaryButton,
-              alignItems: "center",
-              justifyContent: "center",
-              marginBottom: 16,
-            }}
-          >
-            <Text
-              style={{
-                color: tokens.primaryButtonText,
-                fontSize: 24,
-                fontWeight: "900",
-                fontFamily: tokens.fontStrong,
-              }}
-            >
-              F
-            </Text>
-          </View>
-          <Text
-            style={{
-              color: tokens.text,
-              fontFamily: tokens.fontStrong,
-              fontSize: 48,
-              fontWeight: "900",
-              letterSpacing: -1.5,
-              lineHeight: 52,
-            }}
-          >
-            Welcome{"\n"}back.
-          </Text>
-          <Text
-            style={{
-              color: tokens.textMuted,
-              fontFamily: tokens.fontProse,
-              fontSize: 17,
-              lineHeight: 24,
-              marginTop: 6,
-            }}
-          >
-            Sign in to manage your workspaces, infrastructure, and deployed agents.
-          </Text>
+      <View style={{ gap: 20, paddingTop: 12 }}>
+        <View style={{ gap: 14 }}>
+          <InlineRow>
+            <Pill tone="primary">Invite-only beta</Pill>
+            <Pill tone="neutral">BYOK-first</Pill>
+          </InlineRow>
+          <SectionTitle
+            eyebrow="Flaude"
+            title="Open the workspace."
+            detail="This is a mobile workspace companion, not a generic shell. Sign in to reach the active workspace, then start in Chat and use More for BYOK and launch posture."
+          />
+          <Card compact variant="subtle">
+            <Heading level={3}>What to expect</Heading>
+            <Muted>
+              The launch stays calm on purpose: invite-only access, workspace-scoped work, and billing changes outside the app.
+            </Muted>
+            <Divider />
+            {onboardingPrimer.map((item) => (
+              <ListRow key={item.title} title={item.title} detail={item.detail} />
+            ))}
+            <Divider />
+            <ListRow title={byokPrimer.title} detail={byokPrimer.detail} />
+          </Card>
+          <Card compact variant="subtle">
+            <Heading level={3}>Workspace activation</Heading>
+            <Muted>{getActivationCopy({ currentWorkspaceId: null, workspaces: [] }).detail}</Muted>
+          </Card>
         </View>
 
-        {/* Bottom: Chunky Form Area */}
-        <View style={{ paddingHorizontal: 24, paddingBottom: 56, gap: 24 }}>
+        <View style={{ gap: 24 }}>
           {visibleSessionNotice ? (
-            <Text style={{ color: tokens.pillWarningText, fontFamily: tokens.fontStrong, fontWeight: "600", paddingHorizontal: 4 }}>
+            <Text
+              style={{
+                color: tokens.pillWarningText,
+                fontFamily: tokens.fontStrong,
+                fontWeight: "600",
+                paddingHorizontal: 4,
+              }}
+            >
               {visibleSessionNotice}
             </Text>
           ) : null}
           {visibleError ? (
-            <Text style={{ color: tokens.pillDangerText, fontFamily: tokens.fontStrong, fontWeight: "600", paddingHorizontal: 4 }}>
+            <Text
+              style={{
+                color: tokens.pillDangerText,
+                fontFamily: tokens.fontStrong,
+                fontWeight: "600",
+                paddingHorizontal: 4,
+              }}
+            >
               {visibleError}
             </Text>
           ) : null}
@@ -165,13 +203,13 @@ export default function SignInScreen() {
                 style={{
                   backgroundColor: tokens.cardSubtle,
                   borderColor: tokens.border,
-                  borderWidth: 1,
                   borderRadius: 16,
-                  minHeight: 60,
-                  paddingHorizontal: 20,
-                  fontSize: 17,
+                  borderWidth: 1,
                   color: tokens.text,
                   fontFamily: tokens.fontProse,
+                  fontSize: 17,
+                  minHeight: 60,
+                  paddingHorizontal: 20,
                 }}
               />
             ) : null}
@@ -185,13 +223,13 @@ export default function SignInScreen() {
               style={{
                 backgroundColor: tokens.cardSubtle,
                 borderColor: tokens.border,
-                borderWidth: 1,
                 borderRadius: 16,
-                minHeight: 60,
-                paddingHorizontal: 20,
-                fontSize: 17,
+                borderWidth: 1,
                 color: tokens.text,
                 fontFamily: tokens.fontProse,
+                fontSize: 17,
+                minHeight: 60,
+                paddingHorizontal: 20,
               }}
             />
             <Field
@@ -203,13 +241,13 @@ export default function SignInScreen() {
               style={{
                 backgroundColor: tokens.cardSubtle,
                 borderColor: tokens.border,
-                borderWidth: 1,
                 borderRadius: 16,
-                minHeight: 60,
-                paddingHorizontal: 20,
-                fontSize: 17,
+                borderWidth: 1,
                 color: tokens.text,
                 fontFamily: tokens.fontProse,
+                fontSize: 17,
+                minHeight: 60,
+                paddingHorizontal: 20,
               }}
             />
           </View>
@@ -218,9 +256,9 @@ export default function SignInScreen() {
             <Pressable
               onPress={() => void submit()}
               style={({ pressed }) => ({
+                alignItems: "center",
                 backgroundColor: tokens.primaryButton,
                 borderRadius: 20,
-                alignItems: "center",
                 justifyContent: "center",
                 minHeight: 60,
                 opacity: pressed ? 0.8 : 1,
@@ -243,7 +281,7 @@ export default function SignInScreen() {
               </Text>
             </Pressable>
 
-            <View style={{ flexDirection: "row", justifyContent: "center", gap: 32 }}>
+            <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 32 }}>
               <Text
                 onPress={() => setMode(mode === "login" ? "register" : "login")}
                 style={{ color: tokens.textMuted, fontFamily: tokens.fontStrong, fontSize: 15, fontWeight: "600" }}
@@ -264,11 +302,11 @@ export default function SignInScreen() {
               style={{
                 backgroundColor: tokens.card,
                 borderColor: tokens.border,
-                borderWidth: 1,
                 borderRadius: 20,
-                padding: 20,
+                borderWidth: 1,
                 gap: 12,
                 marginTop: 8,
+                padding: 20,
               }}
             >
               <Text style={{ color: tokens.text, fontFamily: tokens.fontStrong, fontSize: 16 }}>Advanced bounds</Text>
@@ -280,14 +318,14 @@ export default function SignInScreen() {
                 placeholderTextColor={tokens.textMuted}
                 style={{
                   backgroundColor: tokens.cardSubtle,
-                  color: tokens.text,
                   borderColor: tokens.border,
-                  borderWidth: 1,
                   borderRadius: 14,
-                  paddingHorizontal: 16,
-                  minHeight: 52,
-                  fontSize: 15,
+                  borderWidth: 1,
+                  color: tokens.text,
                   fontFamily: tokens.fontMono,
+                  fontSize: 15,
+                  minHeight: 52,
+                  paddingHorizontal: 16,
                 }}
               />
             </View>
