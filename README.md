@@ -37,6 +37,11 @@ Local development defaults:
 
 For a full manual product walkthrough, use [TESTING.md](/Users/amanpandey/projects/flaude/TESTING.md). It includes the supported local embedded-worker setup, mobile testing flow, and the separate split-worker note for PostgreSQL-backed recovery testing.
 
+Current mobile-scope truth docs:
+
+- [docs/MOBILE_RENDERING_AND_WORKDIR_MODEL.md](/Users/amanpandey/projects/flaude/docs/MOBILE_RENDERING_AND_WORKDIR_MODEL.md)
+- [docs/PRODUCTION_PUSH_CHECKLIST.md](/Users/amanpandey/projects/flaude/docs/PRODUCTION_PUSH_CHECKLIST.md)
+
 ## Production-leaning Dev Path
 
 Flaude now supports a more honest split deployment path:
