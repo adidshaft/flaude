@@ -23,6 +23,7 @@ import { draftStore } from "../../src/lib/drafts";
 import { getProjectArtifactSupport, getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
 import {
   addRecentProjectPath,
+  buildProjectLocationModel,
   filterProjectFiles,
   getProjectActionLabel,
   getProjectPreviewState,
@@ -274,6 +275,10 @@ export default function ProjectDetailScreen() {
         updatedAt: selectedFile.updatedAt,
       })
     : null;
+  const projectLocationModel = buildProjectLocationModel({
+    projectName: projectQuery.data?.project.name,
+    selectedPath,
+  });
 
   return (
     <Screen>
@@ -286,7 +291,16 @@ export default function ProjectDetailScreen() {
       <WorkContextCard
         actions={
           <>
-            <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="secondary">
+            <ActionButton
+              onPress={() =>
+                router.push({
+                  params: { projectId: params.id },
+                  pathname: "/(tabs)/chat",
+                })
+              }
+              size="compact"
+              tone="secondary"
+            >
               Open chat
             </ActionButton>
             <ActionButton
@@ -333,6 +347,19 @@ export default function ProjectDetailScreen() {
         ]}
         title="Current context"
       />
+
+      <Card compact variant="subtle">
+        <InlineRow>
+          <Heading level={3}>Project root and command focus</Heading>
+          <Pill tone="primary">{projectLocationModel.projectRootLabel}</Pill>
+        </InlineRow>
+        <Muted>{projectLocationModel.projectRootDetail}</Muted>
+        <InlineRow>
+          <Pill tone="neutral">{projectLocationModel.directory}</Pill>
+          <Pill tone={selectedPath ? "primary" : "neutral"}>{projectLocationModel.activeFileLabel}</Pill>
+        </InlineRow>
+        <Muted>{projectLocationModel.directoryDetail}</Muted>
+      </Card>
 
       {!workspaceId ? (
         <NoticeCard title="Workspace unavailable" tone="warning">
@@ -515,7 +542,7 @@ export default function ProjectDetailScreen() {
           </Pill>
         </InlineRow>
         <Muted>
-          Search files, reopen recent paths, and keep local drafts attached to the project so switching around a phone-sized editor feels less brittle.
+          Search files relative to the project root, reopen recent paths, and keep local drafts attached to the project so switching around a phone-sized editor feels less brittle.
         </Muted>
         <InlineRow>
           <ActionButton
@@ -688,6 +715,7 @@ export default function ProjectDetailScreen() {
                   : `.${selectedFileMetadata.extension}`}{" "}
                 · {selectedFileMetadata.directory}
               </Muted>
+              <Muted>{projectLocationModel.projectRootDetail}</Muted>
               <Muted>Updated {formatRelativeTime(selectedFileMetadata.updatedAt)}</Muted>
             </Card>
           ) : null}

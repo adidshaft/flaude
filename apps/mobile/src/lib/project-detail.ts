@@ -15,6 +15,11 @@ type ProjectFileLike = {
   updatedAt: string;
 };
 
+type ProjectLocationModelInput = {
+  projectName?: string | null;
+  selectedPath?: string | null;
+};
+
 function isTerminalStatus(status: string) {
   return ["blocked_by_policy", "canceled", "failed", "succeeded", "timed_out"].includes(status);
 }
@@ -22,6 +27,14 @@ function isTerminalStatus(status: string) {
 function getFileName(path: string) {
   const segments = path.split("/");
   return segments[segments.length - 1] ?? path;
+}
+
+function getDirectoryFromPath(path: string | null | undefined) {
+  if (!path) {
+    return "project root";
+  }
+
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "project root";
 }
 
 export function getProjectRelatedJobs(projectId: string | null | undefined, jobs: ApiJob[]) {
@@ -300,11 +313,29 @@ export function summarizeProjectFileMetadata(input: {
   const lineCount = input.content.length > 0 ? input.content.split(/\r\n|\r|\n/).length : 1;
 
   return {
-    directory: input.path.includes("/") ? input.path.slice(0, input.path.lastIndexOf("/")) : "project root",
+    directory: getDirectoryFromPath(input.path),
     extension,
     fileName,
     lineCount,
     updatedAt: input.updatedAt,
+  };
+}
+
+export function buildProjectLocationModel(input: ProjectLocationModelInput) {
+  const directory = getDirectoryFromPath(input.selectedPath);
+  const projectRootLabel = input.projectName ? `${input.projectName} root` : "project root";
+  const activeFileLabel = input.selectedPath ? getFileName(input.selectedPath) : "No file selected";
+
+  return {
+    activeFileLabel,
+    directory,
+    directoryDetail: input.selectedPath
+      ? `Commands can stay focused on ${directory}, but mobile does not preserve a shell cwd between runs.`
+      : "Pick a file to anchor the next terminal hop or chat request more tightly.",
+    projectRootDetail: input.selectedPath
+      ? `${input.selectedPath} resolves relative to the durable ${projectRootLabel}, not a device-local folder browser.`
+      : `Files, previews, and deploy artifacts stay attached to the durable ${projectRootLabel}.`,
+    projectRootLabel,
   };
 }
 

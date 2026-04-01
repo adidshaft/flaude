@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addRecentProjectPath,
+  buildProjectLocationModel,
   filterProjectFiles,
   getProjectActionLabel,
   getProjectPreviewState,
@@ -222,8 +223,8 @@ describe("project detail helpers", () => {
       directory: "src",
       extension: "ts",
       fileName: "index.ts",
-        lineCount: 2,
-      });
+      lineCount: 2,
+    });
   });
 
   it("labels root-level project files as project root", () => {
@@ -238,6 +239,19 @@ describe("project detail helpers", () => {
       extension: "md",
       fileName: "README.md",
       lineCount: 1,
+    });
+  });
+
+  it("explains project-root and command-focus truth without inventing a persistent cwd", () => {
+    expect(
+      buildProjectLocationModel({
+        projectName: "Landing site",
+        selectedPath: "src/components/Button.tsx",
+      }),
+    ).toMatchObject({
+      activeFileLabel: "Button.tsx",
+      directory: "src/components",
+      projectRootLabel: "Landing site root",
     });
   });
 });

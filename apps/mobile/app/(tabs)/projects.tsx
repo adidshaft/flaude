@@ -19,7 +19,12 @@ import { ContextSelectorModal, WorkContextCard } from "../../src/components/work
 import { api, type ApiProjectSummary } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime } from "../../src/lib/dashboard";
 import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
-import { getProjectActionLabel, getProjectPreviewState, getProjectRelatedJobs } from "../../src/lib/project-detail";
+import {
+  buildProjectLocationModel,
+  getProjectActionLabel,
+  getProjectPreviewState,
+  getProjectRelatedJobs,
+} from "../../src/lib/project-detail";
 import { filterProjects } from "../../src/lib/project";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { resolveSelectedProjectId } from "../../src/lib/work-context";
@@ -89,6 +94,10 @@ export default function ProjectsScreen() {
     [listData, projectSearchQuery],
   );
   const selectedProjectSummary = selectedProject ? getProjectSurfaceSummary(selectedProject) : null;
+  const selectedProjectLocation = buildProjectLocationModel({
+    projectName: selectedProject?.name,
+    selectedPath: null,
+  });
 
   return (
     <>
@@ -156,7 +165,12 @@ export default function ProjectsScreen() {
                     Open project
                   </ActionButton>
                   <ActionButton
-                    onPress={() => router.push("/(tabs)/chat")}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(tabs)/chat",
+                        params: selectedProject ? { projectId: selectedProject.id } : {},
+                      })
+                    }
                     size="compact"
                     tone="secondary"
                   >
@@ -193,6 +207,17 @@ export default function ProjectsScreen() {
               ]}
               title="Current context"
             />
+
+            {selectedProject ? (
+              <Card compact variant="subtle">
+                <InlineRow>
+                  <Heading level={3}>Project root posture</Heading>
+                  <Pill tone="primary">{selectedProjectLocation.projectRootLabel}</Pill>
+                </InlineRow>
+                <Muted>{selectedProjectLocation.projectRootDetail}</Muted>
+                <Muted>{selectedProjectLocation.directoryDetail}</Muted>
+              </Card>
+            ) : null}
 
             <Card compact variant="subtle">
               <Heading level={3}>Find a project</Heading>

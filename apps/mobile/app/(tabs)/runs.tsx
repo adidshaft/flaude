@@ -884,6 +884,9 @@ export default function RunsScreen() {
           onPress={() => setShowProjectSelector(true)}
           title={sessionProject ? `Targeting ${sessionProject.name}` : "Choose a target project"}
         />
+        <Muted>
+          Project targeting scopes commands and follow-up jumps, but Flaude still treats each command as a durable run instead of preserving a shell cwd between turns.
+        </Muted>
         {recentCommandSuggestions.length ? (
           <>
             <Muted>Recent commands</Muted>
@@ -924,7 +927,17 @@ export default function RunsScreen() {
                     ? `Inspect the latest terminal session for "${buildJobSummary(activeJob)}" and tell me the next safe command.`
                     : "Inspect this project and tell me what terminal command to run next.",
                 })
-                .then(() => router.push("/(tabs)/chat"));
+                .then(() =>
+                  router.push({
+                    pathname: "/(tabs)/chat",
+                    params: {
+                      ...(activeJob?.id ? { jobId: activeJob.id } : {}),
+                      ...(sessionProject?.id ?? selectedProjectId
+                        ? { projectId: sessionProject?.id ?? selectedProjectId ?? undefined }
+                        : {}),
+                    },
+                  }),
+                );
             }}
             tone="secondary"
           >
