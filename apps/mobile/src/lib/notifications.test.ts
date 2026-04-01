@@ -16,34 +16,59 @@ import {
 
 describe("notification routing", () => {
   it("routes job notifications into the terminal screen", () => {
-    expect(resolveNotificationRoute({ entityId: "job_123", entityType: "job" })).toEqual({
-      href: "/(tabs)/terminal?jobId=job_123",
+    expect(
+      resolveNotificationRoute({
+        entityId: "job_123",
+        entityType: "job",
+        projectId: "project_123",
+      }),
+    ).toEqual({
+      href: "/(tabs)/terminal?jobId=job_123&projectId=project_123",
     });
   });
 
   it("routes chat session notifications into the chat screen", () => {
-    expect(resolveNotificationRoute({ entityId: "chat_123", entityType: "chat_session" })).toEqual({
-      href: "/(tabs)/chat?chatSessionId=chat_123",
+    expect(
+      resolveNotificationRoute({
+        entityId: "chat_123",
+        entityType: "chat_session",
+        projectId: "project_123",
+      }),
+    ).toEqual({
+      href: "/(tabs)/chat?chatSessionId=chat_123&projectId=project_123",
     });
   });
 
   it("routes terminal-session notifications into the terminal tab context", () => {
-    expect(resolveNotificationRoute({ entityId: "terminal_123", entityType: "terminal_session" })).toEqual({
-      href: "/(tabs)/terminal?terminalSessionId=terminal_123",
+    expect(
+      resolveNotificationRoute({
+        entityId: "terminal_123",
+        entityType: "terminal_session",
+        projectId: "project_123",
+      }),
+    ).toEqual({
+      href: "/(tabs)/terminal?terminalSessionId=terminal_123&projectId=project_123",
     });
   });
 
   it("supports direct paths and fallback screens", () => {
     expect(resolveNotificationRoute({ path: "project/abc" })).toEqual({ href: "/project/abc" });
     expect(resolveNotificationRoute({ screen: "usage" })).toEqual({ href: "/(tabs)/usage" });
-    expect(resolveNotificationRoute({ entityId: "notification_1", entityType: "notification" })).toEqual({
+    expect(
+      resolveNotificationRoute({ entityId: "notification_1", entityType: "notification" }),
+    ).toEqual({
       href: "/(tabs)/inbox?notificationId=notification_1",
     });
   });
 
   it("prefers exact paths and supports project and inbox fallbacks", () => {
-    expect(resolveNotificationRoute({ jobId: "job_123", path: "/(tabs)/runs?jobId=job_999" })).toEqual({
-      href: "/(tabs)/terminal?jobId=job_999",
+    expect(
+      resolveNotificationRoute({
+        jobId: "job_123",
+        path: "/(tabs)/runs?jobId=job_999&projectId=project_999",
+      }),
+    ).toEqual({
+      href: "/(tabs)/terminal?jobId=job_999&projectId=project_999",
     });
     expect(resolveNotificationRoute({ projectId: "project_123" })).toEqual({
       href: "/project/project_123",
@@ -69,7 +94,10 @@ describe("notification routing", () => {
     expect(route).toEqual({
       href: "/(tabs)/terminal?jobId=job_123",
     });
-    const signature = buildNotificationRouteSignature({ entityId: "job_123", entityType: "job" }, route!);
+    const signature = buildNotificationRouteSignature(
+      { entityId: "job_123", entityType: "job" },
+      route!,
+    );
 
     expect(
       shouldNavigateFromNotification({
@@ -150,24 +178,34 @@ describe("notification helpers", () => {
 
   it("turns Expo token network failures into retryable copy", () => {
     expect(
-      describeNotificationRegistrationError(new Error("Error encountered while fetching Expo token: network timeout.")),
+      describeNotificationRegistrationError(
+        new Error("Error encountered while fetching Expo token: network timeout."),
+      ),
     ).toEqual({
-      message: "Expo push token fetch failed over the network. Retry when this device is back online.",
+      message:
+        "Expo push token fetch failed over the network. Retry when this device is back online.",
       status: "failed",
     });
   });
 
   it("turns simulator-only Expo push token failures into device guidance", () => {
     expect(
-      describeNotificationRegistrationError(new Error("Must use physical device for Push Notifications.")),
+      describeNotificationRegistrationError(
+        new Error("Must use physical device for Push Notifications."),
+      ),
     ).toEqual({
-      message: "Expo push tokens only resolve on a physical device. Re-run registration from a real iPhone or Android phone.",
+      message:
+        "Expo push tokens only resolve on a physical device. Re-run registration from a real iPhone or Android phone.",
       status: "unavailable",
     });
   });
 
   it("turns APNs or FCM credential failures into release-channel guidance", () => {
-    expect(describeNotificationRegistrationError(new Error("APNs credentials are invalid for this build."))).toEqual({
+    expect(
+      describeNotificationRegistrationError(
+        new Error("APNs credentials are invalid for this build."),
+      ),
+    ).toEqual({
       message:
         "Push credentials were rejected for this build. Verify the APNs or FCM setup for the current Expo release channel, then retry.",
       status: "failed",
@@ -309,7 +347,8 @@ describe("notification registration truth", () => {
           workspaceId: "workspace_1",
         },
         localState: {
-          message: "Expo push token fetch failed over the network. Retry when this device is back online.",
+          message:
+            "Expo push token fetch failed over the network. Retry when this device is back online.",
           status: "failed",
           tokenHint: null,
           updatedAt: "2026-03-31T12:04:00.000Z",

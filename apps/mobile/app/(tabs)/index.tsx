@@ -18,12 +18,25 @@ import {
 } from "../../src/components/primitives";
 import { WorkContextCard } from "../../src/components/work-context";
 import { api } from "../../src/lib/api";
-import { formatCompactNumber, formatMoney, formatRelativeTime, getJobStatusTone, summarizeUsage } from "../../src/lib/dashboard";
-import { buildHomeSnapshot, getDefaultCollapsedHomeSectionIds, type HomeSectionId } from "../../src/lib/home-dashboard";
+import {
+  formatCompactNumber,
+  formatMoney,
+  formatRelativeTime,
+  getJobStatusTone,
+  summarizeUsage,
+} from "../../src/lib/dashboard";
+import {
+  buildHomeSnapshot,
+  getDefaultCollapsedHomeSectionIds,
+  type HomeSectionId,
+} from "../../src/lib/home-dashboard";
 import { describeCollectionState, describeLastUpdated } from "../../src/lib/screen-state";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { useSessionStore } from "../../src/state/session";
 import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
+import { buildRestorableSurfaceHref, buildSurfaceHref } from "../../src/lib/work-context";
+
+const pushRoute = (href: string) => router.push(href as Parameters<typeof router.push>[0]);
 
 function isHomeSectionCollapsed(collapsedSectionIds: string[], sectionId: HomeSectionId) {
   return collapsedSectionIds.includes(sectionId);
@@ -72,8 +85,12 @@ function HomeSection({
 export default function HomeScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("home");
-  const workContext = useWorkContextStore((state) => getWorkspaceSelection(state.selectionsByWorkspace, workspaceId));
-  const setCollapsedHomeSectionIds = useWorkContextStore((state) => state.setCollapsedHomeSectionIds);
+  const workContext = useWorkContextStore((state) =>
+    getWorkspaceSelection(state.selectionsByWorkspace, workspaceId),
+  );
+  const setCollapsedHomeSectionIds = useWorkContextStore(
+    (state) => state.setCollapsedHomeSectionIds,
+  );
   const setHomeSectionsCustomized = useWorkContextStore((state) => state.setHomeSectionsCustomized);
   const overviewQuery = useQuery({
     enabled: screenActive && Boolean(workspaceId),
@@ -88,25 +105,36 @@ export default function HomeScreen() {
   });
 
   const snapshot = useMemo(() => buildHomeSnapshot(overviewQuery.data), [overviewQuery.data]);
-  const usage = useMemo(() => summarizeUsage(overviewQuery.data?.usageSummary ?? null), [overviewQuery.data?.usageSummary]);
+  const usage = useMemo(
+    () => summarizeUsage(overviewQuery.data?.usageSummary ?? null),
+    [overviewQuery.data?.usageSummary],
+  );
   const projectsById = useMemo(
     () => new Map((overviewQuery.data?.projects ?? []).map((project) => [project.id, project])),
     [overviewQuery.data?.projects],
   );
   const currentThread =
-    overviewQuery.data?.chatSessions.find((chatSession) => chatSession.id === workContext.chatSessionId) ??
+    overviewQuery.data?.chatSessions.find(
+      (chatSession) => chatSession.id === workContext.chatSessionId,
+    ) ??
     snapshot.activeChatSessions[0] ??
     null;
   const currentProject =
     overviewQuery.data?.projects.find((project) => project.id === workContext.projectId) ??
-    (currentThread?.projectId ? projectsById.get(currentThread.projectId) ?? null : null) ??
+    (currentThread?.projectId ? (projectsById.get(currentThread.projectId) ?? null) : null) ??
     snapshot.recentProjects[0]?.project ??
     null;
   const workspaceStatus = overviewQuery.data?.workspace.status ?? "active";
   const workspaceName = overviewQuery.data?.workspace.name ?? "Flaude";
-  const activeTerminal = snapshot.activeTerminalSessions[0] ?? snapshot.recentTerminalSessions[0] ?? null;
+  const activeTerminal =
+    snapshot.activeTerminalSessions[0] ?? snapshot.recentTerminalSessions[0] ?? null;
+  const currentTerminal =
+    overviewQuery.data?.terminalSessions.find(
+      (terminalSession) => terminalSession.id === workContext.terminalSessionId,
+    ) ?? activeTerminal;
   const loadingState = describeCollectionState({
-    emptyDetail: "Once this workspace has chats, terminal sessions, projects, or alerts, Home will summarize them here.",
+    emptyDetail:
+      "Once this workspace has chats, terminal sessions, projects, or alerts, Home will summarize them here.",
     emptyTitle: "No recent work yet",
     error: overviewQuery.error,
     hasData: Boolean(overviewQuery.data),
@@ -121,7 +149,14 @@ export default function HomeScreen() {
     ? {
         detail: "Blocked work exists and needs a decision before progress can continue.",
         label: "Review blocked work",
-        onPress: () => router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(snapshot.blockedJobs[0].id)}`),
+        onPress: () =>
+          pushRoute(
+            buildRestorableSurfaceHref(
+              "terminal",
+              { jobId: snapshot.blockedJobs[0].id },
+              { projectId: snapshot.blockedJobs[0].projectId },
+            ),
+          ),
         tone: "danger" as const,
       }
     : activeTerminal
@@ -131,7 +166,13 @@ export default function HomeScreen() {
             : `${activeTerminal.title} is open and ready for a first command.`,
           label: "Resume CLI",
           onPress: () =>
-            router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(activeTerminal.id)}`),
+            pushRoute(
+              buildRestorableSurfaceHref(
+                "terminal",
+                { terminalSessionId: activeTerminal.id },
+                { projectId: activeTerminal.projectId },
+              ),
+            ),
           tone: activeTerminal.status === "running" ? ("primary" as const) : ("secondary" as const),
         }
       : currentThread
@@ -139,14 +180,21 @@ export default function HomeScreen() {
             detail: `${currentThread.title} is the most recent conversation lane in this workspace.`,
             label: "Continue chat",
             onPress: () =>
-              router.push(`/(tabs)/chat?chatSessionId=${encodeURIComponent(currentThread.id)}`),
+              pushRoute(
+                buildRestorableSurfaceHref(
+                  "chat",
+                  { chatSessionId: currentThread.id },
+                  { projectId: currentThread.projectId ?? currentProject?.id ?? null },
+                ),
+              ),
             tone: "primary" as const,
           }
         : snapshot.recentProjects[0]
           ? {
               detail: `${snapshot.recentProjects[0].project.name} was the most recently active project.`,
               label: "Open project",
-              onPress: () => router.push(`/project/${encodeURIComponent(snapshot.recentProjects[0].project.id)}`),
+              onPress: () =>
+                pushRoute(`/project/${encodeURIComponent(snapshot.recentProjects[0].project.id)}`),
               tone: "secondary" as const,
             }
           : null;
@@ -161,18 +209,39 @@ export default function HomeScreen() {
 
   return (
     <Screen>
-      <SectionTitle
-        eyebrow="Home"
-        title={workspaceName}
-      />
+      <SectionTitle eyebrow="Home" title={workspaceName} />
 
       <WorkContextCard
         actions={
           <>
-            <ActionButton onPress={() => router.push("/(tabs)/chat")} size="compact" tone="primary">
+            <ActionButton
+              onPress={() =>
+                pushRoute(
+                  buildRestorableSurfaceHref(
+                    "chat",
+                    currentThread ? { chatSessionId: currentThread.id } : {},
+                    { projectId: currentThread?.projectId ?? currentProject?.id ?? null },
+                  ),
+                )
+              }
+              size="compact"
+              tone="primary"
+            >
               Chat
             </ActionButton>
-            <ActionButton onPress={() => router.push("/(tabs)/terminal")} size="compact" tone="secondary">
+            <ActionButton
+              onPress={() =>
+                pushRoute(
+                  buildRestorableSurfaceHref(
+                    "terminal",
+                    currentTerminal ? { terminalSessionId: currentTerminal.id } : {},
+                    { projectId: currentTerminal?.projectId ?? currentProject?.id ?? null },
+                  ),
+                )
+              }
+              size="compact"
+              tone="secondary"
+            >
               CLI
             </ActionButton>
           </>
@@ -181,25 +250,45 @@ export default function HomeScreen() {
           {
             detail: workspaceId ?? "Switch or re-authenticate from More before continuing.",
             label: "Workspace",
+            onPress: () => pushRoute("/(tabs)/more"),
             statusLabel: workspaceStatus,
             statusTone: workspaceStatus === "active" ? "success" : "warning",
             value: workspaceName,
           },
           {
-            detail: currentProject ? "Project-scoped work is available from Chat, CLI, or project detail." : "No project selected yet.",
+            detail: currentProject
+              ? "Project-scoped work is available from Chat, CLI, or project detail."
+              : "No project selected yet.",
             label: "Project",
             statusLabel: currentProject ? "scoped" : "workspace-wide",
             statusTone: currentProject ? "primary" : "neutral",
             value: currentProject?.name ?? "Workspace-wide",
+            onPress: currentProject
+              ? () => pushRoute(`/project/${encodeURIComponent(currentProject.id)}`)
+              : () => pushRoute("/(tabs)/projects"),
           },
           {
-            detail: activeTerminal
-              ? `${activeTerminal.title} · ${activeTerminal.lastCommandAt ? `last command ${formatRelativeTime(activeTerminal.lastCommandAt)}` : "ready"}`
+            detail: currentTerminal
+              ? `${currentTerminal.title} · ${currentTerminal.lastCommandAt ? `last command ${formatRelativeTime(currentTerminal.lastCommandAt)}` : "ready"}`
               : "No CLI session has been started yet.",
             label: "CLI",
-            statusLabel: activeTerminal ? activeTerminal.status : "quiet",
-            statusTone: activeTerminal ? (activeTerminal.status === "running" ? "warning" : "neutral") : "neutral",
-            value: activeTerminal?.title ?? "No active tab",
+            onPress: currentTerminal
+              ? () =>
+                  pushRoute(
+                    buildRestorableSurfaceHref(
+                      "terminal",
+                      { terminalSessionId: currentTerminal.id },
+                      { projectId: currentTerminal.projectId },
+                    ),
+                  )
+              : () => pushRoute("/(tabs)/terminal"),
+            statusLabel: currentTerminal ? currentTerminal.status : "quiet",
+            statusTone: currentTerminal
+              ? currentTerminal.status === "running"
+                ? "warning"
+                : "neutral"
+              : "neutral",
+            value: currentTerminal?.title ?? "No active tab",
           },
           {
             detail: currentThread
@@ -209,6 +298,16 @@ export default function HomeScreen() {
             statusLabel: currentThread ? "ready" : "new",
             statusTone: currentThread ? "primary" : "neutral",
             value: currentThread?.title ?? "Start a new lane",
+            onPress: currentThread
+              ? () =>
+                  pushRoute(
+                    buildRestorableSurfaceHref(
+                      "chat",
+                      { chatSessionId: currentThread.id },
+                      { projectId: currentThread.projectId ?? currentProject?.id ?? null },
+                    ),
+                  )
+              : () => pushRoute("/(tabs)/chat"),
           },
         ]}
         title="Current context"
@@ -222,13 +321,15 @@ export default function HomeScreen() {
       {loadingState ? (
         <NoticeCard
           action={
-            overviewQuery.error
-              ? (
-                  <ActionButton onPress={() => void overviewQuery.refetch()} size="compact" tone="secondary">
-                    Retry home
-                  </ActionButton>
-                )
-              : undefined
+            overviewQuery.error ? (
+              <ActionButton
+                onPress={() => void overviewQuery.refetch()}
+                size="compact"
+                tone="secondary"
+              >
+                Retry home
+              </ActionButton>
+            ) : undefined
           }
           title={loadingState.title}
           tone={loadingState.tone}
@@ -251,7 +352,15 @@ export default function HomeScreen() {
             </ActionButton>
             {currentThread ? (
               <ActionButton
-                onPress={() => router.push(`/(tabs)/chat?chatSessionId=${encodeURIComponent(currentThread.id)}`)}
+                onPress={() =>
+                  pushRoute(
+                    buildRestorableSurfaceHref(
+                      "chat",
+                      { chatSessionId: currentThread.id },
+                      { projectId: currentThread.projectId ?? currentProject?.id ?? null },
+                    ),
+                  )
+                }
                 tone="secondary"
               >
                 Recent thread
@@ -260,7 +369,13 @@ export default function HomeScreen() {
             {activeTerminal ? (
               <ActionButton
                 onPress={() =>
-                  router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(activeTerminal.id)}`)
+                  pushRoute(
+                    buildRestorableSurfaceHref(
+                      "terminal",
+                      { terminalSessionId: activeTerminal.id },
+                      { projectId: activeTerminal.projectId ?? currentProject?.id ?? null },
+                    ),
+                  )
                 }
                 tone="secondary"
               >
@@ -324,14 +439,29 @@ export default function HomeScreen() {
         </MetricGrid>
 
         <InlineRow>
-          <ActionButton onPress={() => router.push("/(tabs)/chat")} tone="primary">
+          <ActionButton
+            onPress={() =>
+              pushRoute(
+                buildRestorableSurfaceHref(
+                  "chat",
+                  currentThread ? { chatSessionId: currentThread.id } : {},
+                  { projectId: currentThread?.projectId ?? currentProject?.id ?? null },
+                ),
+              )
+            }
+            tone="primary"
+          >
             Continue in chat
           </ActionButton>
           <ActionButton
             onPress={() =>
-              router.push(
-                activeTerminal
-                  ? `/(tabs)/terminal?terminalSessionId=${encodeURIComponent(activeTerminal.id)}`
+              pushRoute(
+                currentTerminal
+                  ? buildRestorableSurfaceHref(
+                      "terminal",
+                      { terminalSessionId: currentTerminal.id },
+                      { projectId: currentTerminal.projectId ?? currentProject?.id ?? null },
+                    )
                   : "/(tabs)/terminal",
               )
             }
@@ -339,7 +469,7 @@ export default function HomeScreen() {
           >
             Open CLI
           </ActionButton>
-          <ActionButton onPress={() => router.push("/(tabs)/usage")} tone="secondary">
+          <ActionButton onPress={() => pushRoute("/(tabs)/usage")} tone="secondary">
             Usage
           </ActionButton>
         </InlineRow>
@@ -347,7 +477,9 @@ export default function HomeScreen() {
 
       <HomeSection
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "attention")}
-        count={formatCompactNumber(snapshot.counts.alerts + snapshot.counts.failed + snapshot.counts.blocked)}
+        count={formatCompactNumber(
+          snapshot.counts.alerts + snapshot.counts.failed + snapshot.counts.blocked,
+        )}
         detail="Blocked work, failed work, queue pressure, and alerts"
         onToggle={() => toggleSection("attention")}
         title="Needs attention"
@@ -357,7 +489,15 @@ export default function HomeScreen() {
             key={job.id}
             accessory={<Pill tone="danger">blocked</Pill>}
             detail={job.command ?? job.type.replaceAll("_", " ")}
-            onPress={() => router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(job.id)}`)}
+            onPress={() =>
+              pushRoute(
+                buildRestorableSurfaceHref(
+                  "terminal",
+                  { jobId: job.id },
+                  { projectId: job.projectId },
+                ),
+              )
+            }
             title="Blocked action"
           />
         ))}
@@ -369,7 +509,15 @@ export default function HomeScreen() {
               key={job.id}
               accessory={<Pill tone="danger">{job.status.replaceAll("_", " ")}</Pill>}
               detail={`${job.command ?? job.type.replaceAll("_", " ")} · ${formatRelativeTime(job.createdAt)}`}
-              onPress={() => router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(job.id)}`)}
+              onPress={() =>
+                pushRoute(
+                  buildRestorableSurfaceHref(
+                    "terminal",
+                    { jobId: job.id },
+                    { projectId: job.projectId },
+                  ),
+                )
+              }
               title="Failed work"
             />
           ))}
@@ -378,7 +526,15 @@ export default function HomeScreen() {
             key={job.id}
             accessory={<Pill tone="warning">queued</Pill>}
             detail={`${job.command ?? job.type.replaceAll("_", " ")} · ${formatRelativeTime(job.createdAt)}`}
-            onPress={() => router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(job.id)}`)}
+            onPress={() =>
+              pushRoute(
+                buildRestorableSurfaceHref(
+                  "terminal",
+                  { jobId: job.id },
+                  { projectId: job.projectId },
+                ),
+              )
+            }
             title="Queued work"
           />
         ))}
@@ -387,11 +543,16 @@ export default function HomeScreen() {
             key={notification.id}
             accessory={<Pill tone="primary">alert</Pill>}
             detail={notification.body}
-            onPress={() => router.push("/(tabs)/inbox")}
+            onPress={() =>
+              pushRoute(buildSurfaceHref("inbox", { notificationId: notification.id }))
+            }
             title={notification.title}
           />
         ))}
-        {!snapshot.blockedJobs.length && !snapshot.failedJobs.length && !snapshot.queuedJobs.length && !snapshot.alerts.length ? (
+        {!snapshot.blockedJobs.length &&
+        !snapshot.failedJobs.length &&
+        !snapshot.queuedJobs.length &&
+        !snapshot.alerts.length ? (
           <NoticeCard title="Nothing urgent" tone="success">
             No failed, blocked, queued, or unread items need attention right now.
           </NoticeCard>
@@ -410,11 +571,21 @@ export default function HomeScreen() {
             key={chatSession.id}
             accessory={<Pill tone="primary">{chatSession.providerId}</Pill>}
             detail={[
-              chatSession.projectId ? projectsById.get(chatSession.projectId)?.name ?? "project" : "workspace",
+              chatSession.projectId
+                ? (projectsById.get(chatSession.projectId)?.name ?? "project")
+                : "workspace",
               chatSession.modelId,
               `updated ${formatRelativeTime(chatSession.updatedAt)}`,
             ].join(" · ")}
-            onPress={() => router.push(`/(tabs)/chat?chatSessionId=${encodeURIComponent(chatSession.id)}`)}
+            onPress={() =>
+              pushRoute(
+                buildRestorableSurfaceHref(
+                  "chat",
+                  { chatSessionId: chatSession.id },
+                  { projectId: chatSession.projectId },
+                ),
+              )
+            }
             title={chatSession.title}
           />
         ))}
@@ -435,13 +606,27 @@ export default function HomeScreen() {
         {snapshot.recentTerminalSessions.map((terminalSession) => (
           <ListRow
             key={terminalSession.id}
-            accessory={<Pill tone={terminalSession.status === "running" ? "warning" : "neutral"}>{terminalSession.status}</Pill>}
+            accessory={
+              <Pill tone={terminalSession.status === "running" ? "warning" : "neutral"}>
+                {terminalSession.status}
+              </Pill>
+            }
             detail={[
-              terminalSession.projectId ? projectsById.get(terminalSession.projectId)?.name ?? "project" : "workspace",
-              terminalSession.lastCommandAt ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}` : "No command yet",
+              terminalSession.projectId
+                ? (projectsById.get(terminalSession.projectId)?.name ?? "project")
+                : "workspace",
+              terminalSession.lastCommandAt
+                ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}`
+                : "No command yet",
             ].join(" · ")}
             onPress={() =>
-              router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(terminalSession.id)}`)
+              pushRoute(
+                buildRestorableSurfaceHref(
+                  "terminal",
+                  { terminalSessionId: terminalSession.id },
+                  { projectId: terminalSession.projectId },
+                ),
+              )
             }
             title={terminalSession.title}
           />
@@ -451,13 +636,22 @@ export default function HomeScreen() {
             key={job.id}
             accessory={<Pill tone={getJobStatusTone(job.status)}>{job.type}</Pill>}
             detail={`${job.command ?? job.type} · ${formatRelativeTime(job.createdAt)}`}
-            onPress={() => router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(job.id)}`)}
+            onPress={() =>
+              pushRoute(
+                buildRestorableSurfaceHref(
+                  "terminal",
+                  { jobId: job.id },
+                  { projectId: job.projectId },
+                ),
+              )
+            }
             title="Build or deploy"
           />
         ))}
         {!snapshot.recentTerminalSessions.length && !snapshot.recentDeploymentJobs.length ? (
           <NoticeCard title="CLI is quiet" tone="neutral">
-            Start a new CLI tab when you need direct command work, or open Chat for intent-first work.
+            Start a new CLI tab when you need direct command work, or open Chat for intent-first
+            work.
           </NoticeCard>
         ) : null}
       </HomeSection>
@@ -474,7 +668,7 @@ export default function HomeScreen() {
             key={project.id}
             accessory={<Pill tone={posture.previewTone}>{posture.previewLabel}</Pill>}
             detail={`${posture.buildLabel} · ${posture.deployLabel}`}
-            onPress={() => router.push(`/project/${encodeURIComponent(project.id)}`)}
+            onPress={() => pushRoute(`/project/${encodeURIComponent(project.id)}`)}
             title={project.name}
           />
         ))}
@@ -495,11 +689,15 @@ export default function HomeScreen() {
         {snapshot.completedLast24h.slice(0, 6).map((job) => (
           <ListRow
             key={job.id}
-            accessory={<Pill tone={getJobStatusTone(job.status)}>{job.status.replaceAll("_", " ")}</Pill>}
+            accessory={
+              <Pill tone={getJobStatusTone(job.status)}>{job.status.replaceAll("_", " ")}</Pill>
+            }
             detail={`${job.command ?? job.type.replaceAll("_", " ")} · ${formatRelativeTime(job.createdAt)}`}
             onPress={() =>
-              router.push(
-                job.projectId ? `/project/${encodeURIComponent(job.projectId)}` : `/(tabs)/terminal?jobId=${encodeURIComponent(job.id)}`,
+              pushRoute(
+                job.projectId
+                  ? `/project/${encodeURIComponent(job.projectId)}`
+                  : `/(tabs)/terminal?jobId=${encodeURIComponent(job.id)}`,
               )
             }
             title={job.type.replaceAll("_", " ")}
@@ -507,7 +705,8 @@ export default function HomeScreen() {
         ))}
         {!snapshot.completedLast24h.length ? (
           <NoticeCard title="No settled work yet" tone="neutral">
-            Completed work will accumulate here after the first chat, CLI, build, or deploy actions settle.
+            Completed work will accumulate here after the first chat, CLI, build, or deploy actions
+            settle.
           </NoticeCard>
         ) : null}
       </HomeSection>

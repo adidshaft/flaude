@@ -66,7 +66,7 @@ function isTerminalJobStatus(status: string | null | undefined) {
   );
 }
 
-function normalizeHref(href: string) {
+function normalizeHref(href: string): string | null {
   const trimmed = href.trim();
   if (!trimmed || trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     return null;
@@ -120,7 +120,10 @@ export function resolveSelectedChatSessionId(
     return null;
   }
 
-  if (preferredChatSessionId && candidates.some((chatSession) => chatSession.id === preferredChatSessionId)) {
+  if (
+    preferredChatSessionId &&
+    candidates.some((chatSession) => chatSession.id === preferredChatSessionId)
+  ) {
     return preferredChatSessionId;
   }
 
@@ -174,8 +177,14 @@ export function resolveOpenTerminalSessionIds(
       .filter((terminalSession) => terminalSession.status !== "archived")
       .map((terminalSession) => terminalSession.id),
   );
-  const normalizedOpenIds = (openTerminalSessionIds ?? []).filter((sessionId) => availableIds.has(sessionId));
-  if (selectedTerminalSessionId && availableIds.has(selectedTerminalSessionId) && !normalizedOpenIds.includes(selectedTerminalSessionId)) {
+  const normalizedOpenIds = (openTerminalSessionIds ?? []).filter((sessionId) =>
+    availableIds.has(sessionId),
+  );
+  if (
+    selectedTerminalSessionId &&
+    availableIds.has(selectedTerminalSessionId) &&
+    !normalizedOpenIds.includes(selectedTerminalSessionId)
+  ) {
     normalizedOpenIds.unshift(selectedTerminalSessionId);
   }
   return normalizedOpenIds;
@@ -189,10 +198,12 @@ export function getProjectIdForChatSession(
     return null;
   }
 
-  return (chatSessions ?? []).find((chatSession) => chatSession.id === chatSessionId)?.projectId ?? null;
+  return (
+    (chatSessions ?? []).find((chatSession) => chatSession.id === chatSessionId)?.projectId ?? null
+  );
 }
 
-export function resolveCanonicalHref(href: string) {
+export function resolveCanonicalHref(href: string): string | null {
   return normalizeHref(href);
 }
 
@@ -234,8 +245,8 @@ export function resolveSurfaceFromHref(href: string | null | undefined): MobileS
   return null;
 }
 
-export function buildSurfaceHref(surface: MobileSurface, params: RouteParams = {}) {
-  const pathname = {
+export function buildSurfaceHref(surface: MobileSurface, params: RouteParams = {}): string {
+  const pathname: string = {
     chat: "/(tabs)/chat",
     home: "/(tabs)",
     inbox: "/(tabs)/inbox",
@@ -248,11 +259,29 @@ export function buildSurfaceHref(surface: MobileSurface, params: RouteParams = {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (typeof value === "string" && value.trim().length > 0) {
-      query.set(key, value);
+      query.set(key, value.trim());
     }
   }
 
   return query.size > 0 ? `${pathname}?${query.toString()}` : pathname;
+}
+
+export function buildRestorableSurfaceHref(
+  surface: MobileSurface,
+  params: RouteParams = {},
+  workspaceContext: { projectId?: string | null } = {},
+): string {
+  const nextParams = { ...params };
+
+  if (
+    workspaceContext.projectId &&
+    (surface === "chat" || surface === "terminal") &&
+    typeof nextParams.projectId !== "string"
+  ) {
+    nextParams.projectId = workspaceContext.projectId;
+  }
+
+  return buildSurfaceHref(surface, nextParams);
 }
 
 export function createWorkspaceSelectionRecord(
@@ -267,6 +296,7 @@ export function createWorkspaceSelectionRecord(
       overrides.collapsedHomeSectionIds ?? emptyWorkspaceSelection.collapsedHomeSectionIds,
     homeSectionsCustomized:
       overrides.homeSectionsCustomized ?? emptyWorkspaceSelection.homeSectionsCustomized,
-    terminalTabSessionIds: overrides.terminalTabSessionIds ?? emptyWorkspaceSelection.terminalTabSessionIds,
+    terminalTabSessionIds:
+      overrides.terminalTabSessionIds ?? emptyWorkspaceSelection.terminalTabSessionIds,
   };
 }

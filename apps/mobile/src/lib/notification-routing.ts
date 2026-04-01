@@ -1,4 +1,4 @@
-import { buildSurfaceHref, resolveCanonicalHref } from "./work-context";
+import { buildRestorableSurfaceHref, buildSurfaceHref, resolveCanonicalHref } from "./work-context";
 
 export type NotificationRouteTarget = {
   href: string;
@@ -37,7 +37,9 @@ function normalizeRouteHref(href: string) {
   }
 
   const url = new URL(canonicalHref, "https://flaude.local");
-  const retainedEntries = [...url.searchParams.entries()].filter(([key]) => !sensitiveQueryParams.has(key));
+  const retainedEntries = [...url.searchParams.entries()].filter(
+    ([key]) => !sensitiveQueryParams.has(key),
+  );
   retainedEntries.sort(([left], [right]) => left.localeCompare(right));
   url.search = "";
   for (const [key, value] of retainedEntries) {
@@ -47,7 +49,10 @@ function normalizeRouteHref(href: string) {
   return `${url.pathname}${url.search}`;
 }
 
-export function buildNotificationRouteSignature(data: NotificationData, route: NotificationRouteTarget) {
+export function buildNotificationRouteSignature(
+  data: NotificationData,
+  route: NotificationRouteTarget,
+) {
   return (
     [
       typeof data?.notificationId === "string" ? data.notificationId : null,
@@ -55,7 +60,9 @@ export function buildNotificationRouteSignature(data: NotificationData, route: N
       normalizeRouteHref(route.href),
     ]
       .filter((value): value is string => Boolean(value))
-      .join("::") || normalizeRouteHref(route.href) || route.href
+      .join("::") ||
+    normalizeRouteHref(route.href) ||
+    route.href
   );
 }
 
@@ -126,21 +133,26 @@ export function resolveNotificationRoute(data: NotificationData): NotificationRo
   const jobId =
     getStringValue(data.jobId) ??
     (getStringValue(data.entityType) === "job" ? getStringValue(data.entityId) : null);
+  const projectId = getStringValue(data.projectId);
   const terminalSessionId =
     getStringValue(data.terminalSessionId) ??
     (getStringValue(data.entityType) === "terminal_session" ? getStringValue(data.entityId) : null);
   if (terminalSessionId) {
     return {
-      href: buildSurfaceHref("terminal", {
-        jobId: jobId ?? undefined,
-        terminalSessionId,
-      }),
+      href: buildRestorableSurfaceHref(
+        "terminal",
+        {
+          jobId: jobId ?? undefined,
+          terminalSessionId,
+        },
+        { projectId },
+      ),
     };
   }
 
   if (jobId) {
     return {
-      href: buildSurfaceHref("terminal", { jobId }),
+      href: buildRestorableSurfaceHref("terminal", { jobId }, { projectId }),
     };
   }
 
@@ -149,11 +161,10 @@ export function resolveNotificationRoute(data: NotificationData): NotificationRo
     (getStringValue(data.entityType) === "chat_session" ? getStringValue(data.entityId) : null);
   if (chatSessionId) {
     return {
-      href: buildSurfaceHref("chat", { chatSessionId }),
+      href: buildRestorableSurfaceHref("chat", { chatSessionId }, { projectId }),
     };
   }
 
-  const projectId = getStringValue(data.projectId);
   if (projectId) {
     return {
       href: `/project/${encodeURIComponent(projectId)}`,
@@ -164,23 +175,24 @@ export function resolveNotificationRoute(data: NotificationData): NotificationRo
   const entityId = getStringValue(data.entityId);
   if (entityType === "job" && entityId) {
     return {
-      href: buildSurfaceHref("terminal", { jobId: entityId }),
+      href: buildRestorableSurfaceHref("terminal", { jobId: entityId }, { projectId }),
     };
   }
 
   if (entityType === "terminal_session" && entityId) {
     return {
-      href: buildSurfaceHref("terminal", { terminalSessionId: entityId }),
+      href: buildRestorableSurfaceHref("terminal", { terminalSessionId: entityId }, { projectId }),
     };
   }
 
   if (entityType === "chat_session" && entityId) {
     return {
-      href: buildSurfaceHref("chat", { chatSessionId: entityId }),
+      href: buildRestorableSurfaceHref("chat", { chatSessionId: entityId }, { projectId }),
     };
   }
 
-  const notificationId = getStringValue(data.notificationId) ?? (entityType === "notification" ? entityId : null);
+  const notificationId =
+    getStringValue(data.notificationId) ?? (entityType === "notification" ? entityId : null);
   if (notificationId) {
     return {
       href: `/(tabs)/inbox?notificationId=${encodeURIComponent(notificationId)}`,

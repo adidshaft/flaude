@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ApiJob } from "./api";
 import {
+  buildRestorableSurfaceHref,
   buildSurfaceHref,
   createWorkspaceSelectionRecord,
   emptyWorkspaceSelection,
@@ -29,26 +30,14 @@ const jobs = [
 
 describe("work context helpers", () => {
   it("keeps a valid preferred project selection", () => {
-    expect(
-      resolveSelectedProjectId(
-        [
-          { id: "project_1" },
-          { id: "project_2" },
-        ],
-        "project_2",
-      ),
-    ).toBe("project_2");
+    expect(resolveSelectedProjectId([{ id: "project_1" }, { id: "project_2" }], "project_2")).toBe(
+      "project_2",
+    );
   });
 
   it("falls back to the first available project when the preferred one is stale", () => {
     expect(
-      resolveSelectedProjectId(
-        [
-          { id: "project_1" },
-          { id: "project_2" },
-        ],
-        "project_old",
-      ),
+      resolveSelectedProjectId([{ id: "project_1" }, { id: "project_2" }], "project_old"),
     ).toBe("project_1");
   });
 
@@ -69,9 +58,7 @@ describe("work context helpers", () => {
   it("drops thread selection when the selected project no longer has a matching thread", () => {
     expect(
       resolveSelectedChatSessionId(
-        [
-          { id: "chat_other", projectId: "project_2", updatedAt: "2026-03-31T10:00:00.000Z" },
-        ],
+        [{ id: "chat_other", projectId: "project_2", updatedAt: "2026-03-31T10:00:00.000Z" }],
         "chat_other",
         "project_1",
       ),
@@ -116,6 +103,18 @@ describe("work context helpers", () => {
   it("builds canonical surface hrefs for the new IA", () => {
     expect(buildSurfaceHref("terminal", { jobId: "job_1" })).toBe("/(tabs)/terminal?jobId=job_1");
     expect(buildSurfaceHref("projects")).toBe("/(tabs)/projects");
+    expect(buildSurfaceHref("chat", { chatSessionId: " chat_1 " })).toBe(
+      "/(tabs)/chat?chatSessionId=chat_1",
+    );
+  });
+
+  it("carries project context through chat and terminal transitions", () => {
+    expect(
+      buildRestorableSurfaceHref("chat", { chatSessionId: "chat_1" }, { projectId: "project_1" }),
+    ).toBe("/(tabs)/chat?chatSessionId=chat_1&projectId=project_1");
+    expect(
+      buildRestorableSurfaceHref("terminal", { jobId: "job_1" }, { projectId: "project_1" }),
+    ).toBe("/(tabs)/terminal?jobId=job_1&projectId=project_1");
   });
 
   it("keeps workspace-scoped selection defaults explicit", () => {
@@ -136,5 +135,14 @@ describe("work context helpers", () => {
         "chat_1",
       ),
     ).toBe("project_1");
+  });
+
+  it("canonicalizes legacy bare runs routes and ignores external URLs", () => {
+    expect(resolveCanonicalHref("/runs?jobId=job_1")).toBe("/terminal?jobId=job_1");
+    expect(resolveSurfaceFromHref("https://example.com/(tabs)/runs")).toBeNull();
+  });
+
+  it("keeps project detail links on the projects surface", () => {
+    expect(resolveSurfaceFromHref("/project/project_1")).toBe("projects");
   });
 });

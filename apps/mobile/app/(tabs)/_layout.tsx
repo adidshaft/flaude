@@ -4,6 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import { Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import {
   getVisibleTopLevelRoutes,
+  normalizeTopLevelRouteName,
   topLevelRouteMeta,
 } from "../../src/lib/navigation";
 import { useStartupMetricsStore } from "../../src/lib/startup-metrics";
@@ -17,12 +18,17 @@ function FloatingTabBar({ state, navigation }: any) {
   const isCypherpunk = tokens.mode === "cypherpunk";
   const shadowOpacity = { light: 0.08, dark: 0.2, cypherpunk: 0 }[tokens.mode];
   const visibleRoutes = getVisibleTopLevelRoutes(state.routes);
+  const focusedRouteName = normalizeTopLevelRouteName(state.routes[state.index]?.name ?? "");
 
   const handleTabPress = useCallback(
     (route: any, isFocused: boolean) => {
-      const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+      const event = navigation.emit({
+        type: "tabPress",
+        target: route.key,
+        canPreventDefault: true,
+      });
       if (!isFocused && !event.defaultPrevented) {
-        navigation.navigate(route.name);
+        navigation.navigate(normalizeTopLevelRouteName(route.name));
       }
     },
     [navigation],
@@ -61,10 +67,11 @@ function FloatingTabBar({ state, navigation }: any) {
         }}
       >
         {visibleRoutes.map((route: any) => {
-          const isFocused = state.index === state.routes.indexOf(route);
-          const meta = topLevelRouteMeta[route.name as keyof typeof topLevelRouteMeta] ?? {
+          const normalizedRouteName = normalizeTopLevelRouteName(route.name);
+          const isFocused = focusedRouteName === normalizedRouteName;
+          const meta = topLevelRouteMeta[normalizedRouteName as keyof typeof topLevelRouteMeta] ?? {
             icon: "circle",
-            label: route.name,
+            label: normalizedRouteName,
           };
 
           return (
