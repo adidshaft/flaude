@@ -1612,6 +1612,51 @@ export class FlaudeStore {
     return this.getTerminalSession(terminalSessionId);
   }
 
+  async updateTerminalSessionIfCurrentJobMatches(
+    terminalSessionId: string,
+    expectedCurrentJobId: string | null,
+    input: UpdateTerminalSessionInput,
+  ) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const current = await this.getTerminalSession(terminalSessionId);
+      if (!current || current.currentJobId !== expectedCurrentJobId) {
+        return null;
+      }
+
+      const nextUpdatedAt = input.updatedAt ?? nowIso();
+      const updated = await this.db.query<{ id: string }>(
+        `update terminal_sessions
+            set project_id = $3,
+                title = $4,
+                status = $5,
+                updated_at = $6,
+                last_command_at = $7,
+                current_job_id = $8
+          where id = $1
+            and current_job_id is not distinct from $2
+            and updated_at = $9
+        returning id`,
+        [
+          terminalSessionId,
+          expectedCurrentJobId,
+          input.projectId !== undefined ? input.projectId : current.projectId,
+          input.title ?? current.title,
+          input.status ?? current.status,
+          nextUpdatedAt,
+          input.lastCommandAt !== undefined ? input.lastCommandAt : current.lastCommandAt,
+          input.currentJobId !== undefined ? input.currentJobId : current.currentJobId,
+          current.updatedAt,
+        ],
+      );
+
+      if (updated.rows[0]?.id) {
+        return this.getTerminalSession(terminalSessionId);
+      }
+    }
+
+    return null;
+  }
+
   async reserveTerminalSessionCommand(input: {
     currentJobId: string;
     lastCommandAt: string;
@@ -2206,6 +2251,15 @@ export class FlaudeStore {
     return entry;
   }
 
+  async attachUsageEntryToJob(usageId: string, jobId: string | null) {
+    await this.db.query(
+      `update usage_entries
+         set job_id = $2
+       where id = $1`,
+      [usageId, jobId],
+    );
+  }
+
   async settleUsageEntry(
     usageId: string,
     actualTokens: number,
@@ -2213,17 +2267,39 @@ export class FlaudeStore {
     status: UsageStatus = "settled",
     metadata: JsonRecord = {},
   ) {
-    const existing = await this.db.query<{ metadata: unknown }>(
-      `select metadata from usage_entries where id = $1 limit 1`,
+    const existing = await this.db.query<{
+      actual_cost_cents: number;
+      actual_tokens: number;
+      metadata: unknown;
+      status: UsageStatus;
+    }>(
+      `select actual_tokens, actual_cost_cents, metadata, status from usage_entries where id = $1 limit 1`,
       [usageId],
     );
-    const currentMetadata = parseJson(existing.rows[0]?.metadata, {});
+    const currentRow = existing.rows[0];
+    if (!currentRow) {
+      return;
+    }
+    const currentMetadata = parseJson(currentRow.metadata, {});
+    const nextMetadata = stringifyJson({ ...currentMetadata, ...metadata });
+
+    if (currentRow.status !== "estimated") {
+      if (currentRow.status === status) {
+        await this.db.query(
+          `update usage_entries
+             set metadata = $2::jsonb
+           where id = $1`,
+          [usageId, nextMetadata],
+        );
+      }
+      return;
+    }
 
     await this.db.query(
       `update usage_entries
          set actual_tokens = $2, actual_cost_cents = $3, status = $4, metadata = $5::jsonb
        where id = $1`,
-      [usageId, actualTokens, actualCostCents, status, stringifyJson({ ...currentMetadata, ...metadata })],
+      [usageId, actualTokens, actualCostCents, status, nextMetadata],
     );
   }
 
@@ -2277,15 +2353,27 @@ export class FlaudeStore {
     const end = `${day}T23:59:59.999Z`;
     const result = await this.db.query<{
       estimated_cost_cents: number;
+      pending_estimated_cost_cents: number;
+      pending_estimated_tokens: number;
       settled_cost_cents: number;
+      settled_entry_count: number;
+      settled_estimate_cost_cents: number;
+      settled_estimate_tokens: number;
       estimated_tokens: number;
+      pending_entry_count: number;
       settled_tokens: number;
     }>(
       `select
          coalesce(sum(case when status = 'reversed' then 0 else estimate_cost_cents end), 0)::int as estimated_cost_cents,
+         coalesce(sum(case when status = 'estimated' then estimate_cost_cents else 0 end), 0)::int as pending_estimated_cost_cents,
          coalesce(sum(actual_cost_cents), 0)::int as settled_cost_cents,
+         coalesce(sum(case when status = 'settled' then estimate_cost_cents else 0 end), 0)::int as settled_estimate_cost_cents,
          coalesce(sum(case when status = 'reversed' then 0 else estimate_tokens end), 0)::int as estimated_tokens,
+         coalesce(sum(case when status = 'estimated' then estimate_tokens else 0 end), 0)::int as pending_estimated_tokens,
          coalesce(sum(actual_tokens), 0)::int as settled_tokens
+         ,coalesce(sum(case when status = 'estimated' then 1 else 0 end), 0)::int as pending_entry_count
+         ,coalesce(sum(case when status = 'settled' then 1 else 0 end), 0)::int as settled_entry_count
+         ,coalesce(sum(case when status = 'settled' then estimate_tokens else 0 end), 0)::int as settled_estimate_tokens
        from usage_entries
        where workspace_id = $1 and created_at >= $2 and created_at <= $3`,
       [workspaceId, start, end],
@@ -2298,8 +2386,14 @@ export class FlaudeStore {
 
     const row = result.rows[0] ?? {
       estimated_cost_cents: 0,
+      pending_estimated_cost_cents: 0,
+      pending_estimated_tokens: 0,
       settled_cost_cents: 0,
+      settled_entry_count: 0,
+      settled_estimate_cost_cents: 0,
+      settled_estimate_tokens: 0,
       estimated_tokens: 0,
+      pending_entry_count: 0,
       settled_tokens: 0,
     };
 
@@ -2307,7 +2401,13 @@ export class FlaudeStore {
       workspaceId,
       day,
       estimatedCostCents: row.estimated_cost_cents,
+      pendingEstimatedCostCents: row.pending_estimated_cost_cents,
+      pendingEstimatedTokens: row.pending_estimated_tokens,
+      pendingEntryCount: row.pending_entry_count,
       settledCostCents: row.settled_cost_cents,
+      settledEntryCount: row.settled_entry_count,
+      settledEstimateCostCents: row.settled_estimate_cost_cents,
+      settledEstimateTokens: row.settled_estimate_tokens,
       estimatedTokens: row.estimated_tokens,
       settledTokens: row.settled_tokens,
       dailyBudgetCents: workspace.dailyBudgetCents,

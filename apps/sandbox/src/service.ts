@@ -8,6 +8,7 @@ import {
   cleanupExecutionWorkspace,
   createDenyAllExecutionPolicy,
   materializeProjectWorkspace,
+  normalizeExecutionPolicy,
   type ExecutionConfig,
   type ExecutionRunManifest,
   type SandboxAdapterKind,
@@ -15,7 +16,7 @@ import {
   type SandboxRunInput,
   type SandboxRunResult,
 } from "@flaude/execution";
-import { redactSensitiveText, verifySignedRequest } from "@flaude/security";
+import { classifyCommand, redactSensitiveText, requiresAllowlistEgress, verifySignedRequest } from "@flaude/security";
 
 type ExecutionState = {
   acceptedInputIds: string[];
@@ -223,6 +224,41 @@ function parseExecutionCreateBody(rawBody: string): SandboxRunInput {
   return {
     ...parsed.input,
     executionPolicy: parsed.input.executionPolicy ?? createDenyAllExecutionPolicy("managed_vendor_default"),
+  };
+}
+
+function validateExecutionInput(
+  input: SandboxRunInput,
+  config: Pick<SandboxServiceConfig, "allowlistEgressSupported" | "executorKind">,
+) {
+  const executionPolicy = normalizeExecutionPolicy(input.executionPolicy, {
+    adapterKind: "managed_vendor",
+    allowlistEgressSupported: config.allowlistEgressSupported,
+    executorKind: config.executorKind,
+  });
+  const classification = classifyCommand(input.command, {
+    adapterKind: "managed_vendor",
+    allowlistEgressSupported: config.allowlistEgressSupported,
+    executorKind: config.executorKind,
+  });
+
+  if (!classification.allowed) {
+    throw createExecutionError(
+      "policy_blocked",
+      classification.reason ?? "Command blocked by sandbox policy.",
+    );
+  }
+
+  if (requiresAllowlistEgress(classification) && executionPolicy.egress.mode !== "allowlist") {
+    throw createExecutionError(
+      "network_unavailable",
+      "Package-manager workflows require explicit allowlist egress on an isolated executor.",
+    );
+  }
+
+  return {
+    ...input,
+    executionPolicy,
   };
 }
 
@@ -885,7 +921,10 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
       seenNonces.set(nonce, Date.now() + nonceTtlMs);
 
       if (request.method === "POST" && url.pathname === "/v1/executions") {
-        const input = parseExecutionCreateBody(rawBody);
+        const input = validateExecutionInput(parseExecutionCreateBody(rawBody), {
+          allowlistEgressSupported: config.allowlistEgressSupported,
+          executorKind: config.executorKind,
+        });
         const existing = executions.get(input.jobId);
         if (existing) {
           json(
@@ -1050,7 +1089,14 @@ export async function createSandboxService(config: SandboxServiceConfig): Promis
       });
     } catch (error) {
       const code = getErrorCode(error);
-      const statusCode = code === "bad_request" ? 400 : code === "payload_too_large" ? 413 : 500;
+      const statusCode =
+        code === "bad_request"
+          ? 400
+          : code === "payload_too_large"
+            ? 413
+            : code === "policy_blocked" || code === "network_unavailable"
+              ? 403
+              : 500;
       json(response, statusCode, {
         error: {
           code,

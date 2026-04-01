@@ -8,6 +8,7 @@ import {
   createSignedRequestHeaders,
   defaultWorkspaceLimits,
   redactSensitiveText,
+  requiresAllowlistEgress,
 } from "@flaude/security";
 
 export type ExecutionConfig = {
@@ -130,6 +131,14 @@ export type DeployResult = {
   manifestPath: string;
   relativePath: string;
 };
+
+function requireProject(project: Project | null | undefined, operation: string) {
+  if (!project) {
+    throw createExecutionError("stale_state", `${operation} requires a project.`);
+  }
+
+  return project;
+}
 
 export type ExecutionRunManifest = {
   adapterKind: SandboxAdapterKind;
@@ -268,13 +277,20 @@ function normalizeAllowedHosts(allowedHosts: string[]) {
   return Array.from(new Set(normalized)).sort();
 }
 
-function normalizeExecutionPolicy(
-  adapterKind: SandboxAdapterKind,
-  policy?: SandboxExecutionPolicy,
+export type NormalizeExecutionPolicyOptions = {
+  adapterKind: SandboxAdapterKind;
+  allowlistEgressSupported?: boolean;
+  executorKind?: SandboxAdapterKind;
+};
+
+export function normalizeExecutionPolicy(
+  policy: SandboxExecutionPolicy | undefined,
+  options: NormalizeExecutionPolicyOptions,
 ): SandboxExecutionPolicy {
   const mode = policy?.egress.mode ?? "deny_all";
   const allowedHosts = normalizeAllowedHosts(policy?.egress.allowedHosts ?? []);
   const reason = policy?.egress.reason?.trim() || "default_deny_all";
+  const executorKind = options.executorKind ?? options.adapterKind;
 
   if (mode === "deny_all" && allowedHosts.length > 0) {
     throw createExecutionError("policy_blocked", "Deny-all egress policy cannot declare allowed hosts.");
@@ -284,10 +300,17 @@ function normalizeExecutionPolicy(
     throw createExecutionError("policy_blocked", "Allowlist egress policy requires at least one host.");
   }
 
-  if (adapterKind === "local_process" && mode === "allowlist") {
+  if (executorKind === "local_process" && mode === "allowlist") {
     throw createExecutionError(
       "network_unavailable",
-      "The local process runner cannot honor allowlist egress. Use a managed sandbox adapter.",
+      "The selected executor cannot honor allowlist egress. Use a managed isolated sandbox.",
+    );
+  }
+
+  if (options.adapterKind === "managed_vendor" && mode === "allowlist" && !options.allowlistEgressSupported) {
+    throw createExecutionError(
+      "network_unavailable",
+      "The managed sandbox service is not configured to honor allowlist egress.",
     );
   }
 
@@ -298,6 +321,18 @@ function normalizeExecutionPolicy(
       reason,
     },
   };
+}
+
+function assertCommandMatchesExecutionPolicy(
+  classification: ReturnType<typeof classifyCommand>,
+  executionPolicy: SandboxExecutionPolicy,
+) {
+  if (requiresAllowlistEgress(classification) && executionPolicy.egress.mode !== "allowlist") {
+    throw createExecutionError(
+      "network_unavailable",
+      "Package-manager workflows require explicit allowlist egress on an isolated executor.",
+    );
+  }
 }
 
 export function createDenyAllExecutionPolicy(reason = "default_deny_all"): SandboxExecutionPolicy {
@@ -702,7 +737,11 @@ export async function executeSandboxCommand(
   },
 ): Promise<SandboxRunResult> {
   const resolved = getConfig(config);
-  const executionPolicy = normalizeExecutionPolicy(resolved.adapterKind, input.executionPolicy);
+  const executionPolicy = normalizeExecutionPolicy(input.executionPolicy, {
+    adapterKind: resolved.adapterKind,
+    allowlistEgressSupported: Boolean(resolved.managedVendor?.allowlistEgressSupported),
+    executorKind: resolved.managedVendor?.executorKind ?? resolved.adapterKind,
+  });
   const classification = classifyCommand(input.command, {
     adapterKind: resolved.adapterKind,
     allowlistEgressSupported: Boolean(resolved.managedVendor?.allowlistEgressSupported),
@@ -714,6 +753,7 @@ export async function executeSandboxCommand(
       classification,
     });
   }
+  assertCommandMatchesExecutionPolicy(classification, executionPolicy);
 
   return resolved.adapter.execute(
     resolved,
@@ -928,11 +968,12 @@ export async function buildStaticPreview(
   config: ExecutionConfig,
   workspaceId: string,
   jobId: string,
-  project: Project | null,
+  project: Project,
   files: ProjectFile[],
   onLog: (line: string) => Promise<void> | void,
 ): Promise<BuildResult> {
   const resolved = getConfig(config);
+  const scopedProject = requireProject(project, "Static preview builds");
   const buildDirectory = join(resolved.storageRoot, "artifacts", jobId, "preview");
   await rm(buildDirectory, { recursive: true, force: true });
   await mkdir(buildDirectory, { recursive: true });
@@ -950,7 +991,7 @@ export async function buildStaticPreview(
   } catch {
     await writeFile(
       entryFile,
-      `<!doctype html><html><body><h1>${project?.name ?? "Flaude Preview"}</h1><p>No index.html found, so Flaude generated a placeholder preview.</p></body></html>`,
+      `<!doctype html><html><body><h1>${scopedProject.name}</h1><p>No index.html found, so Flaude generated a placeholder preview.</p></body></html>`,
       "utf8",
     );
   }
@@ -966,8 +1007,8 @@ export async function buildStaticPreview(
     entryFile: "index.html",
     fileCount: files.length,
     jobId,
-    projectId: project?.id ?? null,
-    projectName: project?.name ?? null,
+    projectId: scopedProject.id,
+    projectName: scopedProject.name,
     relativePath,
     sourceDigest,
     status: "ready",
@@ -1022,11 +1063,12 @@ export async function buildCloudServicePackage(
   config: ExecutionConfig,
   workspaceId: string,
   jobId: string,
-  project: Project | null,
+  project: Project,
   files: ProjectFile[],
   onLog: (line: string) => Promise<void> | void,
 ): Promise<BuildResult> {
   const resolved = getConfig(config);
+  const scopedProject = requireProject(project, "Cloud-service package builds");
   const buildDirectory = join(resolved.storageRoot, "artifacts", jobId, "build");
   const stagingJobId = `${jobId}_package`;
   const stagingDirectory = await materializeProjectWorkspace(config, stagingJobId, files);
@@ -1049,8 +1091,8 @@ export async function buildCloudServicePackage(
       entryFile: archiveName,
       fileCount: files.length,
       jobId,
-      projectId: project?.id ?? null,
-      projectName: project?.name ?? null,
+      projectId: scopedProject.id,
+      projectName: scopedProject.name,
       relativePath,
       sourceDigest,
       status: "ready",
@@ -1079,9 +1121,10 @@ export async function createDeployArtifact(
   workspaceId: string,
   jobId: string,
   buildDirectory: string,
-  project: Project | null,
+  project: Project,
 ) {
   const resolved = getConfig(config);
+  const scopedProject = requireProject(project, "Deploy artifact creation");
   const deployDirectory = join(resolved.storageRoot, "deploys", jobId);
   await rm(deployDirectory, { recursive: true, force: true });
   await mkdir(deployDirectory, { recursive: true });
@@ -1116,8 +1159,8 @@ export async function createDeployArtifact(
     entryFile: basename(entryFile),
     fileCount,
     jobId,
-    projectId: project?.id ?? null,
-    projectName: project?.name ?? null,
+    projectId: scopedProject.id,
+    projectName: scopedProject.name,
     relativePath,
     sourceDigest,
     status: "ready",

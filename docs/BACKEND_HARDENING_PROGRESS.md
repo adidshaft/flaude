@@ -74,3 +74,55 @@ Tests observed as baseline evidence:
 - `apps/api/src/server.test.ts`
 - `packages/orchestrator/src/index.test.ts`
 - `packages/db/src/index.test.ts`
+
+### Phase 77: Execution isolation enforcement
+
+Status: completed
+
+What changed:
+
+- package-manager commands now require both an isolated executor and explicit allowlist egress instead of relying on classification alone
+- execution-policy normalization now keys off real executor posture, not only adapter posture
+- the sandbox service now re-validates command policy and egress requirements on direct execution requests instead of trusting upstream callers
+- build and deploy helpers now fail closed when project context is missing
+
+Edge cases found:
+
+- managed vendor plus local executor still looks safer than it is unless executor truth is visible everywhere
+- remote sandbox endpoints needed their own fail-closed validation path to avoid trust-by-proxy
+- package-manager workflows were the clearest example of classification truth drifting away from execution-policy truth
+
+Deferred:
+
+- host-environment reduction on the local runner
+- broader command abuse coverage beyond package-manager and interpreter cases
+
+Tests added:
+
+- package-manager allowlist gating in `packages/security/src/index.test.ts`
+- fail-closed execution-policy enforcement in `packages/execution/src/index.test.ts`
+- direct sandbox-service policy rejection coverage in `apps/sandbox/src/service.test.ts`
+
+### Phase 78: Terminal/session protocol hardening
+
+Status: completed
+
+What changed:
+
+- terminal-session release now uses current-job ownership checks before clearing a running tab
+- queued-command error cleanup and cancel paths now avoid clearing a tab that has already been re-owned by a newer command
+- orchestrator terminal-finish handling now releases sessions only when the finished job still owns the tab
+
+Edge cases found:
+
+- stale worker completion or cancel handling can otherwise clear a newer command from the same tab
+- session replay truth depends on not losing the active owner pointer during recovery paths
+
+Deferred:
+
+- stronger replay-sequence hardening under concurrent event writers
+- reconnect-storm coverage and richer operator-facing status transitions
+
+Tests added:
+
+- terminal-session compare-and-swap release coverage in `packages/db/src/index.test.ts`

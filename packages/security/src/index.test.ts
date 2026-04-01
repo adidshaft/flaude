@@ -4,6 +4,7 @@ import {
   checkBudget,
   classifyCommand,
   createSignedRequestHeaders,
+  requiresAllowlistEgress,
   verifySignedRequest,
 } from "./index";
 
@@ -41,6 +42,42 @@ describe("security policy helpers", () => {
       allowed: false,
       riskFlags: ["path_escape"],
     });
+  });
+
+  it("requires an isolated allowlist-capable executor for package managers", () => {
+    expect(
+      classifyCommand("pnpm install", {
+        adapterKind: "managed_vendor",
+        allowlistEgressSupported: true,
+        executorKind: "managed_vendor",
+      }),
+    ).toMatchObject({
+      allowed: true,
+      riskFlags: ["allowlisted_egress_required"],
+    });
+
+    expect(
+      classifyCommand("pnpm install", {
+        adapterKind: "managed_vendor",
+        allowlistEgressSupported: true,
+        executorKind: "local_process",
+      }),
+    ).toMatchObject({
+      allowed: false,
+      riskFlags: ["package_manager_blocked"],
+    });
+  });
+
+  it("surfaces whether a command requires explicit allowlist egress", () => {
+    const packageManager = classifyCommand("npm install", {
+      adapterKind: "managed_vendor",
+      allowlistEgressSupported: true,
+      executorKind: "managed_vendor",
+    });
+    const safeRead = classifyCommand("pwd");
+
+    expect(requiresAllowlistEgress(packageManager)).toBe(true);
+    expect(requiresAllowlistEgress(safeRead)).toBe(false);
   });
 
   it("escalates high token and concurrency risk", () => {

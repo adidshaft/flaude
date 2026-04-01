@@ -28,12 +28,14 @@ It must match:
 - build output is a preview artifact rooted at `index.html`
 - deploy output is a deploy artifact derived from the preview/build directory
 - this is not a general framework build system
+- missing project context now fails closed instead of generating ambiguous artifact metadata
 
 ### Cloud service
 
 - build output is a packaged source artifact
 - deploy output is another package artifact, not a hosted runtime target
 - no general service runtime, image build, or platform deploy exists here
+- missing project context now fails closed instead of producing orphaned package metadata
 
 ### Unsupported
 

@@ -339,6 +339,10 @@ export function classifyCommand(command: string, options: CommandClassificationO
   };
 }
 
+export function requiresAllowlistEgress(classification: CommandClassification) {
+  return classification.riskFlags.includes("allowlisted_egress_required");
+}
+
 export type RiskScoreInput = {
   estimatedTokens: number;
   concurrentJobs: number;

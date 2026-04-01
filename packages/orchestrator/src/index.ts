@@ -213,6 +213,24 @@ export async function processNextJob(config: OrchestratorConfig) {
 
     const latestJob = await config.store.getJob(job.id);
     if (latestJob?.status === "canceled") {
+      if (job.type === "sandbox_command" && job.terminalSessionId) {
+        await releaseTerminalSessionIfOwnedByJob(
+          config.store,
+          job.terminalSessionId,
+          job.id,
+          latestJob.finishedAt ?? latestJob.updatedAt,
+        );
+        await config.store.appendEvent({
+          workspaceId: job.workspaceId,
+          entityType: "terminal_session",
+          entityId: job.terminalSessionId,
+          eventType: "terminal.command_finished",
+          payload: {
+            jobId: job.id,
+            status: latestJob.status,
+          },
+        });
+      }
       return true;
     }
 
@@ -230,11 +248,12 @@ export async function processNextJob(config: OrchestratorConfig) {
     }
 
     if (job.type === "sandbox_command" && job.terminalSessionId) {
-      await config.store.updateTerminalSession(job.terminalSessionId, {
-        currentJobId: null,
-        status: "idle",
-        updatedAt: completed.finishedAt ?? completed.updatedAt,
-      });
+      const releasedSession = await releaseTerminalSessionIfOwnedByJob(
+        config.store,
+        job.terminalSessionId,
+        job.id,
+        completed.finishedAt ?? completed.updatedAt,
+      );
       await config.store.appendEvent({
         workspaceId: job.workspaceId,
         entityType: "terminal_session",
@@ -245,16 +264,18 @@ export async function processNextJob(config: OrchestratorConfig) {
           status: completed.status,
         },
       });
-      await config.store.appendEvent({
-        workspaceId: job.workspaceId,
-        entityType: "terminal_session",
-        entityId: job.terminalSessionId,
-        eventType: "terminal.session_updated",
-        payload: {
-          currentJobId: null,
-          status: "idle",
-        },
-      });
+      if (releasedSession) {
+        await config.store.appendEvent({
+          workspaceId: job.workspaceId,
+          entityType: "terminal_session",
+          entityId: job.terminalSessionId,
+          eventType: "terminal.session_updated",
+          payload: {
+            currentJobId: releasedSession.currentJobId,
+            status: releasedSession.status,
+          },
+        });
+      }
     }
 
     await config.store.appendEvent({
@@ -314,11 +335,12 @@ export async function processNextJob(config: OrchestratorConfig) {
     }
 
     if (job.type === "sandbox_command" && job.terminalSessionId) {
-      await config.store.updateTerminalSession(job.terminalSessionId, {
-        currentJobId: null,
-        status: "idle",
-        updatedAt: failed.finishedAt ?? failed.updatedAt,
-      });
+      const releasedSession = await releaseTerminalSessionIfOwnedByJob(
+        config.store,
+        job.terminalSessionId,
+        job.id,
+        failed.finishedAt ?? failed.updatedAt,
+      );
       await config.store.appendEvent({
         workspaceId: job.workspaceId,
         entityType: "terminal_session",
@@ -330,16 +352,18 @@ export async function processNextJob(config: OrchestratorConfig) {
           status,
         },
       });
-      await config.store.appendEvent({
-        workspaceId: job.workspaceId,
-        entityType: "terminal_session",
-        entityId: job.terminalSessionId,
-        eventType: "terminal.session_updated",
-        payload: {
-          currentJobId: null,
-          status: "idle",
-        },
-      });
+      if (releasedSession) {
+        await config.store.appendEvent({
+          workspaceId: job.workspaceId,
+          entityType: "terminal_session",
+          entityId: job.terminalSessionId,
+          eventType: "terminal.session_updated",
+          payload: {
+            currentJobId: releasedSession.currentJobId,
+            status: releasedSession.status,
+          },
+        });
+      }
     }
 
     await config.store.appendEvent({
@@ -779,6 +803,8 @@ async function handleBuildJob(
       buildManifestPath: build.manifestPath,
       fileCount: build.fileCount,
       previewUrl,
+      projectId: project.id,
+      projectType: project.type,
       sourceDigest: build.sourceDigest,
     },
   });
@@ -808,6 +834,8 @@ async function handleBuildJob(
       bytes: build.bytes,
       fileCount: build.fileCount,
       previewUrl,
+      projectId: project.id,
+      projectType: project.type,
       sourceDigest: build.sourceDigest,
     },
   };
@@ -849,6 +877,18 @@ function buildJobNotificationPayload(
       entityType: "chat_session",
       path: `/(tabs)/chat?chatSessionId=${encodeURIComponent(job.chatSessionId)}`,
       screen: "chat",
+      projectId: job.projectId ?? undefined,
+      workspaceId: job.workspaceId,
+    };
+  }
+
+  if ((job.type === "build" || job.type === "deploy") && job.projectId) {
+    return {
+      entityId: job.id,
+      entityType: "job",
+      path: `/project/${encodeURIComponent(job.projectId)}`,
+      projectId: job.projectId,
+      screen: "project",
       workspaceId: job.workspaceId,
     };
   }
@@ -920,6 +960,19 @@ function isJobCancelRequested(
   }
 
   return Boolean(getJobControlPayload(job.payload).cancelRequestedAt || job.status === "canceling");
+}
+
+async function releaseTerminalSessionIfOwnedByJob(
+  store: FlaudeStore,
+  terminalSessionId: string,
+  jobId: string,
+  updatedAt: string,
+) {
+  return store.updateTerminalSessionIfCurrentJobMatches(terminalSessionId, jobId, {
+    currentJobId: null,
+    status: "idle",
+    updatedAt,
+  });
 }
 
 async function persistJobRemoteExecution(

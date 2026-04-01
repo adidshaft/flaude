@@ -64,6 +64,7 @@ The API truth for this lives in:
 ### Strong already
 
 - session reservation prevents overlapping commands in one tab
+- terminal-session release now checks that the finishing job still owns the tab before clearing it
 - remote execution journal is persisted back into job payload
 - expired leased remote jobs can be reclaimed
 - sandbox service persists execution state and converts restart loss into terminal failure

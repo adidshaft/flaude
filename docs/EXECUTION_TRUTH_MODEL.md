@@ -26,11 +26,12 @@ It must match the actual adapter and executor behavior in:
 
 - deny-first command classification in `classifyCommand`
 - explicit blocking of interpreters on the local path
-- explicit blocking of package managers on the local path
+- explicit blocking of package managers unless the runtime is both isolated and allowlist-capable
 - explicit path escape rejection for project files and command args
-- allowlist egress rejection on the local adapter in `normalizeExecutionPolicy`
+- allowlist egress rejection on any local executor in `normalizeExecutionPolicy`
 - fail-closed managed adapter selection when service config is missing
 - signed remote sandbox requests and nonce replay protection
+- sandbox-service-side policy revalidation before execution starts
 
 ### What is still only partially enforced
 
@@ -56,7 +57,7 @@ Unless health/config confirm otherwise, no screen or doc should imply managed is
 - unrestricted shell execution
 - strong sandboxing on the local path
 - enforced allowlist egress on the local adapter
-- broad interpreter/package-manager support without the managed isolated executor
+- broad interpreter/package-manager support without the managed isolated executor and explicit allowlist policy
 
 ## Open Hardening Targets
 

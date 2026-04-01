@@ -459,6 +459,61 @@ describe("@flaude/db terminal sessions", () => {
       await store.close();
     }
   });
+
+  it("only clears the current job pointer when the same command still owns the terminal tab", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-terminal-cas-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "terminal-cas@example.com",
+        name: "Terminal CAS",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Terminal CAS Workspace",
+        ownerUserId: user.id,
+      });
+
+      const terminalSession = await store.createTerminalSession({
+        projectId: null,
+        title: "CLI tab",
+        workspaceId: workspace.id,
+      });
+
+      const running = await store.updateTerminalSessionIfCurrentJobMatches(terminalSession.id, null, {
+        currentJobId: "job_first",
+        status: "running",
+        updatedAt: "2026-04-01T00:00:00.000Z",
+      });
+      expect(running).toMatchObject({
+        currentJobId: "job_first",
+        status: "running",
+      });
+
+      await store.updateTerminalSession(terminalSession.id, {
+        currentJobId: "job_second",
+        status: "running",
+        updatedAt: "2026-04-01T00:00:01.000Z",
+      });
+
+      const staleRelease = await store.updateTerminalSessionIfCurrentJobMatches(terminalSession.id, "job_first", {
+        currentJobId: null,
+        status: "idle",
+        updatedAt: "2026-04-01T00:00:02.000Z",
+      });
+      expect(staleRelease).toBeNull();
+
+      const latest = await store.getTerminalSession(terminalSession.id);
+      expect(latest).toMatchObject({
+        currentJobId: "job_second",
+        status: "running",
+      });
+    } finally {
+      await store.close();
+    }
+  });
 });
 
 describe("@flaude/db risk events", () => {

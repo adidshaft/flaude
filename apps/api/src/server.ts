@@ -37,6 +37,7 @@ type SessionLike = NonNullable<Awaited<ReturnType<FlaudeStore["getSessionById"]>
 
 const LIVE_PROVIDER_IDS = ["openai", "anthropic", "gemini"] as const;
 const ACTIVATION_RISK_WINDOW_HOURS = 24;
+const PROJECT_ARTIFACT_SUPPORTED_TYPES = ["website", "cloud-service"] as const;
 
 type AuthContext = {
   session: SessionLike;
@@ -1595,10 +1596,12 @@ export async function buildServer(configInput?: AppConfig) {
             workspaceId: terminalSession.workspaceId,
           });
         } catch (error) {
-          await store.updateTerminalSession(terminalSession.id, {
+          await store.updateTerminalSessionIfCurrentJobMatches(terminalSession.id, reservedJobId, {
             currentJobId: null,
             status: "idle",
             updatedAt: new Date().toISOString(),
+            lastCommandAt: terminalSession.lastCommandAt,
+            projectId: terminalSession.projectId,
           });
           throw error;
         }
@@ -1762,27 +1765,13 @@ export async function buildServer(configInput?: AppConfig) {
         finishedAt: new Date().toISOString(),
         status: "canceled",
       });
-      if (job.terminalSessionId) {
-        await store.updateTerminalSession(job.terminalSessionId, {
-          currentJobId: null,
-          status: "idle",
-          updatedAt: updated?.finishedAt ?? updated?.updatedAt,
-        });
-      }
-      await store.appendEvent({
-        workspaceId: job.workspaceId,
-        entityId: job.id,
-        entityType: "job",
-        eventType: "job.updated",
-        payload: { status: "canceled" },
-      });
-      await store.appendEvent({
-        workspaceId: job.workspaceId,
-        entityId: job.id,
-        entityType: "job",
-        eventType: "job.canceled",
-        payload: { status: "canceled" },
-      });
+      const releasedSession = job.terminalSessionId
+        ? await store.updateTerminalSessionIfCurrentJobMatches(job.terminalSessionId, job.id, {
+            currentJobId: null,
+            status: "idle",
+            updatedAt: updated?.finishedAt ?? updated?.updatedAt,
+          })
+        : null;
       if (job.terminalSessionId) {
         await store.appendEvent({
           workspaceId: job.workspaceId,
@@ -1804,17 +1793,33 @@ export async function buildServer(configInput?: AppConfig) {
             status: "canceled",
           },
         });
-        await store.appendEvent({
-          workspaceId: job.workspaceId,
-          entityId: job.terminalSessionId,
-          entityType: "terminal_session",
-          eventType: "terminal.session_updated",
-          payload: {
-            currentJobId: null,
-            status: "idle",
-          },
-        });
+        if (releasedSession) {
+          await store.appendEvent({
+            workspaceId: job.workspaceId,
+            entityId: job.terminalSessionId,
+            entityType: "terminal_session",
+            eventType: "terminal.session_updated",
+            payload: {
+              currentJobId: releasedSession.currentJobId,
+              status: releasedSession.status,
+            },
+          });
+        }
       }
+      await store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityId: job.id,
+        entityType: "job",
+        eventType: "job.updated",
+        payload: { status: "canceled" },
+      });
+      await store.appendEvent({
+        workspaceId: job.workspaceId,
+        entityId: job.id,
+        entityType: "job",
+        eventType: "job.canceled",
+        payload: { status: "canceled" },
+      });
       return { job: updated };
     }
 
@@ -2578,7 +2583,7 @@ export async function buildServer(configInput?: AppConfig) {
                 projectId: scopedProject.id,
                 projectType: scopedProject.type,
                 supportDetail: capability.detail,
-                supportedProjectTypes: ["website", "cloud-service"],
+                supportedProjectTypes: PROJECT_ARTIFACT_SUPPORTED_TYPES,
               },
             );
           }

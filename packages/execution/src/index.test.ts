@@ -155,7 +155,7 @@ describe("@flaude/execution", () => {
       cleanupStatus: "completed",
       durationMs: 12,
       executorKind: "managed_vendor",
-      executionPolicy: createAllowlistExecutionPolicy(["registry.npmjs.org"], "package_install"),
+      executionPolicy: createDenyAllExecutionPolicy("managed_vendor_default"),
       exitCode: 0,
       logBytes: 0,
       manifestPath: join(root, "managed-manifest.json"),
@@ -171,11 +171,17 @@ describe("@flaude/execution", () => {
           kind: "managed_vendor",
         },
         adapterKind: "managed_vendor",
+        managedVendor: {
+          allowlistEgressSupported: true,
+          executorKind: "managed_vendor",
+          serviceUrl: "https://sandbox.example.com",
+          sharedSecret: "sandbox-shared-secret-123456",
+        },
         storageRoot: root,
       },
       {
         command: "echo hello",
-        executionPolicy: createAllowlistExecutionPolicy(["registry.npmjs.org"], "package_install"),
+        executionPolicy: createDenyAllExecutionPolicy("managed_vendor_default"),
         files: [],
         jobId: "job_managed_dispatch",
         project: null,
@@ -187,6 +193,43 @@ describe("@flaude/execution", () => {
     expect(result.adapterKind).toBe("managed_vendor");
     expect(result.executorKind).toBe("managed_vendor");
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed when package-manager commands do not have explicit allowlist egress", async () => {
+    const root = await makeTempRoot();
+    const execute = vi.fn();
+
+    await expect(
+      executeSandboxCommand(
+        {
+          adapter: {
+            execute,
+            kind: "managed_vendor",
+          },
+          adapterKind: "managed_vendor",
+          managedVendor: {
+            allowlistEgressSupported: true,
+            executorKind: "managed_vendor",
+            serviceUrl: "https://sandbox.example.com",
+            sharedSecret: "sandbox-shared-secret-123456",
+          },
+          storageRoot: root,
+        },
+        {
+          command: "pnpm install",
+          executionPolicy: createDenyAllExecutionPolicy("managed_vendor_default"),
+          files: [],
+          jobId: "job_package_manager_without_allowlist",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+        async () => {},
+      ),
+    ).rejects.toMatchObject({
+      code: "network_unavailable",
+    });
+
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("dispatches managed vendor executions through the remote sandbox service", async () => {
@@ -918,6 +961,52 @@ describe("@flaude/execution", () => {
     expect(deployManifest.workspaceId).toBe("workspace_1");
 
     await cleanupExecutionWorkspace(config, "job_preview");
+  });
+
+  it("fails closed when build and deploy helpers are called without project context", async () => {
+    const root = await makeTempRoot();
+    const config = { storageRoot: root };
+    const files: ProjectFile[] = [
+      {
+        content: "<!doctype html><html><body>Preview</body></html>",
+        id: "file_preview",
+        path: "index.html",
+        projectId: "project_1",
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+
+    await expect(
+      buildStaticPreview(config, "workspace_1", "job_missing_project_preview", null as unknown as never, files, async () => {}),
+    ).rejects.toMatchObject({
+      code: "stale_state",
+    });
+
+    await expect(
+      buildCloudServicePackage(
+        config,
+        "workspace_1",
+        "job_missing_project_build",
+        null as unknown as never,
+        files,
+        async () => {},
+      ),
+    ).rejects.toMatchObject({
+      code: "stale_state",
+    });
+
+    const buildDirectory = join(root, "artifacts", "job_missing_project_deploy", "preview");
+    await expect(
+      createDeployArtifact(
+        config,
+        "workspace_1",
+        "job_missing_project_deploy",
+        buildDirectory,
+        null as unknown as never,
+      ),
+    ).rejects.toMatchObject({
+      code: "stale_state",
+    });
   });
 
   it("writes package manifests for cloud-service build and deploy artifacts", async () => {

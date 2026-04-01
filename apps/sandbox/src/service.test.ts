@@ -210,7 +210,7 @@ describe("@flaude/sandbox", () => {
     try {
       const createBody = JSON.stringify({
         input: {
-          command: "head -n 1",
+          command: 'sed -n "1{p;q;}"',
           files: [],
           jobId: "job_input",
           project: null,
@@ -270,7 +270,7 @@ describe("@flaude/sandbox", () => {
     try {
       const createBody = JSON.stringify({
         input: {
-          command: 'sh -c "read value; echo queued:$value"',
+          command: 'sed -n "1{p;q;}"',
           files: [],
           jobId: "job_input_queued",
           project: null,
@@ -298,7 +298,98 @@ describe("@flaude/sandbox", () => {
         "sandbox-queued-finished",
       );
       expect(finishedPoll.execution.status).toBe("succeeded");
-      expect(finishedPoll.logs.some((line: string) => line.includes("queued:early"))).toBe(true);
+      expect(finishedPoll.logs.some((line: string) => line.includes("early"))).toBe(true);
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("blocks interpreters on the local executor even when the service is called directly", async () => {
+    const root = await makeTempRoot();
+    const service = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await service.listen();
+    const address = service.server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const createBody = JSON.stringify({
+        input: {
+          command: 'node -e "console.log(1)"',
+          files: [],
+          jobId: "job_blocked_interpreter",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+      });
+      const createResponse = await createExecution(baseUrl, createBody, "sandbox-blocked-interpreter");
+
+      expect(createResponse.status).toBe(403);
+      expect(await createResponse.json()).toMatchObject({
+        error: {
+          code: "policy_blocked",
+        },
+      });
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("rejects allowlist egress on the service local executor path", async () => {
+    const root = await makeTempRoot();
+    const service = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await service.listen();
+    const address = service.server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const createBody = JSON.stringify({
+        input: {
+          command: "echo sandbox",
+          executionPolicy: {
+            egress: {
+              allowedHosts: ["registry.npmjs.org"],
+              mode: "allowlist",
+              reason: "package_install",
+            },
+          },
+          files: [],
+          jobId: "job_local_allowlist_rejected",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+      });
+      const createResponse = await createExecution(baseUrl, createBody, "sandbox-local-allowlist");
+
+      expect(createResponse.status).toBe(403);
+      expect(await createResponse.json()).toMatchObject({
+        error: {
+          code: "network_unavailable",
+        },
+      });
     } finally {
       await service.close();
     }

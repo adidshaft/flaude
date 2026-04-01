@@ -232,6 +232,13 @@ describe("@flaude/orchestrator", () => {
       expect(processed).toBe(true);
       expect(artifacts).toHaveLength(1);
       expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        payload: {
+          path: "/project/project_1",
+          projectId: "project_1",
+          screen: "project",
+        },
+      });
 
       const lifecycle = events.find((event) => event.eventType === "job.updated");
       expect(lifecycle).toBeTruthy();
@@ -239,6 +246,8 @@ describe("@flaude/orchestrator", () => {
         artifactId: "artifact_1",
         artifactKind: "preview",
         previewUrl: "/v1/artifacts/artifact_1/content",
+        projectId: "project_1",
+        projectType: "website",
         status: "succeeded",
         type: "build",
       });
@@ -701,6 +710,95 @@ describe("@flaude/orchestrator", () => {
       }
       releaseExecution();
       await stopPromise;
+      expect(job.status).toBe("succeeded");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not clear a newer terminal reservation after an older command finishes", async () => {
+    const events: Array<{ entityId: string; eventType: string; payload: Record<string, unknown> }> = [];
+    const root = await mkdtemp(join(tmpdir(), "flaude-orchestrator-terminal-race-"));
+
+    try {
+      await mkdir(root, { recursive: true });
+
+      let job: any = {
+        approvalState: "not_required",
+        attemptCount: 1,
+        chatSessionId: null,
+        command: "pwd",
+        createdAt: new Date().toISOString(),
+        errorCode: null,
+        errorMessage: null,
+        finishedAt: null,
+        id: "job_terminal_race_1",
+        lastHeartbeatAt: null,
+        leaseExpiresAt: new Date(Date.now() + 30_000).toISOString(),
+        leaseOwner: "worker_default",
+        modelId: null,
+        payload: { usageEntryId: "usage_terminal_race_1" },
+        projectId: null,
+        providerId: null,
+        requestedBy: "user_1",
+        startedAt: null,
+        status: "queued",
+        terminalSessionId: "terminal_1",
+        type: "sandbox_command",
+        updatedAt: new Date().toISOString(),
+        workspaceId: "workspace_1",
+      };
+
+      const store = {
+        appendEvent: async (event: { entityId: string; eventType: string; payload: Record<string, unknown> }) => {
+          events.push(event);
+        },
+        claimNextRunnableJob: async () => ({
+          claimedFromStatus: "queued",
+          job,
+        }),
+        createNotification: async () => undefined,
+        createRiskEvent: async () => undefined,
+        getJob: async () => job,
+        getProject: async () => null,
+        listProjectFiles: async () => [],
+        patchJobRemoteExecution: async () => job,
+        renewJobLease: async () => true,
+        settleUsageEntry: async () => undefined,
+        updateClaimedJob: async (_id: string, _leaseOwner: string, _attemptCount: number, input: Record<string, unknown>) => {
+          job = {
+            ...job,
+            ...input,
+            payload: input.payload ? { ...job.payload, ...input.payload } : job.payload,
+          };
+          return job;
+        },
+        updateJob: async (_id: string, input: Record<string, unknown>) => {
+          job = {
+            ...job,
+            ...input,
+            payload: input.payload ? { ...job.payload, ...input.payload } : job.payload,
+          };
+          return job;
+        },
+        updateTerminalSessionIfCurrentJobMatches: async () => null,
+      } as unknown as FlaudeStore;
+
+      const processed = await processNextJob({
+        artifactStore: createArtifactStore({
+          localRoot: join(root, "objects"),
+          mode: "local",
+        }),
+        encryptionSecret: "test-secret-123456789",
+        executionConfig: { storageRoot: root },
+        previewBasePath: "/v1",
+        runtimeConfig: { forceMock: true },
+        store,
+      });
+
+      expect(processed).toBe(true);
+      expect(events.some((event) => event.eventType === "terminal.command_finished")).toBe(true);
+      expect(events.some((event) => event.eventType === "terminal.session_updated")).toBe(false);
       expect(job.status).toBe("succeeded");
     } finally {
       await rm(root, { recursive: true, force: true });
