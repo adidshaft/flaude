@@ -156,6 +156,36 @@ Tests added:
 - work-context coverage for job/session route restore precedence
 - work-context coverage for non-duplicating tab restore and optimistic session preservation while lists are still loading
 
+### Phase 75: Product-truth and usability audit
+
+Status: docs reconciled to current implementation state
+
+What changed:
+
+- updated [`docs/UX_BACKLOG.md`](/Users/amanpandey/projects/flaude/docs/UX_BACKLOG.md) so already-shipped compose/rendering/project-scope work is no longer treated as missing
+- updated [`docs/EDGE_CASE_REGISTER.md`](/Users/amanpandey/projects/flaude/docs/EDGE_CASE_REGISTER.md) to reflect the new route-restore helper, the remaining project-scope gap in Chat and CLI, and the still-open rendered screen-test harness blind spot
+- kept [`docs/TESTING.md`](/Users/amanpandey/projects/flaude/docs/TESTING.md) and this progress log aligned with the current helper-heavy verification posture
+
+Why it improved usability:
+
+- the next push now has a cleaner backlog instead of re-solving already-completed work
+- remaining risks are easier to prioritize because the docs now distinguish shipped fixes from unresolved production gaps
+
+Edge cases found:
+
+- route continuity is stronger in code than in current render-level verification
+- project-root truth is clear in Projects and Project detail, but still not equally visible in Chat and CLI
+
+Deferred:
+
+- rendered mobile route tests
+- further `runs.tsx` screen decomposition
+- final physical-device QA for focused compose, heavy-workspace density, and restore/reconnect continuity
+
+Tests added:
+
+- none in this docs-only audit pass
+
 ### Phases 71-75: Cross-surface audit, production hardening, and final truth pass
 
 Status: completed through verification and documentation alignment
