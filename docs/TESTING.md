@@ -125,6 +125,7 @@ New backend assertions added in this pass should keep covering:
 - terminal-state settlement monotonicity so late retries cannot overwrite a prior settled or reversed outcome
 - request-scoped audit context and policy metadata surviving API, worker, DB, and risk-event paths
 - event replay ordering and concurrent append retry behavior staying monotonic for covered entities
+- public API job/event contracts staying sanitized so screens do not regress back to raw backend payload leakage
 
 ## Regression Focus
 

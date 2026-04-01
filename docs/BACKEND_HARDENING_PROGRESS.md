@@ -264,22 +264,33 @@ Tests added:
 
 ### Phase 84: Runtime and screen-contract cleanup
 
-Status: completed in narrowed form
+Status: in progress
 
 What changed:
 
 - runtime event contracts now expose a shared `auditContext` envelope instead of spreading correlation data across ad hoc payload conventions
 - risk events now preserve structured payloads so operator-facing consumers have one truthful place to look for request and policy context
+- public job responses now project a narrower `ApiJob` payload contract instead of leaking queue, prompt, usage, and execution-policy internals through job-bearing routes
+- terminal/job event feeds now project curated payload shapes for public consumers instead of passing raw runtime payloads straight through to screens
 
 Edge cases found:
 
 - the contract is cleaner, but screen-level consumers still mostly treat event payloads as raw backend shapes rather than a curated operator model
 - some older routes still rely on per-endpoint payload interpretation instead of a more normalized aggregate endpoint
+- operator reconstruction is still split across risk events, workspace summaries, and per-entity event feeds because there is no workspace-scoped audit timeline yet
 
 Deferred:
 
 - higher-level operator aggregation contracts
 - further cleanup of screen-facing runtime summaries
+- workspace-scoped audit timeline filters and queries
+
+Tests added:
+
+- API contract assertions for terminal command, chat, build, and job responses no longer leaking audit or execution internals in `apps/api/src/server.test.ts`
+- launch/runtime contract assertions for projected job payloads and sanitized event feeds in `apps/api/src/server.launch.test.ts` and `apps/api/src/server.testing-guide.test.ts`
+- mobile helper coverage for projected remote execution capability truth in `apps/mobile/src/lib/jobs.test.ts`
+- DB ordering coverage now relies on deterministic newest-first risk-event behavior in `packages/db/src/index.test.ts`
 
 ### Phase 85: Production-leaning closure audit
 

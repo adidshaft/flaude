@@ -576,7 +576,7 @@ describe("@flaude/db risk events", () => {
 
       const bounded = await store.listRiskEvents(workspace.id, { limit: 1 });
       expect(bounded).toHaveLength(1);
-      expect([first.id, second.id]).toContain(bounded[0]?.id);
+      expect(bounded[0]?.id).toBe(audited.id);
 
       const acknowledged = await store.acknowledgeRiskEvent({
         acknowledgedByUserId: operator.id,

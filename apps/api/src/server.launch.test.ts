@@ -486,20 +486,27 @@ describe("Flaude launch safeguards", () => {
       url: `/v1/jobs/${runBody.job.id}`,
     });
     expect(runDetailResponse.statusCode).toBe(200);
-    expect(runDetailResponse.json()).toMatchObject({
+    const runDetailBody = runDetailResponse.json() as {
+      job: {
+        id: string;
+        payload: {
+          cancelRequestedAt: string | null;
+          previewUrl: string | null;
+          remoteExecution: Record<string, unknown> | null;
+        };
+      };
+    };
+    expect(runDetailBody).toMatchObject({
       job: {
         id: runBody.job.id,
         payload: {
-          executionPolicy: {
-            egress: {
-              allowedHosts: [],
-              mode: "deny_all",
-              reason: "mobile_run_default",
-            },
-          },
+          cancelRequestedAt: null,
+          previewUrl: null,
+          remoteExecution: null,
         },
       },
     });
+    expect(runDetailBody.job.payload).not.toHaveProperty("executionPolicy");
 
     const cancelRunResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),

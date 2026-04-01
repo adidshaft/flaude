@@ -7,7 +7,7 @@ import websocket from "@fastify/websocket";
 import { jwtVerify, SignJWT } from "jose";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { remoteExecutionJournalSchema } from "@flaude/contracts";
-import type { AuditContext, ConversationMode, ProviderId, User } from "@flaude/contracts";
+import type { ApiJob, ApiJobRemoteExecution, AuditContext, ConversationMode, ProviderId, StreamEvent, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
 import { createDenyAllExecutionPolicy, sendManagedVendorExecutionInput } from "@flaude/execution";
 import {
@@ -92,6 +92,7 @@ export async function buildServer(configInput?: AppConfig) {
 
   app.decorate("store", store);
   app.decorate("config", config);
+  type StoredJob = NonNullable<Awaited<ReturnType<typeof store.getJob>>>;
 
   app.addHook("onClose", async () => {
     await worker?.stop();
@@ -165,6 +166,145 @@ export async function buildServer(configInput?: AppConfig) {
         auditContext: buildAuditContext(input.auditContext),
       },
     });
+  }
+
+  function toApiJobPayload(payload: Record<string, unknown>): ApiJob["payload"] {
+    const remoteExecution = getRemoteExecutionPayload(payload);
+    return {
+      cancelRequestedAt: getJobCancelRequestedAt(payload),
+      previewUrl: typeof payload.previewUrl === "string" ? payload.previewUrl : null,
+      remoteExecution: toApiRemoteExecution(remoteExecution),
+    };
+  }
+
+  function toApiJob(job: StoredJob | null): ApiJob | null {
+    if (!job) {
+      return null;
+    }
+
+    return {
+      ...job,
+      payload: toApiJobPayload(job.payload),
+    };
+  }
+
+  function toApiRemoteExecution(remoteExecution: ReturnType<typeof getRemoteExecutionPayload>): ApiJobRemoteExecution | null {
+    if (!remoteExecution) {
+      return null;
+    }
+
+    return {
+      cancelRequestedAt: remoteExecution.cancelRequestedAt,
+      cursor: remoteExecution.cursor,
+      postSpawnInputSupported:
+        remoteExecution.adapterKind === "managed_vendor" && remoteExecution.executorKind === "local_process",
+      remoteStatus: remoteExecution.remoteStatus,
+    };
+  }
+
+  function toApiEventPayload(event: StreamEvent): Record<string, unknown> {
+    const payload = event.payload ?? {};
+
+    switch (event.eventType) {
+      case "chat.delta":
+        return {
+          delta: typeof payload.delta === "string" ? payload.delta : "",
+          jobId: typeof payload.jobId === "string" ? payload.jobId : null,
+        };
+      case "chat.completed":
+        return {
+          jobId: typeof payload.jobId === "string" ? payload.jobId : null,
+          messageId: typeof payload.messageId === "string" ? payload.messageId : null,
+        };
+      case "job.queued":
+        return {
+          type: typeof payload.type === "string" ? payload.type : null,
+        };
+      case "job.started":
+        return {
+          attemptCount: typeof payload.attemptCount === "number" ? payload.attemptCount : 1,
+          recovered: payload.recovered === true,
+        };
+      case "job.updated":
+        return {
+          attemptCount: typeof payload.attemptCount === "number" ? payload.attemptCount : null,
+          cancelRequested: payload.cancelRequested === true,
+          cancelRequestedAt: typeof payload.cancelRequestedAt === "string" ? payload.cancelRequestedAt : null,
+          recovered: payload.recovered === true,
+          status: typeof payload.status === "string" ? payload.status : null,
+        };
+      case "job.cancel_requested":
+        return {
+          cancelRequested: true,
+          cancelRequestedAt: typeof payload.cancelRequestedAt === "string" ? payload.cancelRequestedAt : null,
+          status: typeof payload.status === "string" ? payload.status : null,
+        };
+      case "job.canceled":
+      case "job.completed":
+        return {
+          status: typeof payload.status === "string" ? payload.status : null,
+        };
+      case "job.failed":
+      case "policy.blocked":
+        return {
+          code: typeof payload.code === "string" ? payload.code : null,
+          message: typeof payload.message === "string" ? payload.message : null,
+          status: typeof payload.status === "string" ? payload.status : null,
+        };
+      case "run.log":
+      case "terminal.output":
+        return {
+          line: typeof payload.line === "string" ? payload.line : "",
+        };
+      case "usage.updated":
+        return {
+          actualCostCents: typeof payload.actualCostCents === "number" ? payload.actualCostCents : 0,
+          actualTokens: typeof payload.actualTokens === "number" ? payload.actualTokens : 0,
+        };
+      case "terminal.session_created":
+        return {
+          status: typeof payload.status === "string" ? payload.status : null,
+          title: typeof payload.title === "string" ? payload.title : null,
+        };
+      case "terminal.session_updated":
+        return {
+          status: typeof payload.status === "string" ? payload.status : null,
+          title: typeof payload.title === "string" ? payload.title : null,
+        };
+      case "terminal.command_accepted":
+        return {
+          command: typeof payload.command === "string" ? payload.command : null,
+          jobId: typeof payload.jobId === "string" ? payload.jobId : null,
+          projectId: typeof payload.projectId === "string" ? payload.projectId : null,
+          status: typeof payload.status === "string" ? payload.status : null,
+        };
+      case "terminal.input_sent":
+        return {
+          appendedNewline: payload.appendedNewline === true,
+          inputBytes: typeof payload.inputBytes === "number" ? payload.inputBytes : 0,
+        };
+      case "terminal.command_finished":
+        return {
+          code: typeof payload.code === "string" ? payload.code : null,
+          jobId: typeof payload.jobId === "string" ? payload.jobId : null,
+          status: typeof payload.status === "string" ? payload.status : null,
+        };
+      case "terminal.cancel_requested":
+        return {
+          cancelRequestedAt: typeof payload.cancelRequestedAt === "string" ? payload.cancelRequestedAt : null,
+          jobId: typeof payload.jobId === "string" ? payload.jobId : null,
+          status: typeof payload.status === "string" ? payload.status : null,
+        };
+      default:
+        return typeof payload === "object" && payload ? payload : {};
+    }
+  }
+
+  function toApiEvent(event: StreamEvent): StreamEvent {
+    return {
+      ...event,
+      payload: toApiEventPayload(event),
+    };
   }
 
   async function signAccessToken(user: User, session: SessionLike) {
@@ -1073,7 +1213,7 @@ export async function buildServer(configInput?: AppConfig) {
 
     return {
       chatSessions,
-      jobs,
+      jobs: jobs.map((job) => toApiJob(job)),
       notifications: notifications.slice(0, 10),
       projects,
       terminalSessions,
@@ -1092,7 +1232,8 @@ export async function buildServer(configInput?: AppConfig) {
     return {
       jobs: jobs
         .filter((job) => (statusFilter ? job.status === statusFilter : true))
-        .slice(0, Number.isFinite(limit) ? Math.max(1, Math.min(limit, 100)) : 50),
+        .slice(0, Number.isFinite(limit) ? Math.max(1, Math.min(limit, 100)) : 50)
+        .map((job) => toApiJob(job)),
     };
   });
 
@@ -1464,7 +1605,10 @@ export async function buildServer(configInput?: AppConfig) {
       },
     );
 
-    return response;
+    return {
+      ...response,
+      job: toApiJob(response.job),
+    };
   });
 
   app.get("/v1/terminal/sessions", async (request) => {
@@ -1552,8 +1696,8 @@ export async function buildServer(configInput?: AppConfig) {
     await requireWorkspace(request, terminalSession.workspaceId);
 
     return {
-      currentJob: terminalSession.currentJobId ? await store.getJob(terminalSession.currentJobId) : null,
-      jobs: await store.listJobsByTerminalSession(terminalSession.id, 40),
+      currentJob: toApiJob(terminalSession.currentJobId ? await store.getJob(terminalSession.currentJobId) : null),
+      jobs: (await store.listJobsByTerminalSession(terminalSession.id, 40)).map((job) => toApiJob(job)),
       terminalSession,
     };
   });
@@ -1800,6 +1944,7 @@ export async function buildServer(configInput?: AppConfig) {
 
         return {
           ...jobResponse,
+          job: toApiJob(jobResponse.job),
           terminalSession: reservedSession,
         };
       },
@@ -1816,9 +1961,11 @@ export async function buildServer(configInput?: AppConfig) {
     const cursor = Number(getQueryParam(request, "cursor", "-1"));
 
     return {
-      currentJob: terminalSession.currentJobId ? await store.getJob(terminalSession.currentJobId) : null,
-      events: await store.listEvents("terminal_session", terminalSession.id, Number.isNaN(cursor) ? -1 : cursor),
-      jobs: await store.listJobsByTerminalSession(terminalSession.id, 40),
+      currentJob: toApiJob(terminalSession.currentJobId ? await store.getJob(terminalSession.currentJobId) : null),
+      events: (await store.listEvents("terminal_session", terminalSession.id, Number.isNaN(cursor) ? -1 : cursor)).map((event) =>
+        toApiEvent(event),
+      ),
+      jobs: (await store.listJobsByTerminalSession(terminalSession.id, 40)).map((job) => toApiJob(job)),
       terminalSession,
     };
   });
@@ -1872,7 +2019,10 @@ export async function buildServer(configInput?: AppConfig) {
       type: "sandbox_command",
       workspaceId,
     });
-    return response;
+    return {
+      ...response,
+      job: toApiJob(response.job),
+    };
   });
 
   app.post("/v1/builds", async (request) => {
@@ -1882,7 +2032,7 @@ export async function buildServer(configInput?: AppConfig) {
       workspaceId: "workspaceId",
     });
     await requireWorkspace(request, String(body.workspaceId));
-    return createJobMutation({
+    const response = await createJobMutation({
       auth,
       body,
       category: "build",
@@ -1890,6 +2040,10 @@ export async function buildServer(configInput?: AppConfig) {
       type: "build",
       workspaceId: String(body.workspaceId),
     });
+    return {
+      ...response,
+      job: toApiJob(response.job),
+    };
   });
 
   app.post("/v1/deploys", async (request) => {
@@ -1900,7 +2054,7 @@ export async function buildServer(configInput?: AppConfig) {
       workspaceId: "workspaceId",
     });
     await requireWorkspace(request, String(body.workspaceId));
-    return createJobMutation({
+    const response = await createJobMutation({
       auth,
       body,
       category: "deploy",
@@ -1908,6 +2062,10 @@ export async function buildServer(configInput?: AppConfig) {
       type: "deploy",
       workspaceId: String(body.workspaceId),
     });
+    return {
+      ...response,
+      job: toApiJob(response.job),
+    };
   });
 
   app.get("/v1/jobs/:id", async (request) => {
@@ -1917,7 +2075,7 @@ export async function buildServer(configInput?: AppConfig) {
       throwApiError(request, 404, "job_not_found", "Job does not exist.");
     }
     await requireWorkspace(request, job.workspaceId);
-    return { job };
+    return { job: toApiJob(job) };
   });
 
   app.get("/v1/jobs/:id/events", async (request) => {
@@ -1929,8 +2087,8 @@ export async function buildServer(configInput?: AppConfig) {
     await requireWorkspace(request, job.workspaceId);
     const cursor = Number(getQueryParam(request, "cursor", "-1"));
     return {
-      events: await store.listEvents("job", job.id, Number.isNaN(cursor) ? -1 : cursor),
-      job,
+      events: (await store.listEvents("job", job.id, Number.isNaN(cursor) ? -1 : cursor)).map((event) => toApiEvent(event)),
+      job: toApiJob(job),
     };
   });
 
@@ -1942,7 +2100,7 @@ export async function buildServer(configInput?: AppConfig) {
     }
     await requireWorkspace(request, job.workspaceId);
     if (["succeeded", "failed", "canceled", "timed_out", "blocked_by_policy"].includes(job.status)) {
-      return { job };
+      return { job: toApiJob(job) };
     }
 
     if ((job.status === "running" || job.status === "canceling" || job.status === "awaiting_input") && job.type !== "sandbox_command") {
@@ -2026,7 +2184,7 @@ export async function buildServer(configInput?: AppConfig) {
         auditContext,
         payload: { status: "canceled" },
       });
-      return { job: updated };
+      return { job: toApiJob(updated) };
     }
 
     const existingCancelRequestedAt = getJobCancelRequestedAt(job.payload);
@@ -2047,10 +2205,10 @@ export async function buildServer(configInput?: AppConfig) {
               : {}),
           },
         });
-        return { job: updated };
+        return { job: toApiJob(updated) };
       }
 
-      return { job };
+      return { job: toApiJob(job) };
     }
 
     const cancelRequestedAt = new Date().toISOString();
@@ -2099,7 +2257,7 @@ export async function buildServer(configInput?: AppConfig) {
         },
       });
     }
-    return { job: updated };
+    return { job: toApiJob(updated) };
   });
 
   app.post("/v1/jobs/:id/input", async (request) => {
@@ -2197,7 +2355,7 @@ export async function buildServer(configInput?: AppConfig) {
         return {
           accepted: remoteResponse.accepted,
           inputId,
-          job: await store.getJob(job.id),
+          job: toApiJob(await store.getJob(job.id)),
         };
       },
     );
@@ -2547,7 +2705,7 @@ export async function buildServer(configInput?: AppConfig) {
 
     return {
       activeJobCount: jobs.filter((job) => ["queued", "running", "canceling", "awaiting_input"].includes(job.status)).length,
-      recentJobs: jobs.slice(0, 10),
+      recentJobs: jobs.slice(0, 10).map((job) => toApiJob(job)),
       recentRiskEvents: riskEvents.slice(0, 10),
       usageSummary,
       workspace,
@@ -2741,7 +2899,7 @@ export async function buildServer(configInput?: AppConfig) {
       for (const [key, value] of subscriptions) {
         const events = await store.listEvents(value.entityType, value.entityId, value.cursor);
         for (const event of events) {
-          socket.send(JSON.stringify({ type: "event", event }));
+          socket.send(JSON.stringify({ type: "event", event: toApiEvent(event) }));
           subscriptions.set(key, {
             ...value,
             cursor: event.seq,

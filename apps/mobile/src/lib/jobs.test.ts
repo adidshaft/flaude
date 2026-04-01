@@ -9,6 +9,7 @@ import {
   getJobStatusLabel,
   isJobCancelRequested,
   isTerminalJobStatus,
+  supportsJobPostSpawnInput,
   summarizeJobEvent,
 } from "./jobs";
 
@@ -77,6 +78,27 @@ describe("job helpers", () => {
         },
       }),
     ).toBe("sandbox running · cursor 5");
+  });
+
+  it("surfaces post-spawn input support from the projected remote state", () => {
+    expect(
+      supportsJobPostSpawnInput({
+        payload: {
+          remoteExecution: {
+            postSpawnInputSupported: true,
+          },
+        },
+      }),
+    ).toBe(true);
+    expect(
+      supportsJobPostSpawnInput({
+        payload: {
+          remoteExecution: {
+            postSpawnInputSupported: false,
+          },
+        },
+      }),
+    ).toBe(false);
   });
 
   it("summarizes recovered worker events clearly", () => {

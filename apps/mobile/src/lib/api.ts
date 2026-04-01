@@ -1,3 +1,4 @@
+import type { ApiJobPayload as ContractApiJobPayload, StreamEvent as ContractStreamEvent } from "@flaude/contracts";
 import { useSessionStore } from "../state/session";
 
 const IS_DEV = typeof __DEV__ !== "undefined" && __DEV__;
@@ -30,7 +31,7 @@ export type ApiJob = {
   leaseExpiresAt: string | null;
   leaseOwner: string | null;
   modelId: string | null;
-  payload: Record<string, unknown>;
+  payload: ContractApiJobPayload;
   projectId: string | null;
   providerId: string | null;
   requestedBy: string;
@@ -42,16 +43,7 @@ export type ApiJob = {
   workspaceId: string;
 };
 
-export type ApiRealtimeEvent = {
-  createdAt: string;
-  entityId: string;
-  entityType: "chat_session" | "job" | "notification" | "terminal_session";
-  eventType: string;
-  id: string;
-  payload: Record<string, unknown>;
-  seq: number;
-  workspaceId: string;
-};
+export type ApiRealtimeEvent = ContractStreamEvent;
 
 export type ApiUsageEntry = {
   actualCostCents: number;

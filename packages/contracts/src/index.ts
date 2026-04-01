@@ -285,6 +285,28 @@ export const jobSchema = z.object({
 });
 export type Job = z.infer<typeof jobSchema>;
 
+export const apiJobRemoteExecutionSchema = z.object({
+  adapterKind: z.enum(["managed_vendor"]).nullable().optional(),
+  cancelRequestedAt: z.string().nullable().optional(),
+  cursor: z.number().int().nonnegative().nullable().optional(),
+  executorKind: z.enum(["local_process", "managed_vendor"]).nullable().optional(),
+  postSpawnInputSupported: z.boolean().optional(),
+  remoteStatus: remoteExecutionStatusSchema.nullable().optional(),
+});
+export type ApiJobRemoteExecution = z.infer<typeof apiJobRemoteExecutionSchema>;
+
+export const apiJobPayloadSchema = z.object({
+  cancelRequestedAt: z.string().nullable().optional(),
+  previewUrl: z.string().nullable().optional(),
+  remoteExecution: apiJobRemoteExecutionSchema.nullable().optional(),
+});
+export type ApiJobPayload = z.infer<typeof apiJobPayloadSchema>;
+
+export const apiJobSchema = jobSchema.omit({ payload: true }).extend({
+  payload: apiJobPayloadSchema,
+});
+export type ApiJob = z.infer<typeof apiJobSchema>;
+
 export const auditContextSchema = z.object({
   correlationId: z.string().nullable().default(null),
   requestId: z.string().nullable().default(null),

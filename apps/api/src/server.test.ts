@@ -113,12 +113,19 @@ describe("Flaude API", () => {
     });
     expect(sendCommandResponse.statusCode).toBe(200);
     const sendCommandBody = sendCommandResponse.json() as {
-      job: { id: string; terminalSessionId: string | null };
+      job: { id: string; payload: Record<string, unknown>; terminalSessionId: string | null };
       terminalSession: { currentJobId: string | null; status: string };
     };
     expect(sendCommandBody.job.terminalSessionId).toBe(terminalSessionBody.terminalSession.id);
     expect(sendCommandBody.terminalSession.currentJobId).toBe(sendCommandBody.job.id);
     expect(sendCommandBody.terminalSession.status).toBe("running");
+    expect(sendCommandBody.job.payload).toMatchObject({
+      cancelRequestedAt: null,
+      previewUrl: null,
+      remoteExecution: null,
+    });
+    expect(sendCommandBody.job.payload).not.toHaveProperty("auditContext");
+    expect(sendCommandBody.job.payload).not.toHaveProperty("executionPolicy");
 
     const duplicateSendCommandResponse = await app.inject({
       headers: {
@@ -159,6 +166,24 @@ describe("Flaude API", () => {
       );
     }, 10_000);
 
+    const terminalDetailResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}`,
+    });
+    expect(terminalDetailResponse.statusCode).toBe(200);
+    const terminalDetailBody = terminalDetailResponse.json() as {
+      jobs: Array<{ id: string; payload: Record<string, unknown> }>;
+    };
+    const completedJob = terminalDetailBody.jobs.find((job) => job.id === sendCommandBody.job.id);
+    expect(completedJob?.payload).toMatchObject({
+      cancelRequestedAt: null,
+      previewUrl: null,
+      remoteExecution: null,
+    });
+    expect(completedJob?.payload).not.toHaveProperty("auditContext");
+    expect(completedJob?.payload).not.toHaveProperty("executionPolicy");
+
     const terminalEventsResponse = await app.inject({
       headers: authHeaders,
       method: "GET",
@@ -166,7 +191,7 @@ describe("Flaude API", () => {
     });
     expect(terminalEventsResponse.statusCode).toBe(200);
     const terminalEventsBody = terminalEventsResponse.json() as {
-      events: Array<{ auditContext: Record<string, unknown>; eventType: string }>;
+      events: Array<{ auditContext: Record<string, unknown>; eventType: string; payload: Record<string, unknown> }>;
       jobs: Array<{ id: string }>;
       terminalSession: { id: string };
     };
@@ -174,6 +199,12 @@ describe("Flaude API", () => {
     expect(terminalEventsBody.jobs.some((job) => job.id === sendCommandBody.job.id)).toBe(true);
     expect(terminalEventsBody.events.some((event) => event.eventType === "terminal.command_accepted")).toBe(true);
     expect(terminalEventsBody.events.some((event) => event.eventType === "terminal.command_finished")).toBe(true);
+    expect(
+      terminalEventsBody.events.some(
+        (event) =>
+          "executionPolicy" in event.payload || "manifestPath" in event.payload || "workspaceDir" in event.payload,
+      ),
+    ).toBe(false);
 
     const archiveResponse = await app.inject({
       headers: authHeaders,
@@ -949,6 +980,17 @@ describe("Flaude API", () => {
       url: `/v1/chat/sessions/${chatSessionBody.chatSession.id}/messages`,
     });
     expect(messageResponse.statusCode).toBe(200);
+    expect(messageResponse.json()).toMatchObject({
+      job: {
+        payload: {
+          cancelRequestedAt: null,
+          previewUrl: null,
+          remoteExecution: null,
+        },
+      },
+    });
+    expect((messageResponse.json() as { job: { payload: Record<string, unknown> } }).job.payload).not.toHaveProperty("auditContext");
+    expect((messageResponse.json() as { job: { payload: Record<string, unknown> } }).job.payload).not.toHaveProperty("prompt");
 
     await waitFor(async () => {
       const chat = await app.inject({
@@ -973,6 +1015,13 @@ describe("Flaude API", () => {
       url: "/v1/builds",
     });
     expect(buildResponse.statusCode).toBe(200);
+    expect((buildResponse.json() as { job: { payload: Record<string, unknown> } }).job.payload).toMatchObject({
+      cancelRequestedAt: null,
+      previewUrl: null,
+      remoteExecution: null,
+    });
+    expect((buildResponse.json() as { job: { payload: Record<string, unknown> } }).job.payload).not.toHaveProperty("auditContext");
+    expect((buildResponse.json() as { job: { payload: Record<string, unknown> } }).job.payload).not.toHaveProperty("usageEntryId");
 
     await waitFor(async () => {
       const project = await app.inject({

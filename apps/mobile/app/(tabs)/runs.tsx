@@ -47,6 +47,7 @@ import {
   getJobStatusLabel,
   isJobCancelRequested,
   isTerminalJobStatus,
+  supportsJobPostSpawnInput,
   summarizeJobEvent,
 } from "../../src/lib/jobs";
 import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
@@ -471,14 +472,9 @@ export default function RunsScreen() {
   const activeJobAttemptSummary = getJobAttemptSummary(activeJob);
   const activeJobLivenessSummary = getJobLivenessSummary(activeJob);
   const activeJobRemoteSummary = getJobRemoteSummary(activeJob);
-  const activeRemoteExecution =
-    activeJob?.payload?.remoteExecution && typeof activeJob.payload.remoteExecution === "object"
-      ? (activeJob.payload.remoteExecution as { adapterKind?: string; executorKind?: string })
-      : null;
   const postSpawnInputSupported =
     Boolean(healthQuery.data?.execution.postSpawnInputSupported) &&
-    activeRemoteExecution?.adapterKind === "managed_vendor" &&
-    activeRemoteExecution?.executorKind === "local_process" &&
+    supportsJobPostSpawnInput(activeJob) &&
     Boolean(activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested);
   const activeJobMetaSummary =
     [activeJobAttemptSummary, activeJobLivenessSummary, activeJobRemoteSummary]

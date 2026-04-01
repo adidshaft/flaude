@@ -96,6 +96,19 @@ export function getJobRemoteSummary(job: Pick<JobLike, "payload"> | null | undef
   return parts.length ? parts.join(" · ") : null;
 }
 
+export function supportsJobPostSpawnInput(job: Pick<JobLike, "payload"> | null | undefined) {
+  if (!job?.payload) {
+    return false;
+  }
+
+  const remoteExecution =
+    job.payload.remoteExecution && typeof job.payload.remoteExecution === "object"
+      ? (job.payload.remoteExecution as Record<string, unknown>)
+      : null;
+
+  return remoteExecution?.postSpawnInputSupported === true;
+}
+
 export function getJobLivenessSummary(
   job: Pick<JobLike, "lastHeartbeatAt" | "leaseExpiresAt" | "status"> | null | undefined,
   now = Date.now(),

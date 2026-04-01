@@ -268,6 +268,12 @@ describe("Flaude testing guide backend coverage", () => {
           event.payload.line.length > 0,
       ),
     ).toBe(true);
+    expect(
+      runEventsBody.events.some(
+        (event) =>
+          "executionPolicy" in event.payload || "manifestPath" in event.payload || "workspaceDir" in event.payload,
+      ),
+    ).toBe(false);
     const jobsResponse = await app.inject({
       headers,
       method: "GET",

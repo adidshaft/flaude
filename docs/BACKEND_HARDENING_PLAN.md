@@ -133,7 +133,7 @@ Focus:
 
 ### Phase 84: Runtime and screen-contract cleanup
 
-Status: completed in narrowed form
+Status: in progress
 
 Focus:
 

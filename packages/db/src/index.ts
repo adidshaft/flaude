@@ -337,8 +337,13 @@ type AppendEventInput = {
   payload?: JsonRecord;
 };
 
+let lastNowIsoMs = 0;
+
 function nowIso() {
-  return new Date().toISOString();
+  const nowMs = Date.now();
+  const nextMs = nowMs <= lastNowIsoMs ? lastNowIsoMs + 1 : nowMs;
+  lastNowIsoMs = nextMs;
+  return new Date(nextMs).toISOString();
 }
 
 function dateKey(date = new Date()) {

@@ -14,6 +14,7 @@
 - orchestrator emits job, terminal, policy, and usage events in `packages/orchestrator/src/index.ts` using the same audit envelope
 - API emits queueing, cancel, input, terminal-session lifecycle, and admin-control events in `apps/api/src/server.ts` using the same audit envelope
 - risk events now preserve structured payloads, including audit context, instead of discarding that data on readback
+- public/mobile-facing job and event responses now project sanitized contracts instead of leaking raw queue/runtime payload shapes
 
 ### Guardrails
 
@@ -57,7 +58,7 @@ Operators cannot yet answer cleanly enough:
 
 ## Immediate Hardening Targets
 
-1. build operator-facing timeline and filtering views on top of the new audit envelope
+1. build a workspace-scoped operator audit timeline and filter surface on top of the new audit envelope
 2. strengthen ledger and budget observability around estimate, reserve, settle, reverse, and duplicate paths
 3. add abuse-focused tests for blocked-command loops, reconnect storms, and output floods
 4. replace retry-based event sequencing with a stronger allocator if concurrent write pressure grows
