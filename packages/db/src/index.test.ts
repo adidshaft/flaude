@@ -1140,4 +1140,122 @@ describe("@flaude/db event streams", () => {
       await store.close();
     }
   });
+
+  it("lists workspace-scoped audit events with bounded newest-first filters", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-workspace-events-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "workspace-events@example.com",
+        name: "Workspace Events",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Workspace Events",
+        ownerUserId: user.id,
+      });
+      const project = await store.createProject({
+        name: "Audit Project",
+        type: "website",
+        workspaceId: workspace.id,
+      });
+      const job = await store.createJob({
+        idempotencyKey: "workspace-events-job-1",
+        projectId: project.id,
+        requestedBy: user.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+
+      const started = await store.appendEvent({
+        auditContext: {
+          correlationId: "corr_workspace_events",
+          chatSessionId: null,
+          jobId: job.id,
+          policy: {},
+          projectId: project.id,
+          requestId: "req_workspace_events_started",
+          runtime: {},
+          terminalSessionId: "terminal_workspace_events",
+          usageEntryId: null,
+          userId: user.id,
+        },
+        entityId: job.id,
+        entityType: "job",
+        eventType: "job.started",
+        payload: { attemptCount: 1 },
+        workspaceId: workspace.id,
+      });
+      const output = await store.appendEvent({
+        auditContext: {
+          correlationId: "corr_workspace_events",
+          chatSessionId: null,
+          jobId: job.id,
+          policy: {},
+          projectId: project.id,
+          requestId: "req_workspace_events_output",
+          runtime: {},
+          terminalSessionId: "terminal_workspace_events",
+          usageEntryId: null,
+          userId: user.id,
+        },
+        entityId: "terminal_workspace_events",
+        entityType: "terminal_session",
+        eventType: "terminal.output",
+        payload: { line: "hello" },
+        workspaceId: workspace.id,
+      });
+      const finished = await store.appendEvent({
+        auditContext: {
+          correlationId: "corr_workspace_events",
+          chatSessionId: null,
+          jobId: job.id,
+          policy: {},
+          projectId: project.id,
+          requestId: "req_workspace_events_finished",
+          runtime: {},
+          terminalSessionId: "terminal_workspace_events",
+          usageEntryId: null,
+          userId: user.id,
+        },
+        entityId: "terminal_workspace_events",
+        entityType: "terminal_session",
+        eventType: "terminal.command_finished",
+        payload: { jobId: job.id, status: "succeeded" },
+        workspaceId: workspace.id,
+      });
+
+      const bounded = await store.listWorkspaceEvents(workspace.id, { limit: 2 });
+      expect(bounded.map((event) => event.id)).toEqual([finished.id, output.id]);
+
+      const byTerminal = await store.listWorkspaceEvents(workspace.id, {
+        limit: 10,
+        terminalSessionId: "terminal_workspace_events",
+      });
+      expect(byTerminal.map((event) => event.id)).toEqual([finished.id, output.id, started.id]);
+
+      const byRequest = await store.listWorkspaceEvents(workspace.id, {
+        limit: 10,
+        requestId: "req_workspace_events_finished",
+      });
+      expect(byRequest.map((event) => event.id)).toEqual([finished.id]);
+
+      const afterCursor = await store.listWorkspaceEvents(workspace.id, {
+        cursor: finished.createdAt,
+        limit: 10,
+      });
+      expect(afterCursor.map((event) => event.id)).toEqual([output.id, started.id]);
+
+      const byEntity = await store.listWorkspaceEvents(workspace.id, {
+        entityType: "job",
+        eventType: "job.started",
+        limit: 10,
+      });
+      expect(byEntity.map((event) => event.id)).toEqual([started.id]);
+    } finally {
+      await store.close();
+    }
+  });
 });

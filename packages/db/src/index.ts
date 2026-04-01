@@ -337,6 +337,19 @@ type AppendEventInput = {
   payload?: JsonRecord;
 };
 
+type ListWorkspaceEventsOptions = {
+  chatSessionId?: string | null;
+  correlationId?: string | null;
+  cursor?: string | null;
+  entityType?: StreamEvent["entityType"] | null;
+  eventType?: StreamEvent["eventType"] | null;
+  jobId?: string | null;
+  limit?: number;
+  projectId?: string | null;
+  requestId?: string | null;
+  terminalSessionId?: string | null;
+};
+
 let lastNowIsoMs = 0;
 
 function nowIso() {
@@ -2241,6 +2254,78 @@ export class FlaudeStore {
         order by seq asc
         limit 200`,
       [entityType, entityId, afterSeq],
+    );
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      seq: row.seq,
+      eventType: row.event_type,
+      createdAt: row.created_at,
+      auditContext: parseJson(row.audit_context, emptyAuditContext()),
+      payload: parseJson(row.payload, {}),
+    }));
+  }
+
+  async listWorkspaceEvents(workspaceId: string, options: ListWorkspaceEventsOptions = {}) {
+    const limit =
+      typeof options.limit === "number" && Number.isInteger(options.limit) && options.limit > 0
+        ? Math.min(options.limit, 200)
+        : 50;
+
+    const clauses = ["workspace_id = $1"];
+    const params: unknown[] = [workspaceId];
+
+    const addAuditFilter = (jsonKey: string, value: string | null | undefined) => {
+      if (!value) {
+        return;
+      }
+      params.push(value);
+      clauses.push(`audit_context->>'${jsonKey}' = $${params.length}`);
+    };
+
+    if (options.cursor) {
+      params.push(options.cursor);
+      clauses.push(`created_at < $${params.length}`);
+    }
+
+    if (options.entityType) {
+      params.push(options.entityType);
+      clauses.push(`entity_type = $${params.length}`);
+    }
+
+    if (options.eventType) {
+      params.push(options.eventType);
+      clauses.push(`event_type = $${params.length}`);
+    }
+
+    addAuditFilter("requestId", options.requestId);
+    addAuditFilter("correlationId", options.correlationId);
+    addAuditFilter("projectId", options.projectId);
+    addAuditFilter("jobId", options.jobId);
+    addAuditFilter("chatSessionId", options.chatSessionId);
+    addAuditFilter("terminalSessionId", options.terminalSessionId);
+
+    params.push(limit);
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      entity_type: StreamEvent["entityType"];
+      entity_id: string;
+      seq: number;
+      event_type: StreamEvent["eventType"];
+      audit_context: unknown;
+      payload: unknown;
+      created_at: string;
+    }>(
+      `select *
+         from events
+        where ${clauses.join(" and ")}
+        order by created_at desc
+        limit $${params.length}`,
+      params,
     );
 
     return result.rows.map((row) => ({

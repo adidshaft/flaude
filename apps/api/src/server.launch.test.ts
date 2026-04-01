@@ -142,6 +142,17 @@ describe("Flaude launch safeguards", () => {
       riskEvents: [],
     });
 
+    const boundedAuditEventsResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/audit-events?limit=12`,
+    });
+    expect(boundedAuditEventsResponse.statusCode).toBe(200);
+    expect(boundedAuditEventsResponse.json()).toMatchObject({
+      auditEvents: [],
+      nextCursor: null,
+    });
+
     const invalidRiskEventsResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "GET",
@@ -154,6 +165,18 @@ describe("Flaude launch safeguards", () => {
       },
     });
 
+    const invalidAuditEventsResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/audit-events?limit=999`,
+    });
+    expect(invalidAuditEventsResponse.statusCode).toBe(400);
+    expect(invalidAuditEventsResponse.json()).toMatchObject({
+      error: {
+        code: "audit_limit_invalid",
+      },
+    });
+
     const invalidRiskStatusResponse = await app.inject({
       headers: authHeader(registerBody.tokens.accessToken),
       method: "GET",
@@ -163,6 +186,18 @@ describe("Flaude launch safeguards", () => {
     expect(invalidRiskStatusResponse.json()).toMatchObject({
       error: {
         code: "risk_status_invalid",
+      },
+    });
+
+    const invalidAuditEventTypeResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/audit-events?eventType=job.nope`,
+    });
+    expect(invalidAuditEventTypeResponse.statusCode).toBe(400);
+    expect(invalidAuditEventTypeResponse.json()).toMatchObject({
+      error: {
+        code: "audit_event_type_invalid",
       },
     });
 

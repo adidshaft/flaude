@@ -116,6 +116,7 @@ Focus:
 
 - add stronger correlation across workspace, project, thread, session, job, runtime, and policy decision
 - make denials and failures operator-traceable
+- keep pushing toward one operator query surface instead of forcing per-entity replay stitching
 
 ### Phase 83: Abuse, chaos, and failure-mode testing
 

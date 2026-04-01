@@ -13,7 +13,7 @@ Status: phases 76 through 80 are materially landed in the repo, phase 81 is narr
 | Project-aware runtime context | narrowed | `packages/execution/src/index.ts#materializeProjectWorkspace`, `packages/orchestrator/src/index.ts#handleCommandJob`, `apps/api/src/server.ts#createJobMutation`, `docs/PROJECT_WORKING_DIRECTORY_MODEL.md` | UI over-implying mutable cwd, job result only carrying ephemeral workspace path, project/file attribution not rich enough for operators | separate project root truth from ephemeral run workspace truth |
 | Build/deploy capability | narrowed | `apps/api/src/server.ts#getProjectArtifactCapability`, `apps/api/src/server.ts#createJobMutation`, `packages/execution/src/index.ts#buildStaticPreview`, `packages/execution/src/index.ts#buildCloudServicePackage`, `packages/execution/src/index.ts#createDeployArtifact` | package artifact mistaken for broad deploy support, unsupported project types not clearly separated in every contract | document exact artifact shapes and unsupported paths |
 | Budgets/cost controls | narrowed | `packages/security/src/index.ts#checkBudget`, `apps/api/src/server.ts` chat/job preflight budget checks, `packages/db/src/index.ts#createUsageEntry`, `packages/db/src/index.ts#settleUsageEntry`, `packages/db/src/index.ts#getUsageSummary`, `packages/runtime/src/index.ts` pricing registry | quota race across concurrent requests, duplicate expensive actions, partial reversal after cancel/failure, estimated-vs-settled drift under retries | document unified pricing truth but open race-hardening work |
-| Observability/operator confidence | narrowed | `packages/contracts/src/index.ts#auditContextSchema`, `packages/db/src/index.ts#appendEvent`, `apps/api/src/server.ts` audited event helpers and request ids, `packages/orchestrator/src/index.ts#appendJobEvent`, `apps/api/src/server.test.ts`, `apps/api/src/server.testing-guide.test.ts`, `packages/db/src/index.test.ts` | request-scoped correlation exists but there is still no single operator timeline across workspace/project/session/job/runtime, output flood visibility is still thin, and concurrent append pressure still relies on retry rather than a dedicated allocator | document the audit envelope, replay evidence, and remaining operator gaps explicitly |
+| Observability/operator confidence | narrowed | `packages/contracts/src/index.ts#auditContextSchema`, `packages/contracts/src/index.ts#adminAuditEventSchema`, `packages/db/src/index.ts#appendEvent`, `packages/db/src/index.ts#listWorkspaceEvents`, `apps/api/src/server.ts` audited event helpers plus `/v1/admin/workspaces/:id/audit-events`, `packages/orchestrator/src/index.ts#appendJobEvent`, `apps/api/src/server.test.ts`, `apps/api/src/server.launch.test.ts`, `packages/db/src/index.test.ts` | workspace-scoped operator timeline now exists for stream events, but risk events still live in a separate register, noisy output is not collapsed, and concurrent append pressure still relies on retry rather than a dedicated allocator | document the audit envelope, bounded timeline filters, and remaining operator gaps explicitly |
 
 ## Short Audit
 
@@ -33,7 +33,7 @@ Status: phases 76 through 80 are materially landed in the repo, phase 81 is narr
 - post-spawn terminal input only exists on the remote service plus local executor path
 - working-directory semantics are ephemeral per job, not a durable shell cwd
 - budget enforcement is accurate in principle but still optimistic under concurrency
-- auditability is much better for single request and single entity flows than for whole-operator incident reconstruction
+- auditability is materially better for whole-workspace event reconstruction, but risk-event review and noisy line-level output still require separate/operator judgment
 
 ### Areas where the UI/docs could still over-imply if not tightened
 
@@ -269,21 +269,22 @@ Status: in progress
 What changed:
 
 - runtime event contracts now expose a shared `auditContext` envelope instead of spreading correlation data across ad hoc payload conventions
-- risk events now preserve structured payloads so operator-facing consumers have one truthful place to look for request and policy context
+- risk events now preserve structured payloads so the risk register keeps truthful request and policy context
 - public job responses now project a narrower `ApiJob` payload contract instead of leaking queue, prompt, usage, and execution-policy internals through job-bearing routes
 - terminal/job event feeds now project curated payload shapes for public consumers instead of passing raw runtime payloads straight through to screens
+- workspace admins now have a bounded `/v1/admin/workspaces/:id/audit-events` route for filtered event reconstruction across jobs, chats, terminals, and notifications
 
 Edge cases found:
 
 - the contract is cleaner, but screen-level consumers still mostly treat event payloads as raw backend shapes rather than a curated operator model
-- some older routes still rely on per-endpoint payload interpretation instead of a more normalized aggregate endpoint
-- operator reconstruction is still split across risk events, workspace summaries, and per-entity event feeds because there is no workspace-scoped audit timeline yet
+- risk events remain a separate register instead of being merged into the workspace audit timeline
+- noisy `run.log`, `terminal.output`, and `chat.delta` events are still exposed as discrete entries instead of a collapsed operator view
 
 Deferred:
 
-- higher-level operator aggregation contracts
+- higher-level operator aggregation that merges stream events and risk events
 - further cleanup of screen-facing runtime summaries
-- workspace-scoped audit timeline filters and queries
+- noise suppression and grouping for line-heavy operator timelines
 
 Tests added:
 

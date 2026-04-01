@@ -126,6 +126,7 @@ New backend assertions added in this pass should keep covering:
 - request-scoped audit context and policy metadata surviving API, worker, DB, and risk-event paths
 - event replay ordering and concurrent append retry behavior staying monotonic for covered entities
 - public API job/event contracts staying sanitized so screens do not regress back to raw backend payload leakage
+- admin workspace audit-event filters staying bounded, correctly scoped, and operator-readable
 
 ## Regression Focus
 

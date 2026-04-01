@@ -6,8 +6,17 @@ import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { jwtVerify, SignJWT } from "jose";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { remoteExecutionJournalSchema } from "@flaude/contracts";
-import type { ApiJob, ApiJobRemoteExecution, AuditContext, ConversationMode, ProviderId, StreamEvent, User } from "@flaude/contracts";
+import { eventTypeSchema, remoteExecutionJournalSchema } from "@flaude/contracts";
+import type {
+  AdminAuditEvent,
+  ApiJob,
+  ApiJobRemoteExecution,
+  AuditContext,
+  ConversationMode,
+  ProviderId,
+  StreamEvent,
+  User,
+} from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
 import { createDenyAllExecutionPolicy, sendManagedVendorExecutionInput } from "@flaude/execution";
 import {
@@ -38,6 +47,7 @@ type SessionLike = NonNullable<Awaited<ReturnType<FlaudeStore["getSessionById"]>
 const LIVE_PROVIDER_IDS = ["openai", "anthropic", "gemini"] as const;
 const ACTIVATION_RISK_WINDOW_HOURS = 24;
 const PROJECT_ARTIFACT_SUPPORTED_TYPES = ["website", "cloud-service"] as const;
+const ADMIN_AUDIT_ENTITY_TYPES = ["chat_session", "job", "notification", "terminal_session"] as const;
 
 type AuthContext = {
   session: SessionLike;
@@ -304,6 +314,76 @@ export async function buildServer(configInput?: AppConfig) {
     return {
       ...event,
       payload: toApiEventPayload(event),
+    };
+  }
+
+  function summarizeAdminAuditEvent(event: StreamEvent, details: Record<string, unknown>) {
+    switch (event.eventType) {
+      case "job.queued":
+        return `Queued ${typeof details.type === "string" ? details.type : "job"}`;
+      case "job.started":
+        return details.recovered === true ? "Recovered running job" : "Started job";
+      case "job.updated":
+        return `Updated job status${typeof details.status === "string" ? ` to ${details.status}` : ""}`;
+      case "job.cancel_requested":
+        return "Requested job cancellation";
+      case "job.canceled":
+        return "Canceled job";
+      case "job.completed":
+        return "Completed job";
+      case "job.failed":
+        return typeof details.message === "string" && details.message.length
+          ? `Job failed: ${details.message}`
+          : "Job failed";
+      case "chat.delta":
+        return "Streamed chat delta";
+      case "chat.completed":
+        return "Completed chat response";
+      case "run.log":
+        return "Emitted run log output";
+      case "usage.updated":
+        return "Updated usage totals";
+      case "notification.created":
+        return "Created notification";
+      case "policy.blocked":
+        return typeof details.message === "string" && details.message.length
+          ? `Policy blocked action: ${details.message}`
+          : "Policy blocked action";
+      case "terminal.session_created":
+        return "Created terminal session";
+      case "terminal.session_updated":
+        return `Updated terminal session${typeof details.status === "string" ? ` to ${details.status}` : ""}`;
+      case "terminal.command_accepted":
+        return typeof details.command === "string" && details.command.length
+          ? `Accepted terminal command: ${details.command}`
+          : "Accepted terminal command";
+      case "terminal.output":
+        return "Emitted terminal output";
+      case "terminal.input_sent":
+        return "Sent terminal input";
+      case "terminal.command_finished":
+        return `Finished terminal command${typeof details.status === "string" ? ` as ${details.status}` : ""}`;
+      case "terminal.cancel_requested":
+        return "Requested terminal cancel";
+      default:
+        return event.eventType;
+    }
+  }
+
+  function toAdminAuditEvent(event: StreamEvent): AdminAuditEvent {
+    const details = toApiEventPayload(event);
+    return {
+      auditContext: event.auditContext,
+      createdAt: event.createdAt,
+      details,
+      entityId: event.entityId,
+      entityType: event.entityType,
+      eventType: event.eventType,
+      id: event.id,
+      kind: "stream_event",
+      seq: event.seq,
+      summary: summarizeAdminAuditEvent(event, details),
+      workspaceId: event.workspaceId,
     };
   }
 
@@ -993,6 +1073,62 @@ export async function buildServer(configInput?: AppConfig) {
         id: admin.workspace.id,
         status: admin.workspace.status,
       },
+    };
+  });
+
+  app.get("/v1/admin/workspaces/:id/audit-events", async (request) => {
+    const workspaceId = String((request.params as { id: string }).id);
+    await requireWorkspaceAdmin(request, workspaceId);
+    ensureStepUp(request);
+
+    const limitParam = getQueryParam(request, "limit", null);
+    const cursor = getQueryParam(request, "cursor", null) || null;
+    const entityTypeParam = getQueryParam(request, "entityType", null) || null;
+    const eventTypeParam = getQueryParam(request, "eventType", null) || null;
+    const limit = limitParam ? Number(limitParam) : 50;
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      throwApiError(request, 400, "audit_limit_invalid", "Audit-event limit must be an integer between 1 and 200.");
+    }
+
+    if (cursor && Number.isNaN(Date.parse(cursor))) {
+      throwApiError(request, 400, "audit_cursor_invalid", "Audit-event cursor must be an ISO timestamp.");
+    }
+
+    const entityType =
+      entityTypeParam && ADMIN_AUDIT_ENTITY_TYPES.includes(entityTypeParam as (typeof ADMIN_AUDIT_ENTITY_TYPES)[number])
+        ? (entityTypeParam as StreamEvent["entityType"])
+        : null;
+    if (entityTypeParam && !entityType) {
+      throwApiError(
+        request,
+        400,
+        "audit_entity_type_invalid",
+        "Audit entity type must be one of chat_session, job, notification, or terminal_session.",
+      );
+    }
+
+    const parsedEventType = eventTypeParam ? eventTypeSchema.safeParse(eventTypeParam) : null;
+    if (eventTypeParam && !parsedEventType?.success) {
+      throwApiError(request, 400, "audit_event_type_invalid", "Audit event type is not supported.");
+    }
+
+    const auditEvents = await store.listWorkspaceEvents(workspaceId, {
+      chatSessionId: getQueryParam(request, "chatSessionId", null) || null,
+      correlationId: getQueryParam(request, "correlationId", null) || null,
+      cursor,
+      entityType,
+      eventType: parsedEventType?.success ? parsedEventType.data : null,
+      jobId: getQueryParam(request, "jobId", null) || null,
+      limit,
+      projectId: getQueryParam(request, "projectId", null) || null,
+      requestId: getQueryParam(request, "requestId", null) || null,
+      terminalSessionId: getQueryParam(request, "terminalSessionId", null) || null,
+    });
+
+    return {
+      auditEvents: auditEvents.map((event) => toAdminAuditEvent(event)),
+      nextCursor: auditEvents.length === limit ? auditEvents[auditEvents.length - 1]?.createdAt ?? null : null,
     };
   });
 

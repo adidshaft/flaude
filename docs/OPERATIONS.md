@@ -104,7 +104,7 @@
 7. Confirm `/v1/catalog/providers?workspaceId=<id>` reports the expected `runtimeMode`, credential sources, and readiness reasons before enabling live traffic.
 8. Confirm the staged allowlist matches the intended launch posture. Providers outside `FLAUDE_LIVE_PROVIDER_ALLOWLIST` should stay visible but report `rollout_disabled`, not pretend to be credential-missing or live-callable.
 9. Confirm `GET /v1/admin/workspaces/:id/runtime-posture` reports activation blockers, review warnings, live-callable provider counts, and the recent-risk summary before any live rollout.
-10. Confirm the mobile/operator risk view stays on bounded `GET /v1/admin/risk-events?workspaceId=<id>&limit=<n>` queries instead of loading unbounded workspace history.
+10. Confirm workspace event review uses bounded `GET /v1/admin/workspaces/:id/audit-events?limit=<n>` queries and keeps risk-review traffic on bounded `GET /v1/admin/risk-events?workspaceId=<id>&limit=<n>` queries instead of loading unbounded workspace history.
 11. Confirm no test or operator logs contain raw provider secrets or raw push tokens.
 12. Confirm the worker service health endpoint responds and that production keeps at least one worker instance warm with CPU allocated so the poll loop cannot stall between requests.
 13. Confirm API `/health` and worker `/healthz` expose the expected runtime mode, execution adapter kind, artifact-store mode, and receipt-tracking posture.
@@ -130,10 +130,11 @@
 1. Use `GET /v1/admin/workspaces/:id` to inspect the current workspace posture before changing limits.
 2. Use `PATCH /v1/admin/workspaces/:id` for budget/token updates or suspend/reactivate actions.
 3. Use `GET /v1/admin/workspaces/:id/runtime-posture` for the authenticated rollout checklist. It now returns rollout activation data as well as worker/API VPC egress, Cloud NAT posture, image-reference pinning, live-callable provider counts, provider credential posture, and a bounded recent-risk summary. This endpoint is intentionally admin-only and still requires fresh step-up auth.
-4. Use `GET /v1/admin/risk-events?workspaceId=<id>&limit=<n>` when you need the raw event feed behind that summary. Keep the limit bounded for mobile/operator views instead of loading unbounded workspace history.
-5. Require step-up auth before any admin mutation.
-6. Treat `operator` role as global override and workspace `owner` as workspace-local admin only.
-7. Record a risk event for every suspend/reactivate action.
+4. Use `GET /v1/admin/workspaces/:id/audit-events?limit=<n>` for the workspace-scoped admin audit timeline. This endpoint is admin-only, requires fresh step-up auth, and supports bounded filters for request, correlation, project, job, chat-session, terminal-session, entity, and event type.
+5. Use `GET /v1/admin/risk-events?workspaceId=<id>&limit=<n>` for the risk register only. It is not the raw workspace audit feed.
+6. Require step-up auth before any admin mutation.
+7. Treat `operator` role as global override and workspace `owner` as workspace-local admin only.
+8. Record a risk event for every suspend/reactivate action.
 
 ### Cloud Run Deployment Notes
 

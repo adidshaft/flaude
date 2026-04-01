@@ -334,6 +334,21 @@ export const streamEventSchema = z.object({
 });
 export type StreamEvent = z.infer<typeof streamEventSchema>;
 
+export const adminAuditEventSchema = z.object({
+  id: z.string(),
+  kind: z.literal("stream_event"),
+  workspaceId: z.string(),
+  entityId: z.string(),
+  entityType: z.enum(["chat_session", "job", "notification", "terminal_session"]),
+  seq: z.number().int().nonnegative(),
+  eventType: eventTypeSchema,
+  createdAt: z.string(),
+  auditContext: auditContextSchema.default(() => auditContextSchema.parse({})),
+  summary: z.string(),
+  details: z.record(z.string(), z.any()).default({}),
+});
+export type AdminAuditEvent = z.infer<typeof adminAuditEventSchema>;
+
 export const usageLedgerEntrySchema = z.object({
   id: z.string(),
   workspaceId: z.string(),

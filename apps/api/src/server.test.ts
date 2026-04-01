@@ -206,6 +206,46 @@ describe("Flaude API", () => {
       ),
     ).toBe(false);
 
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const workspaceAuditResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url:
+        `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/audit-events` +
+        `?terminalSessionId=${terminalSessionBody.terminalSession.id}&eventType=terminal.command_finished&limit=5`,
+    });
+    expect(workspaceAuditResponse.statusCode).toBe(200);
+    expect(workspaceAuditResponse.json()).toMatchObject({
+      auditEvents: [
+        {
+          auditContext: {
+            jobId: sendCommandBody.job.id,
+            terminalSessionId: terminalSessionBody.terminalSession.id,
+          },
+          details: {
+            jobId: sendCommandBody.job.id,
+            status: "succeeded",
+          },
+          entityId: terminalSessionBody.terminalSession.id,
+          entityType: "terminal_session",
+          eventType: "terminal.command_finished",
+          kind: "stream_event",
+          summary: "Finished terminal command as succeeded",
+          workspaceId: registerBody.currentWorkspaceId,
+        },
+      ],
+      nextCursor: null,
+    });
+
     const archiveResponse = await app.inject({
       headers: authHeaders,
       method: "POST",

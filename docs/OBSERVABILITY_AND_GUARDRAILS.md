@@ -36,12 +36,14 @@ Operators can usually answer:
 - which terminal session
 - which project
 - rough execution posture
+- the bounded event timeline for one workspace via `GET /v1/admin/workspaces/:id/audit-events`
 
 Operators cannot yet answer cleanly enough:
 
 - the full decision chain across request to policy classification to runtime path to cost settlement without manually stitching together multiple entities
 - which failures were due to policy, runtime health, sandbox health, or ledger race without correlating multiple stores manually
 - how repeated duplicate attempts or output floods behaved over time without deeper aggregate signals
+- one merged operator timeline that combines stream events with risk-register entries
 
 ### Cost guardrails are correct but not yet race-hard
 
@@ -54,11 +56,11 @@ Operators cannot yet answer cleanly enough:
 - request-scoped `requestId` and normalized `auditContext` now exist across chat, terminal, job, and risk-event paths
 - single-request and single-entity reconstruction is much better than it was before this pass
 - event sequence allocation still uses `max(seq)+1`, now guarded by retry-on-conflict and tests, but it still deserves a stronger allocator under heavy concurrent pressure
-- there is still no single operator query surface that reconstructs one incident across workspace, project, session, job, risk, and usage entities
+- there is now a bounded workspace-scoped stream-event timeline, but risk events and richer usage/operator aggregation still require separate queries
 
 ## Immediate Hardening Targets
 
-1. build a workspace-scoped operator audit timeline and filter surface on top of the new audit envelope
+1. merge risk-register context and noisy stream suppression into the workspace audit timeline
 2. strengthen ledger and budget observability around estimate, reserve, settle, reverse, and duplicate paths
 3. add abuse-focused tests for blocked-command loops, reconnect storms, and output floods
 4. replace retry-based event sequencing with a stronger allocator if concurrent write pressure grows
