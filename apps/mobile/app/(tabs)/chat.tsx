@@ -1,5 +1,5 @@
 import { type ComponentProps, useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -36,6 +36,7 @@ import {
   getModelMetadataLine,
   type ConversationMode,
 } from "../../src/lib/chat-controls";
+import { buildTranscriptBlocks, extractFileReferences } from "../../src/lib/chat-transcript";
 import {
   buildPrimaryThreadShortlist,
   buildProjectThreadGroups,
@@ -193,6 +194,7 @@ export default function ChatScreen() {
   const [draftRestored, setDraftRestored] = useState(false);
   const [sending, setSending] = useState(false);
   const [showAddContextMenu, setShowAddContextMenu] = useState(false);
+  const [showComposeModal, setShowComposeModal] = useState(false);
   const [showConversationModeSelector, setShowConversationModeSelector] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
   const [showLinkedTerminalSelector, setShowLinkedTerminalSelector] = useState(false);
@@ -207,6 +209,10 @@ export default function ChatScreen() {
   const collapsedChatProjectIds = workContext.collapsedChatProjectIds;
   const selectedProjectId = workContext.projectId;
   const selectedJobId = workContext.activeJobId;
+  const draftLineCount = useMemo(
+    () => Math.max(1, draft.split(/\r\n|\r|\n/).length),
+    [draft],
+  );
   const jobRealtime = useRealtimeSubscription("job", selectedJobId, {
     enabled: screenActive && Boolean(selectedJobId),
   });
@@ -627,6 +633,7 @@ export default function ChatScreen() {
         queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
         queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
       ]);
+      setShowComposeModal(false);
     } finally {
       setSending(false);
     }
@@ -641,7 +648,10 @@ export default function ChatScreen() {
 
   function openLinkedTerminal() {
     if (linkedTerminalResolution.kind === "none") {
-      router.push("/(tabs)/terminal");
+      router.push({
+        pathname: "/(tabs)/terminal",
+        params: selectedProject?.id ? { projectId: selectedProject.id } : {},
+      });
       return;
     }
 
@@ -988,10 +998,15 @@ export default function ChatScreen() {
                 onPress={() => setShowAddContextMenu(true)}
                 text="Add context"
               />
+              <ComposerControlChip
+                icon="maximize-2"
+                onPress={() => setShowComposeModal(true)}
+                text={draft.trim().length > 140 || draftLineCount > 3 ? "Focus compose" : "Expand"}
+              />
             </InlineRow>
           </ScrollView>
           <InlineRow>
-            <Pill tone="neutral">{selectedModeMetadata}</Pill>
+            <Pill tone="neutral">{selectedConversationMode === "planning" ? "planning bias" : "fast bias"}</Pill>
             <Pill tone={selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"}>
               {selectedCatalogEntry ? getModelCostClass(selectedCatalogEntry.costTier) : "Pending"}
             </Pill>
@@ -1003,7 +1018,8 @@ export default function ChatScreen() {
           </InlineRow>
           <InlineRow>
             {selectedProject ? <Pill tone="neutral">{selectedProject.name}</Pill> : null}
-            {selectedJobId ? <Pill tone="neutral">terminal read-only</Pill> : null}
+            {selectedChatSession ? <Pill tone="primary">durable thread</Pill> : <Pill tone="neutral">new lane</Pill>}
+            {selectedJobId ? <Pill tone="neutral">terminal linked</Pill> : null}
             {!draftRestored ? <Muted>Restoring draft...</Muted> : null}
             {updatingThreadPreferences ? <Muted>Updating thread controls…</Muted> : null}
           </InlineRow>
@@ -1011,8 +1027,23 @@ export default function ChatScreen() {
           {selectedCatalogEntry ? <Muted>{`${selectedProviderSummary} · ${selectedModelMetadata}`}</Muted> : null}
           <Muted>{getConversationModeRuntimeTruth(selectedConversationMode)}</Muted>
           <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Field multiline onChangeText={setDraft} placeholder="Tell Flaude what to inspect, code, or run in natural language..." value={draft} />
+            <View style={{ flex: 1, gap: 6 }}>
+              <Field
+                multiline
+                numberOfLines={3}
+                onChangeText={setDraft}
+                placeholder="Tell Flaude what to inspect, code, or run in natural language..."
+                style={{ maxHeight: 148, minHeight: 88, textAlignVertical: "top" }}
+                value={draft}
+              />
+              <InlineRow>
+                <Muted>
+                  {draftLineCount} line{draftLineCount === 1 ? "" : "s"} in draft
+                </Muted>
+                <ActionButton onPress={() => setShowComposeModal(true)} size="compact" tone="secondary">
+                  {draft.trim().length > 140 || draftLineCount > 3 ? "Focus compose" : "Expand"}
+                </ActionButton>
+              </InlineRow>
             </View>
             <ActionButton disabled={!canSubmit} onPress={() => void submit()} size="compact">
               {sending ? "..." : "Send"}
@@ -1020,6 +1051,94 @@ export default function ChatScreen() {
           </View>
         </BottomDock>
       </KeyboardAvoidingView>
+
+      <Modal animationType="slide" onRequestClose={() => setShowComposeModal(false)} visible={showComposeModal}>
+        <SafeAreaView style={{ backgroundColor: tokens.background, flex: 1 }}>
+          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+            <View style={{ flex: 1, gap: 16, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
+              <InlineRow>
+                <ActionButton onPress={() => setShowComposeModal(false)} size="compact" tone="secondary">
+                  Close
+                </ActionButton>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: tokens.text, fontFamily: tokens.fontStrong, fontSize: 17, fontWeight: "700" }}
+                  >
+                    Full-screen compose
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      color: tokens.textMuted,
+                      fontFamily: tokens.fontProse,
+                      fontSize: 12,
+                      lineHeight: 16,
+                    }}
+                  >
+                    {selectedChatSession?.title ?? "New lane"} · {selectedProject?.name ?? "Workspace-wide"}
+                  </Text>
+                </View>
+                <ActionButton disabled={!canSubmit} onPress={() => void submit()} size="compact">
+                  {sending ? "Sending..." : "Send"}
+                </ActionButton>
+              </InlineRow>
+
+              <Card compact variant="subtle">
+                <InlineRow>
+                  {selectedProject ? <Pill tone="primary">{selectedProject.name}</Pill> : <Pill tone="neutral">Workspace-wide</Pill>}
+                  <Pill tone="neutral">{getConversationModeLabel(selectedConversationMode)}</Pill>
+                  <Pill tone={selectedCatalogEntry ? getProviderAvailabilityTone(selectedCatalogEntry.readiness) : "neutral"}>
+                    {getCompactModelLabel(selectedCatalogEntry)}
+                  </Pill>
+                </InlineRow>
+                <Muted>
+                  Longer prompts can expand here without hiding the current lane. The transcript remains durable, and unsupported attachments still stay clearly gated.
+                </Muted>
+                <InlineRow>
+                  <ComposerControlChip
+                    icon="sliders"
+                    onPress={() => setShowConversationModeSelector(true)}
+                    text={getConversationModeLabel(selectedConversationMode)}
+                  />
+                  <ComposerControlChip
+                    icon="cpu"
+                    onPress={() => setShowModelSelector(true)}
+                    text={getCompactModelLabel(selectedCatalogEntry)}
+                  />
+                  <ComposerControlChip
+                    icon="plus-circle"
+                    onPress={() => setShowAddContextMenu(true)}
+                    text="Add context"
+                  />
+                </InlineRow>
+              </Card>
+
+              <View style={{ flex: 1, gap: 10 }}>
+                <Field
+                  multiline
+                  onChangeText={setDraft}
+                  placeholder="Tell Flaude what to inspect, code, or run in natural language..."
+                  style={{ flex: 1, minHeight: 320, paddingTop: 14, textAlignVertical: "top" }}
+                  value={draft}
+                />
+                <InlineRow>
+                  <Pill tone="neutral">
+                    {draftLineCount} line{draftLineCount === 1 ? "" : "s"}
+                  </Pill>
+                  {selectedCatalogEntry ? (
+                    <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
+                      {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
+                    </Pill>
+                  ) : null}
+                </InlineRow>
+                <Muted>{selectedCatalogEntry ? selectedProviderSummary : "Choose a provider before you send."}</Muted>
+                <Muted>{getConversationModeRuntimeTruth(selectedConversationMode)}</Muted>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
 
       <ContextSelectorModal
         detail="This thread links to more than one CLI session. Pick the one you want to open."
@@ -1382,13 +1501,17 @@ function ChatTranscript({
       {visibleMessages.map((message) => (
         <View key={message.id} style={[styles.messageBubble, message.role === "assistant" ? styles.assistantBubble : styles.userBubble]}>
           <Text style={styles.messageRole}>{message.role === "assistant" ? "Assistant" : "You"}</Text>
-          <Text style={styles.messageText}>{message.content}</Text>
+          {message.role === "assistant" ? (
+            <AssistantMessageContent content={message.content} />
+          ) : (
+            <Text style={styles.messageText}>{message.content}</Text>
+          )}
         </View>
       ))}
       {streamingText ? (
         <View style={[styles.messageBubble, styles.assistantBubble]}>
           <Text style={styles.messageRole}>Assistant</Text>
-          <Text style={styles.messageText}>{streamingText}</Text>
+          <AssistantMessageContent content={streamingText} streaming />
         </View>
       ) : null}
       {chatSessionId ? (
@@ -1403,6 +1526,138 @@ function ChatTranscript({
           {showFullTranscript ? "Show recent messages" : `Show all ${messages.length} messages`}
         </ActionButton>
       ) : null}
+    </View>
+  );
+}
+
+function AssistantMessageContent({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
+  const { tokens } = useThemeStyles();
+  const blocks = useMemo(() => buildTranscriptBlocks(content), [content]);
+  const fileReferences = useMemo(() => extractFileReferences(content), [content]);
+  const sectionTitles = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          blocks
+            .map((block) => ("title" in block ? block.title : null))
+            .filter((value): value is string => Boolean(value)),
+        ),
+      ).slice(0, 3),
+    [blocks],
+  );
+
+  return (
+    <View style={{ gap: 10 }}>
+      {sectionTitles.length || fileReferences.length ? (
+        <InlineRow>
+          {sectionTitles.map((title) => (
+            <Pill key={title} tone="primary">
+              {title}
+            </Pill>
+          ))}
+          {fileReferences.map((reference) => (
+            <Pill key={reference} tone="neutral">
+              {reference}
+            </Pill>
+          ))}
+        </InlineRow>
+      ) : null}
+
+      {blocks.map((block, index) => {
+        if (block.kind === "code") {
+          return (
+            <View
+              key={`code:${index}`}
+              style={{
+                backgroundColor: tokens.terminalBackground,
+                borderColor: tokens.terminalBorder,
+                borderRadius: 12,
+                borderWidth: 1,
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+              }}
+            >
+              {block.language ? <Muted mono>{block.language}</Muted> : null}
+              <Text
+                style={{
+                  color: tokens.terminalText,
+                  fontFamily: tokens.fontMono,
+                  fontSize: 13,
+                  lineHeight: 19,
+                }}
+              >
+                {block.code}
+              </Text>
+            </View>
+          );
+        }
+
+        return (
+          <View key={`${block.kind}:${index}`} style={{ gap: 6 }}>
+            {block.title ? (
+              <Text
+                style={{
+                  color: tokens.text,
+                  fontFamily: tokens.fontStrong,
+                  fontSize: 13,
+                  fontWeight: "700",
+                }}
+              >
+                {block.title}
+              </Text>
+            ) : null}
+            {block.kind === "paragraph" ? (
+              <Text
+                style={{
+                  color: tokens.text,
+                  fontFamily: tokens.fontProse,
+                  fontSize: 15,
+                  lineHeight: 22,
+                }}
+              >
+                {block.text}
+              </Text>
+            ) : (
+              <View style={{ gap: 6 }}>
+                {block.items.map((item, itemIndex) => (
+                  <View key={`${block.kind}:${index}:${itemIndex}`} style={{ flexDirection: "row", gap: 8 }}>
+                    <Text
+                      style={{
+                        color: tokens.textMuted,
+                        fontFamily: tokens.fontStrong,
+                        fontSize: 13,
+                        lineHeight: 21,
+                      }}
+                    >
+                      {block.kind === "numbered_list" ? `${itemIndex + 1}.` : "•"}
+                    </Text>
+                    <Text
+                      style={{
+                        color: tokens.text,
+                        flex: 1,
+                        fontFamily: tokens.fontProse,
+                        fontSize: 15,
+                        lineHeight: 22,
+                      }}
+                    >
+                      {item}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        );
+      })}
+
+      {streaming ? <Muted>Streaming into the durable transcript…</Muted> : null}
     </View>
   );
 }
