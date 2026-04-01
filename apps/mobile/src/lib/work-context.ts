@@ -5,6 +5,8 @@ export type MobileSurface = "chat" | "home" | "inbox" | "more" | "projects" | "t
 export type WorkspaceSelectionRecord = {
   activeJobId: string | null;
   chatSessionId: string | null;
+  collapsedChatProjectIds: string[];
+  collapsedHomeSectionIds: string[];
   projectId: string | null;
   terminalJobId: string | null;
   terminalSessionId: string | null;
@@ -28,6 +30,8 @@ type RouteParams = Record<string, string | null | undefined>;
 export const emptyWorkspaceSelection: WorkspaceSelectionRecord = {
   activeJobId: null,
   chatSessionId: null,
+  collapsedChatProjectIds: [],
+  collapsedHomeSectionIds: [],
   projectId: null,
   terminalJobId: null,
   terminalSessionId: null,
@@ -255,6 +259,10 @@ export function createWorkspaceSelectionRecord(
   return {
     ...emptyWorkspaceSelection,
     ...overrides,
+    collapsedChatProjectIds:
+      overrides.collapsedChatProjectIds ?? emptyWorkspaceSelection.collapsedChatProjectIds,
+    collapsedHomeSectionIds:
+      overrides.collapsedHomeSectionIds ?? emptyWorkspaceSelection.collapsedHomeSectionIds,
     terminalTabSessionIds: overrides.terminalTabSessionIds ?? emptyWorkspaceSelection.terminalTabSessionIds,
   };
 }

@@ -2,18 +2,13 @@ import { Redirect, Tabs } from "expo-router";
 import { useCallback, useEffect } from "react";
 import { Feather } from "@expo/vector-icons";
 import { Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
+import {
+  getVisibleTopLevelRoutes,
+  topLevelRouteMeta,
+} from "../../src/lib/navigation";
 import { useStartupMetricsStore } from "../../src/lib/startup-metrics";
 import { useSessionStore } from "../../src/state/session";
 import { useThemeStore } from "../../src/theme/store";
-
-const TAB_META: Record<string, { icon: keyof typeof Feather.glyphMap; label: string }> = {
-  index: { icon: "home", label: "Home" },
-  chat: { icon: "message-square", label: "Chat" },
-  terminal: { icon: "terminal", label: "Terminal" },
-  projects: { icon: "folder", label: "Projects" },
-  usage: { icon: "pie-chart", label: "Usage" },
-  more: { icon: "more-horizontal", label: "More" },
-};
 
 function FloatingTabBar({ state, navigation }: any) {
   const tokens = useThemeStore((current) => current.tokens);
@@ -21,7 +16,7 @@ function FloatingTabBar({ state, navigation }: any) {
   const containerWidth = Math.min(width - 32, 420);
   const isCypherpunk = tokens.mode === "cypherpunk";
   const shadowOpacity = { light: 0.08, dark: 0.2, cypherpunk: 0 }[tokens.mode];
-  const visibleRoutes = state.routes.filter((route: any) => !["inbox", "runs"].includes(route.name));
+  const visibleRoutes = getVisibleTopLevelRoutes(state.routes);
 
   const handleTabPress = useCallback(
     (route: any, isFocused: boolean) => {
@@ -67,7 +62,10 @@ function FloatingTabBar({ state, navigation }: any) {
       >
         {visibleRoutes.map((route: any) => {
           const isFocused = state.index === state.routes.indexOf(route);
-          const meta = TAB_META[route.name] ?? { icon: "circle", label: route.name };
+          const meta = topLevelRouteMeta[route.name as keyof typeof topLevelRouteMeta] ?? {
+            icon: "circle",
+            label: route.name,
+          };
 
           return (
             <Pressable
@@ -141,10 +139,10 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: "Home" }} />
       <Tabs.Screen name="chat" options={{ title: "Chat" }} />
-      <Tabs.Screen name="terminal" options={{ title: "Terminal" }} />
-      <Tabs.Screen name="projects" options={{ title: "Projects" }} />
+      <Tabs.Screen name="terminal" options={{ title: "CLI" }} />
+      <Tabs.Screen name="projects" options={{ href: null, title: "Projects" }} />
       <Tabs.Screen name="runs" options={{ href: null, title: "Runs" }} />
-      <Tabs.Screen name="usage" options={{ title: "Usage" }} />
+      <Tabs.Screen name="usage" options={{ href: null, title: "Usage" }} />
       <Tabs.Screen name="inbox" options={{ href: null, title: "Inbox" }} />
       <Tabs.Screen name="more" options={{ title: "More" }} />
     </Tabs>

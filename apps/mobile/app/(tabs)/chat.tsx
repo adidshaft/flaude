@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import {
   ActionButton,
   BottomDock,
@@ -22,8 +22,14 @@ import {
   TerminalPanel,
   useThemeStyles,
 } from "../../src/components/primitives";
-import { ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
+import { ContextChipRow, ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
 import { api, createNonce } from "../../src/lib/api";
+import {
+  buildProjectThreadGroups,
+  getLinkedTerminalSessionsForChat,
+  getRecentDeploymentsForProject,
+  toggleCollapsedGroup,
+} from "../../src/lib/chat-workspace";
 import { formatCompactNumber, formatMoney, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
 import { draftStore } from "../../src/lib/drafts";
 import {
@@ -109,6 +115,7 @@ export default function ChatScreen() {
     getWorkspaceSelection(state.selectionsByWorkspace, workspaceId),
   );
   const setChatSessionId = useWorkContextStore((state) => state.setChatSessionId);
+  const setCollapsedChatProjectIds = useWorkContextStore((state) => state.setCollapsedChatProjectIds);
   const setProjectId = useWorkContextStore((state) => state.setProjectId);
   const overviewQuery = useQuery({
     enabled: screenActive && Boolean(workspaceId),
@@ -177,6 +184,7 @@ export default function ChatScreen() {
   const [showThreadSelector, setShowThreadSelector] = useState(false);
   const [showAllTerminalLines, setShowAllTerminalLines] = useState(false);
   const chatSessionId = workContext.chatSessionId;
+  const collapsedChatProjectIds = workContext.collapsedChatProjectIds;
   const selectedProjectId = workContext.projectId;
   const jobRealtime = useRealtimeSubscription("job", selectedJobId, {
     enabled: screenActive && Boolean(selectedJobId),
@@ -388,6 +396,10 @@ export default function ChatScreen() {
     overviewQuery.data?.projects[0] ??
     null;
   const selectedProjectSummary = selectedProject ? getProjectSurfaceSummary(selectedProject) : null;
+  const projectThreadGroups = useMemo(
+    () => buildProjectThreadGroups(overviewQuery.data?.projects, overviewQuery.data?.chatSessions),
+    [overviewQuery.data?.chatSessions, overviewQuery.data?.projects],
+  );
   useEffect(() => {
     if (!workspaceId || !selectedChatSession?.projectId) {
       return;
@@ -408,6 +420,19 @@ export default function ChatScreen() {
   const watchedProjectSummary = watchedProject ? getProjectSurfaceSummary(watchedProject) : null;
   const liveJobs = (jobsQuery.data?.jobs ?? []).filter((job) => !isTerminalJobStatus(job.status));
   const recentJobs = jobsQuery.data?.jobs ?? [];
+  const linkedTerminalSessions = useMemo(
+    () =>
+      getLinkedTerminalSessionsForChat(
+        selectedChatSession?.id,
+        jobsQuery.data?.jobs,
+        overviewQuery.data?.terminalSessions,
+      ),
+    [jobsQuery.data?.jobs, overviewQuery.data?.terminalSessions, selectedChatSession?.id],
+  );
+  const recentDeployments = useMemo(
+    () => getRecentDeploymentsForProject(selectedProject?.id, jobsQuery.data?.jobs),
+    [jobsQuery.data?.jobs, selectedProject?.id],
+  );
   const watchedJobStatusLabel = watchedJob ? getJobStatusLabel(watchedJob.status, watchedJob) : "idle";
   const watchedJobStatusTone = watchedJob
     ? isJobCancelRequested(watchedJob)
@@ -482,14 +507,21 @@ export default function ChatScreen() {
     }
   }
 
+  function toggleProjectGroup(groupId: string) {
+    if (!workspaceId) {
+      return;
+    }
+    setCollapsedChatProjectIds(workspaceId, toggleCollapsedGroup(collapsedChatProjectIds, groupId));
+  }
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
           <SectionTitle
             eyebrow="Chat"
-            title="Workbench"
-            detail="Chat is the main conversation surface now: current workspace, project, thread, and model stay obvious while the transcript stays first."
+            title="Main workspace"
+            detail="Chat stays conversation-first, but project, thread, CLI, and deployment context remain one or two taps away."
           />
 
           <WorkContextCard
@@ -509,10 +541,10 @@ export default function ChatScreen() {
                   New thread
                 </ActionButton>
                 <ActionButton onPress={() => setShowProjectSelector(true)} size="compact" tone="secondary">
-                  Switch project
+                  Projects
                 </ActionButton>
                 <ActionButton onPress={() => setShowThreadSelector(true)} size="compact" tone="secondary">
-                  Switch thread
+                  Threads
                 </ActionButton>
               </>
             }
@@ -556,6 +588,82 @@ export default function ChatScreen() {
             ]}
             title="Current context"
           />
+
+          <Card compact variant="subtle">
+            <Heading level={3}>Quick jumps</Heading>
+            <Muted>Use Chat as the control surface, then jump directly into the right CLI or deployment lane without losing the conversation.</Muted>
+            <InlineRow>
+              <ActionButton onPress={() => setShowThreadSelector(true)} size="compact" tone="secondary">
+                Projects / Threads
+              </ActionButton>
+              <ActionButton
+                onPress={() =>
+                  router.push(
+                    linkedTerminalSessions[0]
+                      ? `/(tabs)/terminal?terminalSessionId=${encodeURIComponent(linkedTerminalSessions[0].id)}`
+                      : "/(tabs)/terminal",
+                  )
+                }
+                size="compact"
+                tone="secondary"
+              >
+                CLI
+              </ActionButton>
+              <ActionButton
+                onPress={() =>
+                  selectedProject
+                    ? router.push(`/project/${encodeURIComponent(selectedProject.id)}`)
+                    : router.push("/(tabs)/projects")
+                }
+                size="compact"
+                tone="secondary"
+              >
+                Deployments
+              </ActionButton>
+            </InlineRow>
+          </Card>
+
+          {selectedProject || linkedTerminalSessions.length || recentDeployments.length ? (
+            <ContextChipRow
+              chips={[
+                ...(selectedProject
+                  ? [
+                      {
+                        label: "Project",
+                        onPress: () => router.push(`/project/${encodeURIComponent(selectedProject.id)}`),
+                        tone: "primary" as const,
+                        value: selectedProject.name,
+                      },
+                    ]
+                  : []),
+                ...(linkedTerminalSessions[0]
+                  ? [
+                      {
+                        label: "Linked CLI",
+                        onPress: () =>
+                          router.push(
+                            `/(tabs)/terminal?terminalSessionId=${encodeURIComponent(linkedTerminalSessions[0].id)}`,
+                          ),
+                        tone: linkedTerminalSessions[0].status === "running" ? ("warning" as const) : ("neutral" as const),
+                        value: linkedTerminalSessions[0].title,
+                      },
+                    ]
+                  : []),
+                ...(recentDeployments[0]
+                  ? [
+                      {
+                        label: "Deployment",
+                        onPress: () => router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(recentDeployments[0].id)}`),
+                        tone: getJobStatusTone(recentDeployments[0].status),
+                        value: recentDeployments[0].type,
+                      },
+                    ]
+                  : []),
+              ]}
+              detail="Linked context stays secondary to the transcript, but it should still be tappable when the conversation references active work."
+              title="Linked context"
+            />
+          ) : null}
 
           {!workspaceId ? (
             <NoticeCard title="Workspace unavailable" tone="warning">
@@ -737,8 +845,54 @@ export default function ChatScreen() {
           </Card>
 
           <Card compact variant="subtle">
+            <Heading>Projects and threads</Heading>
+            <Muted>Projects collapse into thread groups so mobile thread switching feels project-centric instead of list-centric.</Muted>
+            {projectThreadGroups.map((group) => {
+              const collapsed = collapsedChatProjectIds.includes(group.groupId);
+              return (
+                <Card compact key={group.groupId} variant="subtle">
+                  <InlineRow>
+                    <Heading level={3}>{group.projectName}</Heading>
+                    <Pill tone="neutral">{formatCompactNumber(group.threads.length)} thread{group.threads.length === 1 ? "" : "s"}</Pill>
+                    <ActionButton onPress={() => toggleProjectGroup(group.groupId)} size="compact" tone="secondary">
+                      {collapsed ? "Expand" : "Collapse"}
+                    </ActionButton>
+                  </InlineRow>
+                  <Muted>
+                    {group.latestUpdatedAt ? `Updated ${formatRelativeTime(group.latestUpdatedAt)}` : "No recent activity."}
+                  </Muted>
+                  {!collapsed
+                    ? group.threads.map((thread) => (
+                        <ListRow
+                          key={thread.id}
+                          accessory={<Pill tone={thread.id === selectedChatSession?.id ? "primary" : "neutral"}>{thread.id === selectedChatSession?.id ? "open" : thread.providerId}</Pill>}
+                          detail={`${thread.modelId} · updated ${formatRelativeTime(thread.updatedAt)}`}
+                          onPress={() => {
+                            if (!workspaceId) {
+                              return;
+                            }
+                            setChatSessionId(workspaceId, thread.id);
+                            if (thread.projectId) {
+                              setProjectId(workspaceId, thread.projectId);
+                            }
+                          }}
+                          title={thread.title}
+                        />
+                      ))
+                    : null}
+                </Card>
+              );
+            })}
+            {!projectThreadGroups.length ? (
+              <NoticeCard title="No threads yet" tone="neutral">
+                Start a new thread and it will appear in the right project section automatically.
+              </NoticeCard>
+            ) : null}
+          </Card>
+
+          <Card compact variant="subtle">
             <Heading>Open a lane</Heading>
-            <Muted>Chat remains the source of intent. Terminal is here for visibility, not direct input.</Muted>
+            <Muted>Chat remains the source of intent. CLI visibility stays nearby, but direct terminal work still lives in the CLI tab.</Muted>
             <InlineRow>
               <ActionButton onPress={() => setActivePanel("conversation")} size="compact" tone={activePanel === "conversation" ? "primary" : "secondary"}>
                 Chat
@@ -812,7 +966,7 @@ export default function ChatScreen() {
 
               <Card>
                 <Heading>Read-only tail</Heading>
-              <Muted>Terminal output stays visible for confidence and debugging. Direct typing is disabled so the conversation remains the only control surface.</Muted>
+                <Muted>Terminal output stays visible for confidence and debugging. Tap a linked CLI session when the conversation needs direct command work.</Muted>
                 <TerminalPanel>
                   {visibleTerminalEvents.map((event) => (
                     <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
@@ -826,6 +980,17 @@ export default function ChatScreen() {
                     {showAllTerminalLines ? "Show recent lines" : `Show all ${mergedTerminalEvents.length} lines`}
                   </ActionButton>
                 ) : null}
+                {linkedTerminalSessions.map((terminalSession) => (
+                  <ListRow
+                    key={terminalSession.id}
+                    accessory={<Pill tone={terminalSession.status === "running" ? "warning" : "neutral"}>{terminalSession.status}</Pill>}
+                    detail={terminalSession.lastCommandAt ? `last command ${formatRelativeTime(terminalSession.lastCommandAt)}` : "Ready for a command"}
+                    onPress={() =>
+                      router.push(`/(tabs)/terminal?terminalSessionId=${encodeURIComponent(terminalSession.id)}`)
+                    }
+                    title={`Open ${terminalSession.title}`}
+                  />
+                ))}
               </Card>
             </>
           ) : null}

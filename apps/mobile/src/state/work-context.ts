@@ -10,6 +10,8 @@ import {
 type WorkContextState = {
   selectionsByWorkspace: Record<string, WorkspaceSelectionRecord>;
   clearWorkspaceSelection: (workspaceId: string) => void;
+  setCollapsedChatProjectIds: (workspaceId: string, collapsedChatProjectIds: string[]) => void;
+  setCollapsedHomeSectionIds: (workspaceId: string, collapsedHomeSectionIds: string[]) => void;
   setActiveJobId: (workspaceId: string, activeJobId: string | null) => void;
   setChatSessionId: (workspaceId: string, chatSessionId: string | null) => void;
   setOpenTerminalSessionIds: (workspaceId: string, terminalTabSessionIds: string[]) => void;
@@ -60,6 +62,10 @@ export const useWorkContextStore = create<WorkContextState>()(
           delete nextSelections[workspaceId];
           return { selectionsByWorkspace: nextSelections };
         }),
+      setCollapsedChatProjectIds: (workspaceId, collapsedChatProjectIds) =>
+        set((state) => updateWorkspaceSelection(state, workspaceId, { collapsedChatProjectIds })),
+      setCollapsedHomeSectionIds: (workspaceId, collapsedHomeSectionIds) =>
+        set((state) => updateWorkspaceSelection(state, workspaceId, { collapsedHomeSectionIds })),
       setActiveJobId: (workspaceId, activeJobId) =>
         set((state) => updateWorkspaceSelection(state, workspaceId, { activeJobId })),
       setChatSessionId: (workspaceId, chatSessionId) =>

@@ -74,6 +74,7 @@ import {
   getReleasePostureConstraints,
   getReleasePostureSummary,
 } from "../../src/lib/release-posture";
+import { buildMoreQuickActions } from "../../src/lib/more-quick-actions";
 import {
   assessStartupTiming,
   buildStartupDiagnosticsSnapshot,
@@ -411,6 +412,18 @@ export default function MoreScreen() {
       runtimeMode,
     ],
   );
+  const quickActions = useMemo(
+    () =>
+      buildMoreQuickActions({
+        canAccessControlCenter:
+          meQuery.data?.user.role === "owner" || meQuery.data?.user.role === "operator",
+        riskEventCount: riskEvents.length,
+        settledCostCents: usageSummary?.settledCostCents ?? 0,
+        unreadCount: launcherUnreadCount,
+        workspaceStatus: currentWorkspace?.status ?? null,
+      }),
+    [currentWorkspace?.status, launcherUnreadCount, meQuery.data?.user.role, riskEvents.length, usageSummary?.settledCostCents],
+  );
 
   useEffect(() => {
     if (!riskEvents.length) {
@@ -655,8 +668,8 @@ export default function MoreScreen() {
     <Screen>
       <SectionTitle
         eyebrow="More"
-        title="Control center"
-        detail="More now keeps only the grouped controls that do not already have a primary tab: activity, workspace access, providers, device state, and security."
+        title="Secondary actions"
+        detail="More keeps fast secondary access to Usage, Account, and Control Center while preserving truthful operator and billing boundaries."
       />
 
       <Card variant="subtle">
@@ -687,9 +700,33 @@ export default function MoreScreen() {
         </ActionButton>
       </Card>
 
+      <Card>
+        <Heading>Quick actions</Heading>
+        <Muted>These are the secondary destinations that still need to stay close on mobile, without occupying permanent top-level tabs.</Muted>
+        {quickActions.map((action) => (
+          <ListRow
+            key={action.id}
+            accessory={<Pill tone={action.tone}>open</Pill>}
+            detail={action.detail}
+            onPress={() => {
+              if (action.id === "usage") {
+                router.push("/(tabs)/usage");
+                return;
+              }
+              if (action.id === "account") {
+                setActivePanel("workspace");
+                return;
+              }
+              setActivePanel("security");
+            }}
+            title={action.title}
+          />
+        ))}
+      </Card>
+
       <Card compact>
-        <Heading>Grouped controls</Heading>
-        <Muted>Each lane groups one kind of option together so the same control does not live in multiple places.</Muted>
+        <Heading>More tools</Heading>
+        <Muted>Activity, provider rollout, device delivery truth, and deeper security detail remain available as secondary lanes.</Muted>
       </Card>
 
       {laneOptions.map((lane) => (

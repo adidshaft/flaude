@@ -1,0 +1,94 @@
+import type {
+  ApiChatSessionSummary,
+  ApiJob,
+  ApiProjectSummary,
+  ApiTerminalSession,
+} from "./api";
+
+export const workspaceThreadGroupId = "__workspace__";
+
+function getTimestamp(value: string | null | undefined) {
+  if (!value) {
+    return 0;
+  }
+
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+export function toggleCollapsedGroup(collapsedGroupIds: string[], groupId: string) {
+  return collapsedGroupIds.includes(groupId)
+    ? collapsedGroupIds.filter((candidate) => candidate !== groupId)
+    : [...collapsedGroupIds, groupId];
+}
+
+export function buildProjectThreadGroups(
+  projects: ApiProjectSummary[] | null | undefined,
+  chatSessions: ApiChatSessionSummary[] | null | undefined,
+) {
+  const sortedThreads = [...(chatSessions ?? [])].sort(
+    (left, right) => getTimestamp(right.updatedAt) - getTimestamp(left.updatedAt),
+  );
+  const groups = [
+    ...(projects ?? []).map((project) => ({
+      groupId: project.id,
+      projectId: project.id,
+      projectName: project.name,
+      threads: sortedThreads.filter((chatSession) => chatSession.projectId === project.id),
+    })),
+    {
+      groupId: workspaceThreadGroupId,
+      projectId: null,
+      projectName: "Workspace threads",
+      threads: sortedThreads.filter((chatSession) => !chatSession.projectId),
+    },
+  ];
+
+  return groups
+    .filter((group) => group.threads.length > 0)
+    .map((group) => ({
+      ...group,
+      latestUpdatedAt: group.threads[0]?.updatedAt ?? null,
+    }))
+    .sort((left, right) => getTimestamp(right.latestUpdatedAt) - getTimestamp(left.latestUpdatedAt));
+}
+
+export function getLinkedTerminalSessionsForChat(
+  chatSessionId: string | null | undefined,
+  jobs: ApiJob[] | null | undefined,
+  terminalSessions: ApiTerminalSession[] | null | undefined,
+) {
+  if (!chatSessionId) {
+    return [];
+  }
+
+  const terminalSessionIds = [
+    ...new Set(
+      (jobs ?? [])
+        .filter((job) => job.chatSessionId === chatSessionId && job.terminalSessionId)
+        .map((job) => job.terminalSessionId as string),
+    ),
+  ];
+  const terminalSessionsById = new Map(
+    (terminalSessions ?? []).map((terminalSession) => [terminalSession.id, terminalSession]),
+  );
+
+  return terminalSessionIds
+    .map((terminalSessionId) => terminalSessionsById.get(terminalSessionId))
+    .filter((terminalSession): terminalSession is ApiTerminalSession => Boolean(terminalSession))
+    .sort((left, right) => getTimestamp(right.updatedAt) - getTimestamp(left.updatedAt));
+}
+
+export function getRecentDeploymentsForProject(
+  projectId: string | null | undefined,
+  jobs: ApiJob[] | null | undefined,
+) {
+  if (!projectId) {
+    return [];
+  }
+
+  return [...(jobs ?? [])]
+    .filter((job) => job.projectId === projectId && (job.type === "build" || job.type === "deploy"))
+    .sort((left, right) => getTimestamp(right.createdAt) - getTimestamp(left.createdAt))
+    .slice(0, 4);
+}
