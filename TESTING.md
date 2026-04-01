@@ -539,11 +539,19 @@ Expected:
 - that action reopens the most relevant screen instead of always dropping you back into Inbox
 - reopening from an inbox notification does not stack duplicate copies of the same destination route
 
-## 17. Verify Controls And Step-Up
+## 17. Verify More Grouping And Step-Up
 
-Go to `Controls and settings`.
+Go to `More`.
+
+Verify first:
+
+- `Projects` and `Usage` are not repeated here because they already have primary tabs
+- grouped lanes are `Activity`, `Workspace & account`, `Providers & models`, `Device & notifications`, and `Security & execution`
+- theme switching appears once under `Appearance`, not both in the launcher area and a nested panel
 
 ### Workspace section
+
+1. Open `Workspace & account`
 
 Verify:
 
@@ -555,7 +563,7 @@ Verify:
 
 ### Security section
 
-1. Open `Security`
+1. Open `Security & execution`
 2. Enter the password:
 
 ```text
@@ -568,10 +576,8 @@ Expected:
 
 - the step-up action succeeds
 - runtime posture data loads
-- risk events and rollout posture render without auth errors
-- providers outside the staged live allowlist show an explicit staged posture instead of pretending to be broken or ready
-- callable providers, credential-ready providers, and BYOK-only providers are glanceable without opening every card
-- billing posture reads honestly as mock-only, staged off, workspace BYOK live, or platform-managed live
+- risk events render without auth errors
+- execution posture and worker boundary truth stay visible without mixing provider controls into the same panel
 
 ### Optional admin mutation
 
@@ -589,7 +595,7 @@ Expected:
 
 ## 18. Verify Theme Modes And Navigation Weight
 
-From `Controls and settings`, switch between Light, Dark, and Cypherpunk.
+From `More`, use the top-level `Appearance` control to switch between Light, Dark, and Cypherpunk.
 
 Verify:
 
@@ -605,7 +611,7 @@ Expected:
 
 ## 19. Verify Notification Registration Truth
 
-Open `More`, then expand `Push on this phone`.
+Open `More`, then expand `Device & notifications`.
 
 Verify:
 
@@ -619,7 +625,7 @@ Verify:
 Use a real iPhone or Android device for this section. Simulator-only confidence is not enough.
 
 1. In the sign-in screen, point the app to `http://<YOUR-LAN-IP>:3000`.
-2. Sign in on the real phone and open `More -> Push on this phone`.
+2. Sign in on the real phone and open `More -> Device & notifications`.
 3. Confirm whether the device reaches `registered` or an explicit environment-limited state such as `unavailable`, `permission denied`, or `failed`.
 4. If registration is successful, create a run, build, or deploy that emits a notification.
 5. Tap the delivered notification once while the app is foregrounded, once from background, and once after fully killing and reopening the app.
@@ -641,14 +647,14 @@ Expected:
 
 Do this only if you explicitly want to test credential storage UX.
 
-1. In `More`, open `Provider readiness`
+1. In `More`, open `Providers & models`
 2. Perform step-up first if required
 3. Add a fake key like `sk-test-placeholder`
 
 Expected in mock mode:
 
 - the key can be stored and listed
-- provider readiness still stays truthful about mock mode
+- provider status still stays truthful about mock mode
 - the UI should not pretend live traffic is enabled just because a key exists
 
 Then revoke the key and confirm it disappears from the list.
@@ -695,7 +701,8 @@ Treat the build as working if all of the following are true:
 - usage dashboard shows meaningful non-zero data
 - inbox shows notifications
 - inbox or push navigation reopens the right related context
-- controls load truthful runtime posture and allow step-up
+- More groups controls without duplicating Projects, Usage, or theme switching
+- workspace and security panels load truthful runtime posture and allow step-up
 - provider rollout posture is glanceable and honest without implying fake parity
 - startup calm metrics are visible and plausible for the current session
 - theme modes keep readable contrast and the floating tab bar remains usable

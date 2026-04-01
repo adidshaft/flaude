@@ -45,7 +45,7 @@
 
 ### Still Feels Weak
 
-- `More` still carries too much depth and too many legacy modal lanes
+- `More` is now grouped more coherently, but activity still exists as both a calm lane and a hidden legacy `Inbox` route for compatibility
 - `Inbox` is still a hidden route rather than a redesigned calm notification center
 
 ## Phase 11

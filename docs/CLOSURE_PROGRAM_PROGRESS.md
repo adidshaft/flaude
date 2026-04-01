@@ -48,6 +48,10 @@ Status: completed with explicit narrowed items
 - closed the mobile release-posture ambiguity
   - `apps/mobile/src/lib/release-posture.ts` now centralizes the companion-only, web/admin billing posture
   - More now exposes that posture directly so the app does not imply unsupported in-app upgrade flows
+- regrouped More so duplicated surfaces and duplicated controls stop competing with top-level tabs
+  - `Projects` and `Usage` no longer reappear inside More
+  - Activity, workspace, providers, device state, and security now each have a single grouped lane
+  - theme switching lives only once under the top-level Appearance control
 - tightened failure-mode handling and RC documentation from actual verification
   - `packages/execution/src/index.ts` now fails closed when asynchronous cancel checks throw during local execution polling
   - `docs/DEVICE_SUPPORT.md` now includes bundle-size evidence, startup-budget context, and degraded-device guidance
