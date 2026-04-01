@@ -10,7 +10,7 @@ import {
   type RemoteExecutionLifecycleUpdate,
   type SandboxExecutionPolicy,
 } from "@flaude/execution";
-import type { RemoteExecutionJournal } from "@flaude/contracts";
+import type { AuditContext, RemoteExecutionJournal } from "@flaude/contracts";
 import {
   estimateBuildUsage,
   estimateDeployUsage,
@@ -52,6 +52,8 @@ type NormalizedJobControlPayload = {
   remoteExecution: RemoteExecutionJournal | null;
 };
 
+type StoredJob = NonNullable<Awaited<ReturnType<FlaudeStore["getJob"]>>>;
+
 function getExecutionPolicyFromPayload(payload: Record<string, unknown>): SandboxExecutionPolicy {
   const rawPolicy = payload.executionPolicy;
   if (!rawPolicy || typeof rawPolicy !== "object") {
@@ -76,6 +78,65 @@ function getExecutionPolicyFromPayload(payload: Record<string, unknown>): Sandbo
       reason: typeof rawEgress?.reason === "string" ? rawEgress.reason : "job_default_deny_all",
     },
   };
+}
+
+function buildAuditContext(input: Partial<AuditContext> = {}): AuditContext {
+  return {
+    correlationId: typeof input.correlationId === "string" ? input.correlationId : null,
+    requestId: typeof input.requestId === "string" ? input.requestId : null,
+    userId: typeof input.userId === "string" ? input.userId : null,
+    projectId: typeof input.projectId === "string" ? input.projectId : null,
+    jobId: typeof input.jobId === "string" ? input.jobId : null,
+    chatSessionId: typeof input.chatSessionId === "string" ? input.chatSessionId : null,
+    terminalSessionId: typeof input.terminalSessionId === "string" ? input.terminalSessionId : null,
+    usageEntryId: typeof input.usageEntryId === "string" ? input.usageEntryId : null,
+    runtime: input.runtime && typeof input.runtime === "object" ? input.runtime : {},
+    policy: input.policy && typeof input.policy === "object" ? input.policy : {},
+  };
+}
+
+function getAuditContextFromPayload(payload: Record<string, unknown>): AuditContext {
+  return payload.auditContext && typeof payload.auditContext === "object"
+    ? buildAuditContext(payload.auditContext as Partial<AuditContext>)
+    : buildAuditContext();
+}
+
+function getJobAuditContext(job: StoredJob): AuditContext {
+  const stored = getAuditContextFromPayload(job.payload);
+  const usageEntryId = typeof job.payload.usageEntryId === "string" ? job.payload.usageEntryId : stored.usageEntryId;
+  return buildAuditContext({
+    ...stored,
+    userId: stored.userId ?? job.requestedBy,
+    projectId: job.projectId ?? stored.projectId ?? null,
+    jobId: job.id,
+    chatSessionId: job.chatSessionId ?? stored.chatSessionId ?? null,
+    terminalSessionId: job.terminalSessionId ?? stored.terminalSessionId ?? null,
+    usageEntryId: usageEntryId ?? null,
+  });
+}
+
+async function appendJobEvent(
+  store: FlaudeStore,
+  job: StoredJob,
+  input: {
+    entityType: "chat_session" | "job" | "notification" | "terminal_session";
+    entityId: string;
+    eventType: Awaited<ReturnType<FlaudeStore["appendEvent"]>>["eventType"];
+    auditContext?: Partial<AuditContext>;
+    payload?: Record<string, unknown>;
+  },
+) {
+  return store.appendEvent({
+    workspaceId: job.workspaceId,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    eventType: input.eventType,
+    auditContext: buildAuditContext({
+      ...getJobAuditContext(job),
+      ...(input.auditContext ?? {}),
+    }),
+    payload: input.payload,
+  });
 }
 
 export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
@@ -164,10 +225,11 @@ export async function processNextJob(config: OrchestratorConfig) {
   );
 
   try {
-    await config.store.appendEvent(
+    await appendJobEvent(
+      config.store,
+      job,
       claimedFromStatus === "queued"
         ? {
-            workspaceId: job.workspaceId,
             entityType: "job",
             entityId: job.id,
             eventType: "job.started",
@@ -178,7 +240,6 @@ export async function processNextJob(config: OrchestratorConfig) {
             },
           }
         : {
-            workspaceId: job.workspaceId,
             entityType: "job",
             entityId: job.id,
             eventType: "job.updated",
@@ -220,11 +281,13 @@ export async function processNextJob(config: OrchestratorConfig) {
           job.id,
           latestJob.finishedAt ?? latestJob.updatedAt,
         );
-        await config.store.appendEvent({
-          workspaceId: job.workspaceId,
+        await appendJobEvent(config.store, job, {
           entityType: "terminal_session",
           entityId: job.terminalSessionId,
           eventType: "terminal.command_finished",
+          auditContext: {
+            terminalSessionId: job.terminalSessionId,
+          },
           payload: {
             jobId: job.id,
             status: latestJob.status,
@@ -254,22 +317,26 @@ export async function processNextJob(config: OrchestratorConfig) {
         job.id,
         completed.finishedAt ?? completed.updatedAt,
       );
-      await config.store.appendEvent({
-        workspaceId: job.workspaceId,
+      await appendJobEvent(config.store, job, {
         entityType: "terminal_session",
         entityId: job.terminalSessionId,
         eventType: "terminal.command_finished",
+        auditContext: {
+          terminalSessionId: job.terminalSessionId,
+        },
         payload: {
           jobId: job.id,
           status: completed.status,
         },
       });
       if (releasedSession) {
-        await config.store.appendEvent({
-          workspaceId: job.workspaceId,
+        await appendJobEvent(config.store, job, {
           entityType: "terminal_session",
           entityId: job.terminalSessionId,
           eventType: "terminal.session_updated",
+          auditContext: {
+            terminalSessionId: job.terminalSessionId,
+          },
           payload: {
             currentJobId: releasedSession.currentJobId,
             status: releasedSession.status,
@@ -278,8 +345,7 @@ export async function processNextJob(config: OrchestratorConfig) {
       }
     }
 
-    await config.store.appendEvent({
-      workspaceId: job.workspaceId,
+    await appendJobEvent(config.store, job, {
       entityType: "job",
       entityId: job.id,
       eventType: "job.updated",
@@ -290,8 +356,7 @@ export async function processNextJob(config: OrchestratorConfig) {
       },
     });
 
-    await config.store.appendEvent({
-      workspaceId: job.workspaceId,
+    await appendJobEvent(config.store, job, {
       entityType: "job",
       entityId: job.id,
       eventType: "job.completed",
@@ -341,11 +406,13 @@ export async function processNextJob(config: OrchestratorConfig) {
         job.id,
         failed.finishedAt ?? failed.updatedAt,
       );
-      await config.store.appendEvent({
-        workspaceId: job.workspaceId,
+      await appendJobEvent(config.store, job, {
         entityType: "terminal_session",
         entityId: job.terminalSessionId,
         eventType: "terminal.command_finished",
+        auditContext: {
+          terminalSessionId: job.terminalSessionId,
+        },
         payload: {
           code,
           jobId: job.id,
@@ -353,11 +420,13 @@ export async function processNextJob(config: OrchestratorConfig) {
         },
       });
       if (releasedSession) {
-        await config.store.appendEvent({
-          workspaceId: job.workspaceId,
+        await appendJobEvent(config.store, job, {
           entityType: "terminal_session",
           entityId: job.terminalSessionId,
           eventType: "terminal.session_updated",
+          auditContext: {
+            terminalSessionId: job.terminalSessionId,
+          },
           payload: {
             currentJobId: releasedSession.currentJobId,
             status: releasedSession.status,
@@ -366,8 +435,7 @@ export async function processNextJob(config: OrchestratorConfig) {
       }
     }
 
-    await config.store.appendEvent({
-      workspaceId: job.workspaceId,
+    await appendJobEvent(config.store, job, {
       entityType: "job",
       entityId: job.id,
       eventType: "job.updated",
@@ -379,8 +447,7 @@ export async function processNextJob(config: OrchestratorConfig) {
       },
     });
 
-    await config.store.appendEvent({
-      workspaceId: job.workspaceId,
+    await appendJobEvent(config.store, job, {
       entityType: "job",
       entityId: job.id,
       eventType: code === "policy_blocked" ? "policy.blocked" : code === "job_canceled" ? "job.canceled" : "job.failed",
@@ -396,6 +463,9 @@ export async function processNextJob(config: OrchestratorConfig) {
         score: 80,
         reason: message,
         action: "block",
+        payload: {
+          auditContext: getJobAuditContext(job),
+        },
       });
     }
 
@@ -453,11 +523,13 @@ async function handleChatJob(
     },
     config.runtimeConfig,
     async (chunk) => {
-      await config.store.appendEvent({
-        workspaceId: job.workspaceId,
+      await appendJobEvent(config.store, job, {
         entityType: "chat_session",
         entityId: chatSession.id,
         eventType: "chat.delta",
+        auditContext: {
+          chatSessionId: chatSession.id,
+        },
         payload: {
           jobId: job.id,
           delta: chunk,
@@ -477,11 +549,13 @@ async function handleChatJob(
     providerId: job.providerId,
   });
 
-  await config.store.appendEvent({
-    workspaceId: job.workspaceId,
+  await appendJobEvent(config.store, job, {
     entityType: "chat_session",
     entityId: chatSession.id,
     eventType: "chat.completed",
+    auditContext: {
+      chatSessionId: chatSession.id,
+    },
     payload: {
       jobId: job.id,
       messageId: message.id,
@@ -505,8 +579,7 @@ async function handleChatJob(
       },
     );
 
-    await config.store.appendEvent({
-      workspaceId: job.workspaceId,
+    await appendJobEvent(config.store, job, {
       entityType: "job",
       entityId: job.id,
       eventType: "usage.updated",
@@ -569,19 +642,20 @@ async function handleCommandJob(
       files,
     },
     async (line) => {
-      await config.store.appendEvent({
-        workspaceId: job.workspaceId,
+      await appendJobEvent(config.store, job, {
         entityType: "job",
         entityId: job.id,
         eventType: "run.log",
         payload: { line },
       });
       if (job.terminalSessionId) {
-        await config.store.appendEvent({
-          workspaceId: job.workspaceId,
+        await appendJobEvent(config.store, job, {
           entityType: "terminal_session",
           entityId: job.terminalSessionId,
           eventType: "terminal.output",
+          auditContext: {
+            terminalSessionId: job.terminalSessionId,
+          },
           payload: {
             jobId: job.id,
             line,
@@ -684,8 +758,7 @@ async function handleBuildJob(
           project,
           files,
           async (line) => {
-            await config.store.appendEvent({
-              workspaceId: job.workspaceId,
+            await appendJobEvent(config.store, job, {
               entityType: "job",
               entityId: job.id,
               eventType: "run.log",
@@ -700,8 +773,7 @@ async function handleBuildJob(
           project,
           files,
           async (line) => {
-            await config.store.appendEvent({
-              workspaceId: job.workspaceId,
+            await appendJobEvent(config.store, job, {
               entityType: "job",
               entityId: job.id,
               eventType: "run.log",

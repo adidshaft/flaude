@@ -63,6 +63,10 @@ The current backend evidence already covers important pieces of the runtime mode
   one-active-command enforcement
   shutdown drain
   local interpreter blocking
+  request-id surfacing on blocked-policy responses
+  usage-entry-to-job attribution and unsupported project-type routing
+- `apps/api/src/server.testing-guide.test.ts`
+  route-level event ordering and replay assertions
 - `packages/orchestrator/src/index.test.ts`
   execution policy threading
   build artifact lifecycle events
@@ -71,17 +75,20 @@ The current backend evidence already covers important pieces of the runtime mode
   leased job reclaim
   stale lease protection
   remote execution journal monotonicity
+  event audit-context round-tripping
+  replay ordering
+  concurrent append retry coverage
+  risk-event payload persistence
 
 ### Backend hardening gaps for this cycle
 
 - execution policy escape attempts beyond current command-pattern coverage
 - duplicate request and duplicate settlement races under concurrency
-- append-event ordering under concurrent writers
+- event sequencing under heavier concurrent writer pressure than the current retry-backed tests cover
 - reconnect-storm and replay-storm behavior for terminal sessions
 - cancellation races across API, worker, DB lease, and sandbox service
 - output flood and log truncation behavior at scale
-- stronger unsupported-path coverage for build/deploy routing
-- operator-facing observability and audit-event expectations
+- operator-facing observability and audit-event expectations above the current request-scoped envelope
 
 ### Required tests for phases 77 through 85
 
@@ -116,6 +123,8 @@ New backend assertions added in this pass should keep covering:
 - quota forecasting with `settled actual + pending estimate` math instead of `max(estimated, settled)` shortcuts
 - usage-ledger attribution from estimate creation through job enqueue and final settlement
 - terminal-state settlement monotonicity so late retries cannot overwrite a prior settled or reversed outcome
+- request-scoped audit context and policy metadata surviving API, worker, DB, and risk-event paths
+- event replay ordering and concurrent append retry behavior staying monotonic for covered entities
 
 ## Regression Focus
 

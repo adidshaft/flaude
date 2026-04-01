@@ -7,7 +7,7 @@ import websocket from "@fastify/websocket";
 import { jwtVerify, SignJWT } from "jose";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { remoteExecutionJournalSchema } from "@flaude/contracts";
-import type { ConversationMode, ProviderId, User } from "@flaude/contracts";
+import type { AuditContext, ConversationMode, ProviderId, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
 import { createDenyAllExecutionPolicy, sendManagedVendorExecutionInput } from "@flaude/execution";
 import {
@@ -98,6 +98,75 @@ export async function buildServer(configInput?: AppConfig) {
     await store.close();
   });
 
+  function createCorrelationId() {
+    return `corr_${randomUUID()}`;
+  }
+
+  function buildAuditContext(input: Partial<AuditContext> = {}): AuditContext {
+    return {
+      correlationId: typeof input.correlationId === "string" ? input.correlationId : null,
+      requestId: typeof input.requestId === "string" ? input.requestId : null,
+      userId: typeof input.userId === "string" ? input.userId : null,
+      projectId: typeof input.projectId === "string" ? input.projectId : null,
+      jobId: typeof input.jobId === "string" ? input.jobId : null,
+      chatSessionId: typeof input.chatSessionId === "string" ? input.chatSessionId : null,
+      terminalSessionId: typeof input.terminalSessionId === "string" ? input.terminalSessionId : null,
+      usageEntryId: typeof input.usageEntryId === "string" ? input.usageEntryId : null,
+      runtime: input.runtime && typeof input.runtime === "object" ? input.runtime : {},
+      policy: input.policy && typeof input.policy === "object" ? input.policy : {},
+    };
+  }
+
+  function getAuditContextFromPayload(payload: Record<string, unknown>): AuditContext {
+    return payload.auditContext && typeof payload.auditContext === "object"
+      ? buildAuditContext(payload.auditContext as Partial<AuditContext>)
+      : buildAuditContext();
+  }
+
+  async function appendAuditEvent(input: {
+    workspaceId: string;
+    entityType: "chat_session" | "job" | "notification" | "terminal_session";
+    entityId: string;
+    eventType: Awaited<ReturnType<typeof store.appendEvent>>["eventType"];
+    auditContext?: Partial<AuditContext>;
+    payload?: Record<string, unknown>;
+  }) {
+    return store.appendEvent({
+      workspaceId: input.workspaceId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      eventType: input.eventType,
+      auditContext: buildAuditContext(input.auditContext),
+      payload: input.payload,
+    });
+  }
+
+  async function createAuditedRiskEvent(input: {
+    workspaceId: string;
+    userId?: string | null;
+    jobId?: string | null;
+    severity: "low" | "medium" | "high" | "critical";
+    score: number;
+    reason: string;
+    action: "observe" | "step_up" | "block" | "suspend";
+    auditContext?: Partial<AuditContext>;
+    payload?: Record<string, unknown>;
+  }) {
+    return store.createRiskEvent({
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      jobId: input.jobId,
+      severity: input.severity,
+      score: input.score,
+      reason: input.reason,
+      action: input.action,
+      payload: {
+        ...(input.payload ?? {}),
+        auditContext: buildAuditContext(input.auditContext),
+      },
+    });
+  }
+
   async function signAccessToken(user: User, session: SessionLike) {
     return new SignJWT({
       did: session.deviceId,
@@ -177,6 +246,14 @@ export async function buildServer(configInput?: AppConfig) {
 
     request.authContext = { session, user };
     await store.touchSession(session.id, request.ip, request.headers["user-agent"] ?? null);
+    return request.authContext;
+  }
+
+  function authContextOrThrow(request: FastifyRequest) {
+    if (!request.authContext) {
+      throw new Error("Authentication context is unavailable.");
+    }
+
     return request.authContext;
   }
 
@@ -1247,6 +1324,7 @@ export async function buildServer(configInput?: AppConfig) {
       `chat-message:${chatSession.id}`,
       body,
       async () => {
+        const correlationId = createCorrelationId();
         const history = await store.listChatMessages(chatSession.id);
         const estimate = estimateChatRequestUsage({
           conversationMode: chatSession.conversationMode,
@@ -1292,7 +1370,7 @@ export async function buildServer(configInput?: AppConfig) {
           await store.suspendWorkspace(workspace.id);
         }
         if (risk.action === "block" || risk.action === "suspend") {
-          await store.createRiskEvent({
+          await createAuditedRiskEvent({
             action: risk.action,
             jobId: null,
             reason: risk.reasons.join(", "),
@@ -1300,6 +1378,17 @@ export async function buildServer(configInput?: AppConfig) {
             severity: risk.severity,
             userId: auth.user.id,
             workspaceId: workspace.id,
+            auditContext: {
+              correlationId,
+              requestId: request.id,
+              userId: auth.user.id,
+              projectId: chatSession.projectId ?? null,
+              chatSessionId: chatSession.id,
+              policy: {
+                decision: risk.action,
+                reason: risk.reasons.join(", "),
+              },
+            },
           });
           throwApiError(request, 403, "policy_blocked", "Prompt was blocked by risk controls.", risk);
         }
@@ -1335,7 +1424,15 @@ export async function buildServer(configInput?: AppConfig) {
             chatSessionId: chatSession.id,
             idempotencyKey: getIdempotencyKey(request),
             modelId: chatSession.modelId,
-            payload: {
+          payload: {
+              auditContext: buildAuditContext({
+                correlationId,
+                requestId: request.id,
+                userId: auth.user.id,
+                projectId: chatSession.projectId ?? null,
+                chatSessionId: chatSession.id,
+                usageEntryId: usageEntry.id,
+              }),
               conversationMode: chatSession.conversationMode,
               prompt: content,
               usageEntryId: usageEntry.id,
@@ -1352,11 +1449,12 @@ export async function buildServer(configInput?: AppConfig) {
         }
         await store.attachUsageEntryToJob(usageEntry.id, job.id);
 
-        await store.appendEvent({
+        await appendAuditEvent({
           workspaceId: workspace.id,
           entityId: job.id,
           entityType: "job",
           eventType: "job.queued",
+          auditContext: getAuditContextFromPayload(job.payload),
           payload: {
             type: job.type,
           },
@@ -1419,11 +1517,18 @@ export async function buildServer(configInput?: AppConfig) {
           workspaceId,
         });
 
-        await store.appendEvent({
+        await appendAuditEvent({
           workspaceId,
           entityId: terminalSession.id,
           entityType: "terminal_session",
           eventType: "terminal.session_created",
+          auditContext: {
+            correlationId: createCorrelationId(),
+            requestId: request.id,
+            userId: authContextOrThrow(request).user.id,
+            projectId: terminalSession.projectId,
+            terminalSessionId: terminalSession.id,
+          },
           payload: {
             projectId: terminalSession.projectId,
             status: terminalSession.status,
@@ -1501,11 +1606,18 @@ export async function buildServer(configInput?: AppConfig) {
       throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
     }
 
-    await store.appendEvent({
+    await appendAuditEvent({
       workspaceId: updated.workspaceId,
       entityId: updated.id,
       entityType: "terminal_session",
       eventType: "terminal.session_updated",
+      auditContext: {
+        correlationId: createCorrelationId(),
+        requestId: request.id,
+        userId: authContextOrThrow(request).user.id,
+        projectId: updated.projectId,
+        terminalSessionId: updated.id,
+      },
       payload: {
         projectId: updated.projectId,
         status: updated.status,
@@ -1542,11 +1654,18 @@ export async function buildServer(configInput?: AppConfig) {
       throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
     }
 
-    await store.appendEvent({
+    await appendAuditEvent({
       workspaceId: archived.workspaceId,
       entityId: archived.id,
       entityType: "terminal_session",
       eventType: "terminal.session_updated",
+      auditContext: {
+        correlationId: createCorrelationId(),
+        requestId: request.id,
+        userId: authContextOrThrow(request).user.id,
+        projectId: archived.projectId,
+        terminalSessionId: archived.id,
+      },
       payload: {
         status: archived.status,
       },
@@ -1557,6 +1676,7 @@ export async function buildServer(configInput?: AppConfig) {
 
   app.post("/v1/terminal/sessions/:id/commands", async (request) => {
     const auth = await authenticate(request);
+    const correlationId = createCorrelationId();
     const terminalSession = await store.getTerminalSession(getRouteParam(request, "id"));
     if (!terminalSession) {
       throwApiError(request, 404, "terminal_session_not_found", "Terminal session does not exist.");
@@ -1581,13 +1701,24 @@ export async function buildServer(configInput?: AppConfig) {
 
     const classification = classifyCommand(command, getCommandClassificationOptions());
     if (!classification.allowed) {
-      await store.createRiskEvent({
+      await createAuditedRiskEvent({
         action: "block",
         reason: classification.reason ?? "Command blocked.",
         score: 90,
         severity: "high",
         userId: auth.user.id,
         workspaceId: terminalSession.workspaceId,
+        auditContext: {
+          correlationId,
+          requestId: request.id,
+          userId: auth.user.id,
+          projectId: requestedProjectId ?? null,
+          terminalSessionId: terminalSession.id,
+          policy: {
+            decision: "blocked",
+            reason: classification.reason ?? "Command blocked.",
+          },
+        },
       });
       throwApiError(request, 403, "policy_blocked", classification.reason ?? "Command blocked.");
     }
@@ -1632,6 +1763,7 @@ export async function buildServer(configInput?: AppConfig) {
             },
             category: "run",
             command,
+            correlationId,
             jobId: reservedJobId,
             request,
             terminalSessionId: terminalSession.id,
@@ -1649,11 +1781,15 @@ export async function buildServer(configInput?: AppConfig) {
           throw error;
         }
 
-        await store.appendEvent({
+        await appendAuditEvent({
           workspaceId: terminalSession.workspaceId,
           entityId: terminalSession.id,
           entityType: "terminal_session",
           eventType: "terminal.command_accepted",
+          auditContext: {
+            ...getAuditContextFromPayload(jobResponse.job.payload),
+            terminalSessionId: terminalSession.id,
+          },
           payload: {
             command,
             jobId: reservedJobId,
@@ -1689,6 +1825,7 @@ export async function buildServer(configInput?: AppConfig) {
 
   app.post("/v1/runs", async (request) => {
     const auth = await authenticate(request);
+    const correlationId = createCorrelationId();
     const body = parseBody(request.body, {
       command: "command",
       projectId: "projectId",
@@ -1700,13 +1837,23 @@ export async function buildServer(configInput?: AppConfig) {
     const command = String(body.command);
     const classification = classifyCommand(command, getCommandClassificationOptions());
     if (!classification.allowed) {
-      await store.createRiskEvent({
+      await createAuditedRiskEvent({
         action: "block",
         reason: classification.reason ?? "Command blocked.",
         score: 90,
         severity: "high",
         userId: auth.user.id,
         workspaceId,
+        auditContext: {
+          correlationId,
+          requestId: request.id,
+          userId: auth.user.id,
+          projectId: typeof body.projectId === "string" ? String(body.projectId) : null,
+          policy: {
+            decision: "blocked",
+            reason: classification.reason ?? "Command blocked.",
+          },
+        },
       });
       throwApiError(request, 403, "policy_blocked", classification.reason ?? "Command blocked.");
     }
@@ -1720,6 +1867,7 @@ export async function buildServer(configInput?: AppConfig) {
       body,
       category: "run",
       command,
+      correlationId,
       request,
       type: "sandbox_command",
       workspaceId,
@@ -1815,33 +1963,46 @@ export async function buildServer(configInput?: AppConfig) {
             updatedAt: updated?.finishedAt ?? updated?.updatedAt,
           })
         : null;
+      const auditContext = getAuditContextFromPayload(job.payload);
       if (job.terminalSessionId) {
-        await store.appendEvent({
+        await appendAuditEvent({
           workspaceId: job.workspaceId,
           entityId: job.terminalSessionId,
           entityType: "terminal_session",
           eventType: "terminal.cancel_requested",
+          auditContext: {
+            ...auditContext,
+            terminalSessionId: job.terminalSessionId,
+          },
           payload: {
             jobId: job.id,
             status: "canceled",
           },
         });
-        await store.appendEvent({
+        await appendAuditEvent({
           workspaceId: job.workspaceId,
           entityId: job.terminalSessionId,
           entityType: "terminal_session",
           eventType: "terminal.command_finished",
+          auditContext: {
+            ...auditContext,
+            terminalSessionId: job.terminalSessionId,
+          },
           payload: {
             jobId: job.id,
             status: "canceled",
           },
         });
         if (releasedSession) {
-          await store.appendEvent({
+          await appendAuditEvent({
             workspaceId: job.workspaceId,
             entityId: job.terminalSessionId,
             entityType: "terminal_session",
             eventType: "terminal.session_updated",
+            auditContext: {
+              ...auditContext,
+              terminalSessionId: job.terminalSessionId,
+            },
             payload: {
               currentJobId: releasedSession.currentJobId,
               status: releasedSession.status,
@@ -1849,18 +2010,20 @@ export async function buildServer(configInput?: AppConfig) {
           });
         }
       }
-      await store.appendEvent({
+      await appendAuditEvent({
         workspaceId: job.workspaceId,
         entityId: job.id,
         entityType: "job",
         eventType: "job.updated",
+        auditContext,
         payload: { status: "canceled" },
       });
-      await store.appendEvent({
+      await appendAuditEvent({
         workspaceId: job.workspaceId,
         entityId: job.id,
         entityType: "job",
         eventType: "job.canceled",
+        auditContext,
         payload: { status: "canceled" },
       });
       return { job: updated };
@@ -1906,11 +2069,13 @@ export async function buildServer(configInput?: AppConfig) {
           : {}),
       },
     });
-    await store.appendEvent({
+    const auditContext = getAuditContextFromPayload(job.payload);
+    await appendAuditEvent({
       workspaceId: job.workspaceId,
       entityId: job.id,
       entityType: "job",
       eventType: "job.cancel_requested",
+      auditContext,
       payload: {
         cancelRequested: true,
         cancelRequestedAt,
@@ -1918,11 +2083,15 @@ export async function buildServer(configInput?: AppConfig) {
       },
     });
     if (job.terminalSessionId) {
-      await store.appendEvent({
+      await appendAuditEvent({
         workspaceId: job.workspaceId,
         entityId: job.terminalSessionId,
         entityType: "terminal_session",
         eventType: "terminal.cancel_requested",
+        auditContext: {
+          ...auditContext,
+          terminalSessionId: job.terminalSessionId,
+        },
         payload: {
           cancelRequestedAt,
           jobId: job.id,
@@ -2007,11 +2176,15 @@ export async function buildServer(configInput?: AppConfig) {
         );
 
         if (job.terminalSessionId) {
-          await store.appendEvent({
+          await appendAuditEvent({
             workspaceId: job.workspaceId,
             entityId: job.terminalSessionId,
             entityType: "terminal_session",
             eventType: "terminal.input_sent",
+            auditContext: {
+              ...getAuditContextFromPayload(job.payload),
+              terminalSessionId: job.terminalSessionId,
+            },
             payload: {
               appendedNewline: appendNewline,
               inputBytes: Buffer.byteLength(inputText, "utf8"),
@@ -2427,25 +2600,44 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     if (statusCandidate && statusCandidate !== workspace.status) {
+      const correlationId = createCorrelationId();
       if (statusCandidate === "suspended") {
         await store.suspendWorkspace(workspaceId);
-        await store.createRiskEvent({
+        await createAuditedRiskEvent({
           action: "suspend",
           reason: "Workspace suspended by admin patch.",
           score: 100,
           severity: "critical",
           userId: auth.user.id,
           workspaceId,
+          auditContext: {
+            correlationId,
+            requestId: request.id,
+            userId: auth.user.id,
+            policy: {
+              decision: "suspend",
+              reason: "Workspace suspended by admin patch.",
+            },
+          },
         });
       } else {
         await store.activateWorkspace(workspaceId);
-        await store.createRiskEvent({
+        await createAuditedRiskEvent({
           action: "observe",
           reason: "Workspace reactivated by admin patch.",
           score: 10,
           severity: "low",
           userId: auth.user.id,
           workspaceId,
+          auditContext: {
+            correlationId,
+            requestId: request.id,
+            userId: auth.user.id,
+            policy: {
+              decision: "observe",
+              reason: "Workspace reactivated by admin patch.",
+            },
+          },
         });
       }
 
@@ -2481,14 +2673,24 @@ export async function buildServer(configInput?: AppConfig) {
     const { auth } = await requireWorkspaceAdmin(request, getRouteParam(request, "id"));
     ensureStepUp(request);
     const workspaceId = getRouteParam(request, "id");
+    const correlationId = createCorrelationId();
     await store.suspendWorkspace(workspaceId);
-    await store.createRiskEvent({
+    await createAuditedRiskEvent({
       action: "suspend",
       reason: "Workspace suspended by operator.",
       score: 100,
       severity: "critical",
       userId: auth.user.id,
       workspaceId,
+      auditContext: {
+        correlationId,
+        requestId: request.id,
+        userId: auth.user.id,
+        policy: {
+          decision: "suspend",
+          reason: "Workspace suspended by operator.",
+        },
+      },
     });
     return { ok: true };
   });
@@ -2585,6 +2787,7 @@ export async function buildServer(configInput?: AppConfig) {
     body: Record<string, unknown>;
     category: "run" | "build" | "deploy";
     command?: string;
+    correlationId?: string;
     jobId?: string;
     request: FastifyRequest;
     terminalSessionId?: string | null;
@@ -2596,6 +2799,7 @@ export async function buildServer(configInput?: AppConfig) {
       `job:${input.workspaceId}:${input.type}`,
       input.body,
       async () => {
+        const correlationId = input.correlationId ?? createCorrelationId();
         const usageSummary = await store.getUsageSummary(input.workspaceId);
         if (!usageSummary) {
           throwApiError(input.request, 500, "usage_missing", "Usage summary could not be computed.");
@@ -2668,13 +2872,24 @@ export async function buildServer(configInput?: AppConfig) {
           await store.suspendWorkspace(input.workspaceId);
         }
         if (risk.action === "block" || risk.action === "suspend") {
-          await store.createRiskEvent({
+          await createAuditedRiskEvent({
             action: risk.action,
             reason: risk.reasons.join(", "),
             score: risk.score,
             severity: risk.severity,
             userId: input.auth.user.id,
             workspaceId: input.workspaceId,
+            auditContext: {
+              correlationId,
+              requestId: input.request.id,
+              userId: input.auth.user.id,
+              projectId: scopedProject?.id ?? null,
+              terminalSessionId: input.terminalSessionId ?? null,
+              policy: {
+                decision: risk.action,
+                reason: risk.reasons.join(", "),
+              },
+            },
           });
           throwApiError(input.request, 403, "policy_blocked", "Action blocked by risk controls.", risk);
         }
@@ -2704,6 +2919,21 @@ export async function buildServer(configInput?: AppConfig) {
             id: input.jobId,
             idempotencyKey: getIdempotencyKey(input.request),
             payload: {
+              auditContext: buildAuditContext({
+                correlationId,
+                requestId: input.request.id,
+                userId: input.auth.user.id,
+                projectId: scopedProject?.id ?? null,
+                terminalSessionId: input.terminalSessionId ?? null,
+                usageEntryId: usageEntry.id,
+                policy:
+                  executionPolicy
+                    ? {
+                        decision: "allowed",
+                        reason: executionPolicy.egress.reason,
+                      }
+                    : {},
+              }),
               ...(executionPolicy ? { executionPolicy } : {}),
               usageEntryId: usageEntry.id,
             },
@@ -2719,11 +2949,12 @@ export async function buildServer(configInput?: AppConfig) {
         }
         await store.attachUsageEntryToJob(usageEntry.id, job.id);
 
-        await store.appendEvent({
+        await appendAuditEvent({
           workspaceId: input.workspaceId,
           entityId: job.id,
           entityType: "job",
           eventType: "job.queued",
+          auditContext: getAuditContextFromPayload(job.payload),
           payload: {
             type: job.type,
           },

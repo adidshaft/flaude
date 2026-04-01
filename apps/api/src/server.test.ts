@@ -166,7 +166,7 @@ describe("Flaude API", () => {
     });
     expect(terminalEventsResponse.statusCode).toBe(200);
     const terminalEventsBody = terminalEventsResponse.json() as {
-      events: Array<{ eventType: string }>;
+      events: Array<{ auditContext: Record<string, unknown>; eventType: string }>;
       jobs: Array<{ id: string }>;
       terminalSession: { id: string };
     };
@@ -598,6 +598,7 @@ describe("Flaude API", () => {
     expect(blockedResponse.json()).toMatchObject({
       error: {
         code: "policy_blocked",
+        requestId: expect.any(String),
       },
     });
   });

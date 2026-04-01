@@ -249,13 +249,16 @@ describe("Flaude testing guide backend coverage", () => {
     });
     expect(runEventsResponse.statusCode).toBe(200);
     const runEventsBody = runEventsResponse.json() as {
-      events: Array<{ eventType: string; payload: Record<string, unknown> }>;
+      events: Array<{ auditContext: Record<string, unknown>; eventType: string; payload: Record<string, unknown>; seq: number }>;
     };
     expect(runEventsBody.events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ eventType: "job.started" }),
         expect.objectContaining({ eventType: "job.completed" }),
       ]),
+    );
+    expect(runEventsBody.events.map((event) => event.seq)).toEqual(
+      [...runEventsBody.events.map((event) => event.seq)].sort((left, right) => left - right),
     );
     expect(
       runEventsBody.events.some(
@@ -265,7 +268,6 @@ describe("Flaude testing guide backend coverage", () => {
           event.payload.line.length > 0,
       ),
     ).toBe(true);
-
     const jobsResponse = await app.inject({
       headers,
       method: "GET",

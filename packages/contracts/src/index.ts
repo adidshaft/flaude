@@ -285,6 +285,20 @@ export const jobSchema = z.object({
 });
 export type Job = z.infer<typeof jobSchema>;
 
+export const auditContextSchema = z.object({
+  correlationId: z.string().nullable().default(null),
+  requestId: z.string().nullable().default(null),
+  userId: z.string().nullable().default(null),
+  projectId: z.string().nullable().default(null),
+  jobId: z.string().nullable().default(null),
+  chatSessionId: z.string().nullable().default(null),
+  terminalSessionId: z.string().nullable().default(null),
+  usageEntryId: z.string().nullable().default(null),
+  runtime: z.record(z.string(), z.any()).default({}),
+  policy: z.record(z.string(), z.any()).default({}),
+});
+export type AuditContext = z.infer<typeof auditContextSchema>;
+
 export const streamEventSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
@@ -293,6 +307,7 @@ export const streamEventSchema = z.object({
   seq: z.number().int().nonnegative(),
   eventType: eventTypeSchema,
   createdAt: z.string(),
+  auditContext: auditContextSchema.default(() => auditContextSchema.parse({})),
   payload: z.record(z.string(), z.any()).default({}),
 });
 export type StreamEvent = z.infer<typeof streamEventSchema>;
@@ -440,6 +455,7 @@ export const riskEventSchema = z.object({
   resolvedByUserId: z.string().nullable(),
   resolutionNote: z.string().nullable(),
   createdAt: z.string(),
+  payload: z.record(z.string(), z.any()).default({}),
 });
 export type RiskEvent = z.infer<typeof riskEventSchema>;
 

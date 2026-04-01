@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { Pool } from "pg";
 import type {
+  AuditContext,
   ApprovalState,
   ChatMessage,
   ChatSession,
@@ -332,6 +333,7 @@ type AppendEventInput = {
   entityType: StreamEvent["entityType"];
   entityId: string;
   eventType: StreamEvent["eventType"];
+  auditContext?: AuditContext;
   payload?: JsonRecord;
 };
 
@@ -519,6 +521,30 @@ function parseJson<T>(value: unknown, fallback: T): T {
 
 function stringifyJson(value: unknown) {
   return JSON.stringify(value ?? {});
+}
+
+function isUniqueConstraintError(error: unknown) {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
+  const candidate = error as { code?: string; message?: string };
+  return candidate.code === "23505" || candidate.message?.toLowerCase().includes("unique constraint") === true;
+}
+
+function emptyAuditContext(): AuditContext {
+  return {
+    correlationId: null,
+    requestId: null,
+    userId: null,
+    projectId: null,
+    jobId: null,
+    chatSessionId: null,
+    terminalSessionId: null,
+    usageEntryId: null,
+    runtime: {},
+    policy: {},
+  };
 }
 
 export function isPostgresDatabaseUrl(value: string) {
@@ -727,12 +753,16 @@ export class FlaudeStore {
         entity_id text not null,
         seq integer not null,
         event_type text not null,
+        audit_context jsonb not null default '{}'::jsonb,
         payload jsonb not null default '{}'::jsonb,
         created_at text not null,
         unique(entity_type, entity_id, seq)
       );
 
+      alter table events add column if not exists audit_context jsonb not null default '{}'::jsonb;
+
       create index if not exists idx_events_entity on events(entity_type, entity_id, seq);
+      create index if not exists idx_events_workspace_created_at on events(workspace_id, created_at);
 
       create table if not exists usage_entries (
         id text primary key,
@@ -2137,40 +2167,55 @@ export class FlaudeStore {
   }
 
   async appendEvent(input: AppendEventInput) {
-    const seqResult = await this.db.query<{ seq: number }>(
-      `select coalesce(max(seq), -1)::int + 1 as seq
-         from events
-        where entity_type = $1 and entity_id = $2`,
-      [input.entityType, input.entityId],
-    );
-    const seq = seqResult.rows[0]?.seq ?? 0;
-    const event: StreamEvent = {
-      id: `event_${randomUUID()}`,
-      workspaceId: input.workspaceId,
-      entityType: input.entityType,
-      entityId: input.entityId,
-      seq,
-      eventType: input.eventType,
-      createdAt: nowIso(),
-      payload: input.payload ?? {},
-    };
+    const maxAttempts = 32;
 
-    await this.db.query(
-      `insert into events (id, workspace_id, entity_type, entity_id, seq, event_type, payload, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
-      [
-        event.id,
-        event.workspaceId,
-        event.entityType,
-        event.entityId,
-        event.seq,
-        event.eventType,
-        stringifyJson(event.payload),
-        event.createdAt,
-      ],
-    );
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const seqResult = await this.db.query<{ seq: number }>(
+        `select coalesce(max(seq), -1)::int + 1 as seq
+           from events
+          where entity_type = $1 and entity_id = $2`,
+        [input.entityType, input.entityId],
+      );
+      const seq = seqResult.rows[0]?.seq ?? 0;
+      const event: StreamEvent = {
+        id: `event_${randomUUID()}`,
+        workspaceId: input.workspaceId,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        seq,
+        eventType: input.eventType,
+        createdAt: nowIso(),
+        auditContext: input.auditContext ?? emptyAuditContext(),
+        payload: input.payload ?? {},
+      };
 
-    return event;
+      try {
+        await this.db.query(
+          `insert into events (id, workspace_id, entity_type, entity_id, seq, event_type, audit_context, payload, created_at)
+           values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9)`,
+          [
+            event.id,
+            event.workspaceId,
+            event.entityType,
+            event.entityId,
+            event.seq,
+            event.eventType,
+            stringifyJson(event.auditContext),
+            stringifyJson(event.payload),
+            event.createdAt,
+          ],
+        );
+
+        return event;
+      } catch (error) {
+        if (!isUniqueConstraintError(error) || attempt === maxAttempts - 1) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    }
+
+    throw new Error("Event append exhausted retry budget.");
   }
 
   async listEvents(entityType: StreamEvent["entityType"], entityId: string, afterSeq = -1) {
@@ -2181,6 +2226,7 @@ export class FlaudeStore {
       entity_id: string;
       seq: number;
       event_type: StreamEvent["eventType"];
+      audit_context: unknown;
       payload: unknown;
       created_at: string;
     }>(
@@ -2200,6 +2246,7 @@ export class FlaudeStore {
       seq: row.seq,
       eventType: row.event_type,
       createdAt: row.created_at,
+      auditContext: parseJson(row.audit_context, emptyAuditContext()),
       payload: parseJson(row.payload, {}),
     }));
   }
@@ -3305,6 +3352,7 @@ export class FlaudeStore {
       action: input.action,
       status: "open",
       createdAt: nowIso(),
+      payload: input.payload ?? {},
     };
 
     await this.db.query(
@@ -3331,7 +3379,7 @@ export class FlaudeStore {
         riskEvent.resolvedByUserId,
         riskEvent.resolutionNote,
         riskEvent.createdAt,
-        stringifyJson(input.payload ?? {}),
+        stringifyJson(riskEvent.payload),
       ],
     );
 
@@ -3355,6 +3403,7 @@ export class FlaudeStore {
       resolved_by_user_id: string | null;
       resolution_note: string | null;
       created_at: string;
+      payload: unknown;
     }>(`select * from risk_events where id = $1 limit 1`, [id]);
 
     return result.rows[0] ? this.mapRiskEvent(result.rows[0]) : null;
@@ -3378,6 +3427,7 @@ export class FlaudeStore {
       resolved_by_user_id: string | null;
       resolution_note: string | null;
       created_at: string;
+      payload: unknown;
     }>(
        `update risk_events
           set status = 'acknowledged',
@@ -3414,6 +3464,7 @@ export class FlaudeStore {
       resolved_by_user_id: string | null;
       resolution_note: string | null;
       created_at: string;
+      payload: unknown;
     }>(
       `update risk_events
          set status = 'resolved',
@@ -3459,6 +3510,7 @@ export class FlaudeStore {
           resolved_by_user_id: string | null;
           resolution_note: string | null;
           created_at: string;
+          payload: unknown;
         }>(
           status === "active" && limit
             ? `select * from risk_events where workspace_id = $1 and status <> 'resolved' order by created_at desc limit $2`
@@ -3499,6 +3551,7 @@ export class FlaudeStore {
           resolved_by_user_id: string | null;
           resolution_note: string | null;
           created_at: string;
+          payload: unknown;
         }>(
           status === "active"
             ? `select * from risk_events where status <> 'resolved' order by created_at desc limit $1`
@@ -3527,6 +3580,7 @@ export class FlaudeStore {
     resolved_by_user_id: string | null;
     resolution_note: string | null;
     created_at: string;
+    payload: unknown;
   }): RiskEvent {
     return {
       acknowledgedAt: row.acknowledged_at,
@@ -3542,6 +3596,7 @@ export class FlaudeStore {
       score: row.score,
       severity: row.severity,
       status: row.status,
+      payload: parseJson(row.payload, {}),
       userId: row.user_id,
       workspaceId: row.workspace_id,
     };

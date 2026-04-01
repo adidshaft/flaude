@@ -555,6 +555,24 @@ describe("@flaude/db risk events", () => {
         userId: owner.id,
         workspaceId: workspace.id,
       });
+      const audited = await store.createRiskEvent({
+        action: "suspend",
+        payload: {
+          auditContext: {
+            correlationId: "corr_risk_1",
+            policy: {
+              decision: "suspend",
+            },
+            requestId: "req_risk_1",
+            userId: operator.id,
+          },
+        },
+        reason: "Operator suspended workspace during audit.",
+        score: 100,
+        severity: "critical",
+        userId: operator.id,
+        workspaceId: workspace.id,
+      });
 
       const bounded = await store.listRiskEvents(workspace.id, { limit: 1 });
       expect(bounded).toHaveLength(1);
@@ -592,6 +610,18 @@ describe("@flaude/db risk events", () => {
         status: "resolved",
       });
 
+      const auditedFetched = await store.getRiskEventById(audited.id);
+      expect(auditedFetched?.payload).toMatchObject({
+        auditContext: {
+          correlationId: "corr_risk_1",
+          policy: {
+            decision: "suspend",
+          },
+          requestId: "req_risk_1",
+          userId: operator.id,
+        },
+      });
+
       const history = await store.listRiskEvents(workspace.id, { limit: 10 });
       expect(history.find((event) => event.id === first.id)).toMatchObject({
         status: "resolved",
@@ -599,12 +629,18 @@ describe("@flaude/db risk events", () => {
       expect(history.find((event) => event.id === second.id)).toMatchObject({
         status: "open",
       });
+      expect(history.find((event) => event.id === audited.id)?.payload).toMatchObject({
+        auditContext: {
+          correlationId: "corr_risk_1",
+          requestId: "req_risk_1",
+        },
+      });
 
       const activeOnly = await store.listRiskEvents(workspace.id, {
         limit: 10,
         status: "active",
       });
-      expect(activeOnly.map((event) => event.id)).toEqual([second.id]);
+      expect(activeOnly.map((event) => event.id)).toEqual([audited.id, second.id]);
 
       const resolvedOnly = await store.listRiskEvents(workspace.id, {
         limit: 10,
@@ -951,6 +987,155 @@ describe("@flaude/db usage aggregation", () => {
         settledEstimateTokens: 120,
         settledTokens: 120,
       });
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("@flaude/db event streams", () => {
+  it("keeps event sequences monotonic and replays them in order", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-events-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "events@example.com",
+        name: "Events",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Events Workspace",
+        ownerUserId: user.id,
+      });
+      const job = await store.createJob({
+        idempotencyKey: "events-job-1",
+        requestedBy: user.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+
+      const first = await store.appendEvent({
+        auditContext: {
+          correlationId: "corr_events_1",
+          chatSessionId: null,
+          jobId: job.id,
+          policy: {},
+          projectId: null,
+          requestId: "req_events_1",
+          runtime: {
+            adapterKind: "local_process",
+          },
+          terminalSessionId: null,
+          usageEntryId: null,
+          userId: user.id,
+        },
+        entityId: job.id,
+        entityType: "job",
+        eventType: "job.started",
+        payload: { phase: "started" },
+        workspaceId: workspace.id,
+      });
+      const second = await store.appendEvent({
+        entityId: job.id,
+        entityType: "job",
+        eventType: "job.updated",
+        payload: { phase: "updated" },
+        workspaceId: workspace.id,
+      });
+      const third = await store.appendEvent({
+        entityId: job.id,
+        entityType: "job",
+        eventType: "job.completed",
+        payload: { phase: "completed" },
+        workspaceId: workspace.id,
+      });
+
+      const ordered = await store.listEvents("job", job.id);
+      expect(ordered.map((event) => event.seq)).toEqual([first.seq, second.seq, third.seq]);
+      expect(ordered.map((event) => event.eventType)).toEqual([
+        "job.started",
+        "job.updated",
+        "job.completed",
+      ]);
+      expect(ordered[0]?.auditContext).toMatchObject({
+        correlationId: "corr_events_1",
+        jobId: job.id,
+        requestId: "req_events_1",
+        runtime: {
+          adapterKind: "local_process",
+        },
+        userId: user.id,
+      });
+
+      const replay = await store.listEvents("job", job.id, first.seq);
+      expect(replay.map((event) => event.eventType)).toEqual(["job.updated", "job.completed"]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("retries concurrent event appends and preserves a complete ordered stream", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-events-concurrency-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "events-concurrency@example.com",
+        name: "Events Concurrency",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Events Workspace",
+        ownerUserId: user.id,
+      });
+      const job = await store.createJob({
+        idempotencyKey: "events-job-concurrency-1",
+        requestedBy: user.id,
+        type: "sandbox_command",
+        workspaceId: workspace.id,
+      });
+
+      await Promise.all(
+        Array.from({ length: 12 }, (_, index) =>
+          store.appendEvent({
+            auditContext: {
+              correlationId: "corr_events_concurrent",
+              chatSessionId: null,
+              jobId: job.id,
+              policy: {},
+              projectId: null,
+              requestId: `req_events_${index}`,
+              runtime: {},
+              terminalSessionId: null,
+              usageEntryId: null,
+              userId: user.id,
+            },
+            entityId: job.id,
+            entityType: "job",
+            eventType: "run.log",
+            payload: { line: `line-${index}` },
+            workspaceId: workspace.id,
+          }),
+        ),
+      );
+
+      const ordered = await store.listEvents("job", job.id);
+      expect(ordered).toHaveLength(12);
+      expect(ordered.map((event) => event.seq)).toEqual(Array.from({ length: 12 }, (_, index) => index));
+      expect(
+        new Set(ordered.map((event) => (event.payload as { line?: string }).line).filter((value): value is string => typeof value === "string"))
+          .size,
+      ).toBe(12);
+      expect(
+        new Set(
+          ordered
+            .map((event) => event.auditContext.requestId)
+            .filter((value): value is string => typeof value === "string"),
+        ).size,
+      ).toBe(12);
     } finally {
       await store.close();
     }

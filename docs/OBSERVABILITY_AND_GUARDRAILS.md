@@ -10,8 +10,10 @@
 ### Structured events
 
 - jobs, chat sessions, and terminal sessions emit events through `packages/db/src/index.ts#appendEvent`
-- orchestrator emits job, terminal, policy, and usage events in `packages/orchestrator/src/index.ts`
-- API emits queueing, cancel, input, and terminal-session lifecycle events in `apps/api/src/server.ts`
+- `packages/contracts/src/index.ts` defines one `auditContext` envelope for request, project, job, session, usage, runtime, and policy metadata
+- orchestrator emits job, terminal, policy, and usage events in `packages/orchestrator/src/index.ts` using the same audit envelope
+- API emits queueing, cancel, input, terminal-session lifecycle, and admin-control events in `apps/api/src/server.ts` using the same audit envelope
+- risk events now preserve structured payloads, including audit context, instead of discarding that data on readback
 
 ### Guardrails
 
@@ -28,13 +30,15 @@
 Operators can usually answer:
 
 - which workspace
+- which request
 - which job
 - which terminal session
+- which project
 - rough execution posture
 
 Operators cannot yet answer cleanly enough:
 
-- the full decision chain from request to policy classification to runtime path to cost settlement
+- the full decision chain across request to policy classification to runtime path to cost settlement without manually stitching together multiple entities
 - which failures were due to policy, runtime health, sandbox health, or ledger race without correlating multiple stores manually
 - how repeated duplicate attempts or output floods behaved over time without deeper aggregate signals
 
@@ -44,15 +48,16 @@ Operators cannot yet answer cleanly enough:
 - enqueue failures now reverse provisional usage entries, and queued jobs now attach usage entries back to concrete job ids for auditability
 - concurrency is still not backed by a strict reservation lock, so bursty parallel requests can remain optimistic until a stronger ledger primitive lands
 
-### Event model is useful but thin
+### Event model is richer but still incomplete
 
-- there is no explicit cross-cutting correlation id separate from entity ids
-- policy denials and execution posture are not yet normalized into one audit schema
-- event sequence allocation uses `max(seq)+1`, which deserves harder scrutiny under concurrent append pressure
+- request-scoped `requestId` and normalized `auditContext` now exist across chat, terminal, job, and risk-event paths
+- single-request and single-entity reconstruction is much better than it was before this pass
+- event sequence allocation still uses `max(seq)+1`, now guarded by retry-on-conflict and tests, but it still deserves a stronger allocator under heavy concurrent pressure
+- there is still no single operator query surface that reconstructs one incident across workspace, project, session, job, risk, and usage entities
 
 ## Immediate Hardening Targets
 
-1. add stronger correlation fields across workspace, project, session, job, runtime path, and policy result
-2. make policy decisions and executor posture visible in audit events, not only inferred from payloads
-3. strengthen ledger and budget observability around estimate, reserve, settle, reverse, and duplicate paths
-4. add abuse-focused tests for blocked-command loops, reconnect storms, and output floods
+1. build operator-facing timeline and filtering views on top of the new audit envelope
+2. strengthen ledger and budget observability around estimate, reserve, settle, reverse, and duplicate paths
+3. add abuse-focused tests for blocked-command loops, reconnect storms, and output floods
+4. replace retry-based event sequencing with a stronger allocator if concurrent write pressure grows

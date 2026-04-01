@@ -11,7 +11,7 @@ It exists to close backend reality gaps that still sit behind the current mobile
 - project-aware execution context that is real per job but not yet fully durable as a runtime contract
 - build/deploy capability that is honest but still narrow
 - budget and cost controls that share one pricing registry but still need stronger race handling
-- observability that records events but is not yet rich enough for operator-grade reconstruction
+- observability that now records request-scoped audit context and event replay truth, but is not yet rich enough for operator-grade reconstruction
 
 ## Baseline Assessment
 
@@ -48,13 +48,13 @@ Everything else must be treated as narrowed execution with app-level command pol
 | Project-aware runtime context | narrowed | project files and working directory are materialized per job, but there is still no durable mutable cwd contract |
 | Build/deploy capability | narrowed | truthful and routed by project type, but still only supports preview/package artifact flows |
 | Budgets/cost controls | narrowed | pricing is unified, but budget reservation and settlement are not yet transaction-hard under concurrency |
-| Observability/operator confidence | narrowed | events and health exist, but correlation, policy visibility, and operator reconstruction are still beta-grade |
+| Observability/operator confidence | narrowed | events, risk payloads, and request-scoped audit context now exist, but cross-surface correlation and operator reconstruction are still beta-grade |
 
 ## Phase Plan
 
 ### Phase 76: Backend hardening audit and closure matrix
 
-Status: in progress
+Status: completed
 
 Deliverables:
 
@@ -82,6 +82,8 @@ Focus:
 
 ### Phase 79: Project-aware runtime context
 
+Status: completed in narrowed form
+
 Focus:
 
 - make project root and execution context first-class in backend payloads
@@ -89,6 +91,8 @@ Focus:
 - improve attribution from job to project root and file set
 
 ### Phase 80: Build/deploy capability model hardening
+
+Status: completed in narrowed form
 
 Focus:
 
@@ -106,12 +110,16 @@ Focus:
 
 ### Phase 82: Observability and audit trail improvements
 
+Status: completed in narrowed form
+
 Focus:
 
 - add stronger correlation across workspace, project, thread, session, job, runtime, and policy decision
 - make denials and failures operator-traceable
 
 ### Phase 83: Abuse, chaos, and failure-mode testing
+
+Status: in progress
 
 Focus:
 
@@ -125,6 +133,8 @@ Focus:
 
 ### Phase 84: Runtime and screen-contract cleanup
 
+Status: completed in narrowed form
+
 Focus:
 
 - normalize runtime payloads
@@ -132,6 +142,8 @@ Focus:
 - make status enums easier to reason about
 
 ### Phase 85: Production-leaning closure audit
+
+Status: in progress
 
 Focus:
 

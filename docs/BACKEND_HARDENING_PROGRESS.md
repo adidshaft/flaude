@@ -2,7 +2,7 @@
 
 ## Baseline
 
-Status: phases 76 through 85 are open; this document starts from the repo state on 2026-04-01 before backend hardening changes for this cycle land
+Status: phases 76 through 80 are materially landed in the repo, phase 81 is narrowed but not race-hard, and phases 82 through 85 are now partly implemented but still open on operator tooling, chaos coverage, and final closure reporting.
 
 ## Closure Matrix
 
@@ -13,7 +13,7 @@ Status: phases 76 through 85 are open; this document starts from the repo state 
 | Project-aware runtime context | narrowed | `packages/execution/src/index.ts#materializeProjectWorkspace`, `packages/orchestrator/src/index.ts#handleCommandJob`, `apps/api/src/server.ts#createJobMutation`, `docs/PROJECT_WORKING_DIRECTORY_MODEL.md` | UI over-implying mutable cwd, job result only carrying ephemeral workspace path, project/file attribution not rich enough for operators | separate project root truth from ephemeral run workspace truth |
 | Build/deploy capability | narrowed | `apps/api/src/server.ts#getProjectArtifactCapability`, `apps/api/src/server.ts#createJobMutation`, `packages/execution/src/index.ts#buildStaticPreview`, `packages/execution/src/index.ts#buildCloudServicePackage`, `packages/execution/src/index.ts#createDeployArtifact` | package artifact mistaken for broad deploy support, unsupported project types not clearly separated in every contract | document exact artifact shapes and unsupported paths |
 | Budgets/cost controls | narrowed | `packages/security/src/index.ts#checkBudget`, `apps/api/src/server.ts` chat/job preflight budget checks, `packages/db/src/index.ts#createUsageEntry`, `packages/db/src/index.ts#settleUsageEntry`, `packages/db/src/index.ts#getUsageSummary`, `packages/runtime/src/index.ts` pricing registry | quota race across concurrent requests, duplicate expensive actions, partial reversal after cancel/failure, estimated-vs-settled drift under retries | document unified pricing truth but open race-hardening work |
-| Observability/operator confidence | narrowed | `packages/db/src/index.ts#appendEvent`, `apps/api/src/server.ts` health and event routes, `apps/worker/src/index.ts` `/healthz`, `packages/orchestrator/src/index.ts` event emission | operator cannot easily reconstruct policy decision chain, weak cross-surface correlation ids, output flood and denial visibility not summarized | document current event model and its gaps explicitly |
+| Observability/operator confidence | narrowed | `packages/contracts/src/index.ts#auditContextSchema`, `packages/db/src/index.ts#appendEvent`, `apps/api/src/server.ts` audited event helpers and request ids, `packages/orchestrator/src/index.ts#appendJobEvent`, `apps/api/src/server.test.ts`, `apps/api/src/server.testing-guide.test.ts`, `packages/db/src/index.test.ts` | request-scoped correlation exists but there is still no single operator timeline across workspace/project/session/job/runtime, output flood visibility is still thin, and concurrent append pressure still relies on retry rather than a dedicated allocator | document the audit envelope, replay evidence, and remaining operator gaps explicitly |
 
 ## Short Audit
 
@@ -23,6 +23,9 @@ Status: phases 76 through 85 are open; this document starts from the repo state 
 - build/deploy requests are routed truthfully by project type
 - command policy is deny-first and blocks many high-risk local command classes
 - terminal tabs already have durable session identity and one-active-command reservation
+- project execution workspaces are materialized per job with path-escape rejection
+- request-scoped audit context now survives through job, terminal, chat, and risk-event flows
+- event replay ordering and concurrent append retry behavior are covered by automated tests
 
 ### Backend capabilities that still work under narrowed assumptions
 
@@ -30,6 +33,7 @@ Status: phases 76 through 85 are open; this document starts from the repo state 
 - post-spawn terminal input only exists on the remote service plus local executor path
 - working-directory semantics are ephemeral per job, not a durable shell cwd
 - budget enforcement is accurate in principle but still optimistic under concurrency
+- auditability is much better for single request and single entity flows than for whole-operator incident reconstruction
 
 ### Areas where the UI/docs could still over-imply if not tightened
 
@@ -46,7 +50,7 @@ Execution isolation remains the highest-risk blocker because the default runtime
 
 ### Phase 76: Backend hardening audit and closure matrix
 
-Status: in progress
+Status: completed
 
 What changed:
 
@@ -127,6 +131,57 @@ Tests added:
 
 - terminal-session compare-and-swap release coverage in `packages/db/src/index.test.ts`
 
+### Phase 79: Project-aware runtime context
+
+Status: completed in narrowed form
+
+What changed:
+
+- execution flows now materialize a per-job project workspace through `packages/execution/src/index.ts#materializeProjectWorkspace`
+- job creation and worker execution keep project attribution threaded through `apps/api/src/server.ts#createJobMutation` and `packages/orchestrator/src/index.ts`
+- the backend truth now matches the UI posture: project root is real, but mutable shell cwd is still not
+
+Edge cases found:
+
+- project attribution is durable at job level, but operator views still do not summarize file-level effects across jobs
+- ephemeral working directories can still be confused with a persistent shell cwd if downstream consumers flatten the distinction
+
+Deferred:
+
+- richer project/file attribution in audit views
+- explicit project-root summaries on every operator-facing event stream
+
+Tests observed:
+
+- workspace materialization and path-escape rejection in `packages/execution/src/index.test.ts`
+- project-backed run/build/deploy routing in `apps/api/src/server.test.ts`
+
+### Phase 80: Build/deploy capability model hardening
+
+Status: completed in narrowed form
+
+What changed:
+
+- project-type routing is fail-closed and only accepts `website` and `cloud-service`
+- website builds stay scoped to preview/deploy artifacts, while cloud-service builds stay scoped to package artifacts
+- unsupported `mobile-app` build/deploy routes now fail with explicit supported-type metadata
+
+Edge cases found:
+
+- cloud-service deploy wording can still be over-read as hosted runtime support unless package-artifact language stays explicit everywhere
+- artifact metadata is clearer than before, but still not operator-queryable as one normalized audit timeline
+
+Deferred:
+
+- broader hosted deploy support
+- richer artifact telemetry and operator summaries
+
+Tests observed:
+
+- unsupported-path and cloud-service routing coverage in `apps/api/src/server.test.ts`
+- package artifact manifest coverage in `packages/execution/src/index.test.ts`
+- cloud-service artifact lifecycle coverage in `packages/orchestrator/src/index.test.ts`
+
 ### Phase 81: Cost guards and runtime budgeting under stress
 
 Status: in progress
@@ -153,3 +208,93 @@ Tests added:
 - API coverage for `settled + pending` budget enforcement in `apps/api/src/server.test.ts`
 - API coverage for usage-entry-to-job linkage in `apps/api/src/server.test.ts`
 - DB coverage for usage-entry attachment and first-settlement preservation in `packages/db/src/index.test.ts`
+
+### Phase 82: Observability and audit trail improvements
+
+Status: completed in narrowed form
+
+What changed:
+
+- stream events now carry a normalized `auditContext` contract instead of relying on ad hoc payload inspection
+- API queueing, terminal, cancel, input, and admin-control flows now write audited events and risk payloads with request-scoped correlation
+- worker-emitted job, chat, usage, and terminal events now preserve the same audit envelope
+- event append now retries unique-sequence collisions so concurrent writers keep a complete ordered stream instead of dropping events
+
+Edge cases found:
+
+- `requestId` is useful for reconstructing a single request, but there is still no single operator timeline across workspace, project, session, job, and risk state
+- event ordering is now well covered and resilient under concurrent append retries, but it still depends on `max(seq)+1` rather than a dedicated allocator
+- risk events now preserve audit payloads, but operator views still need better aggregate filtering and flood summaries
+
+Deferred:
+
+- cross-surface operator timeline queries and richer drill-down tooling
+- stronger output-flood and abuse aggregation
+- dedicated sequence allocation beyond retry-on-conflict
+
+Tests added:
+
+- API request-id and ordered-event assertions in `apps/api/src/server.test.ts` and `apps/api/src/server.testing-guide.test.ts`
+- DB audit-context, replay-order, concurrent-append, and risk-payload coverage in `packages/db/src/index.test.ts`
+
+### Phase 83: Abuse, chaos, and failure-mode testing
+
+Status: in progress
+
+What changed:
+
+- event-stream concurrency now has direct retry and ordering coverage instead of relying only on single-writer assumptions
+- replay-order assertions now protect terminal and job history consumers from out-of-order regressions in the covered paths
+
+Edge cases found:
+
+- reconnect storms, worker restarts mid-task, and output floods still do not have a broad chaos harness
+- blocked-command loops and provider failure fan-out remain only partially covered
+
+Deferred:
+
+- reconnect-storm integration coverage
+- worker/sandbox restart chaos drills beyond the targeted existing tests
+- output flood and duplicate-submit abuse suites
+
+Tests added:
+
+- concurrent append and ordered replay coverage in `packages/db/src/index.test.ts`
+- route-level event ordering assertions in `apps/api/src/server.testing-guide.test.ts`
+
+### Phase 84: Runtime and screen-contract cleanup
+
+Status: completed in narrowed form
+
+What changed:
+
+- runtime event contracts now expose a shared `auditContext` envelope instead of spreading correlation data across ad hoc payload conventions
+- risk events now preserve structured payloads so operator-facing consumers have one truthful place to look for request and policy context
+
+Edge cases found:
+
+- the contract is cleaner, but screen-level consumers still mostly treat event payloads as raw backend shapes rather than a curated operator model
+- some older routes still rely on per-endpoint payload interpretation instead of a more normalized aggregate endpoint
+
+Deferred:
+
+- higher-level operator aggregation contracts
+- further cleanup of screen-facing runtime summaries
+
+### Phase 85: Production-leaning closure audit
+
+Status: in progress
+
+What changed:
+
+- re-audited the repo against phases 76 through 85 instead of assuming the earlier prompt was fully complete
+- updated the closure matrix so build/deploy, project-aware runtime, budgeting, and observability are labeled by current truth rather than plan intent
+
+Edge cases found:
+
+- the repo is materially safer and more attributable than before, but still not finished on operator tooling or chaos coverage
+- execution isolation remains the highest-risk blocker because managed isolation is still not the safe default posture
+
+Deferred:
+
+- final end-of-cycle closure summary after the remaining chaos and operator-tooling work lands
