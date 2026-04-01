@@ -9,6 +9,13 @@
 - The mobile shell already has a clear visual system, shared primitives, and honest loading/retry states on several surfaces.
 - Deep-link and notification routing already exist and were designed with durable backend truth in mind.
 
+### Recently Improved
+
+- Chat now has a fuller compose posture for longer turns without dropping the visible lane context or exit affordance.
+- Assistant replies now separate prose, lists, code, and detected file references more clearly instead of staying one dense transcript wall.
+- Project detail and CLI now explain project-root / command-focus truth more explicitly so file context and terminal context feel anchored to the same durable project.
+- Cross-surface jumps between Project, Chat, and CLI now preserve more of the selected project / active-work context when that truth already exists.
+
 ### Currently Clumsy
 
 - Chat is still part conversation surface, part provider dashboard, part terminal watch screen.

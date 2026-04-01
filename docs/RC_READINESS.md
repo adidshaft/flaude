@@ -11,12 +11,15 @@ This is the release-candidate truth pass for the closure program completed on 20
 ## Truly Ready
 
 - mobile-first workspace navigation with explicit current workspace, project, thread, and terminal context
+- long-form mobile compose that can expand without hiding the active lane or pretending unsupported attachment behavior exists
+- assistant transcript rendering that separates prose, lists, code, and file references more clearly while remaining plain-text grounded
 - durable terminal session records with replay-safe reconnect behavior and one active command per tab
 - executor-scoped line input for supported remote-service tabs, with explicit non-PTY labeling everywhere else
 - provider catalog and readiness model with explicit live, mock, staged-off, and missing-key posture
 - unified pricing and ledger math shared by chat, terminal, build, deploy, budget enforcement, and usage UI
 - website preview/deploy flows plus cloud-service package artifact flows, both with honest gating and content-type handling
 - honest execution-posture labeling that distinguishes local fallback, remote service with local executor, and credential-gated managed isolation
+- project-root / command-focus copy that keeps project detail, CLI, and chat transitions aligned without inventing a persistent shell cwd
 
 ## Intentionally Gated
 

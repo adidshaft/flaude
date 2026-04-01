@@ -3,6 +3,9 @@ export type TranscriptBlock =
   | { code: string; kind: "code"; language: string | null }
   | { kind: "paragraph"; text: string; title: string | null };
 
+const FILE_REFERENCE_PATTERN =
+  /`([^`\n]+?\.(?:tsx|ts|jsx|js|json|md|html|css|yaml|yml|sh))`|((?:[A-Za-z0-9_.()[\]-]+\/)+[A-Za-z0-9_.()[\]-]+\.(?:tsx|ts|jsx|js|json|md|html|css|yaml|yml|sh))|\b([A-Za-z0-9_.()[\]-]+\.(?:tsx|ts|jsx|js|json|md|html|css|yaml|yml|sh))\b/g;
+
 export function buildTranscriptBlocks(content: string): TranscriptBlock[] {
   const normalized = content.replace(/\r\n/g, "\n").trim();
   if (!normalized) {
@@ -38,38 +41,44 @@ export function buildTranscriptBlocks(content: string): TranscriptBlock[] {
 
 export function extractFileReferences(content: string) {
   const references: string[] = [];
-  const patterns = [
-    /`([^`\n]+?\.(?:ts|tsx|js|jsx|json|md|html|css|yml|yaml|sh))`/g,
-    /\b(?:[A-Za-z0-9_.()/-]+\/)+[A-Za-z0-9_.()-]+\.(?:ts|tsx|js|jsx|json|md|html|css|yml|yaml|sh)\b/g,
-    /\b[A-Za-z0-9_.-]+\.(?:ts|tsx|js|jsx|json|md|html|css|yml|yaml|sh)\b/g,
-  ];
 
-  for (const pattern of patterns) {
-    for (const match of content.matchAll(pattern)) {
-      const reference = (match[1] ?? match[0] ?? "").trim();
-      if (!reference) {
-        continue;
-      }
+  for (const match of content.matchAll(FILE_REFERENCE_PATTERN)) {
+    const reference = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+    if (!reference || !shouldAddFileReference(references, reference)) {
+      continue;
+    }
 
-      if (
-        references.some(
-          (existingReference) =>
-            existingReference === reference ||
-            existingReference.endsWith(`/${reference}`) ||
-            reference.endsWith(`/${existingReference}`),
-        )
-      ) {
-        continue;
-      }
-
-      references.push(reference);
-      if (references.length >= 4) {
-        return references;
-      }
+    references.push(reference);
+    if (references.length >= 4) {
+      return references;
     }
   }
 
   return references;
+}
+
+function shouldAddFileReference(references: string[], reference: string) {
+  if (references.includes(reference)) {
+    return false;
+  }
+
+  if (!reference.includes("/")) {
+    return !references.some((existingReference) => existingReference.endsWith(`/${reference}`));
+  }
+
+  const basename = reference.split("/").at(-1);
+  if (!basename) {
+    return false;
+  }
+
+  const basenameIndex = references.findIndex(
+    (existingReference) => existingReference === basename && !existingReference.includes("/"),
+  );
+  if (basenameIndex >= 0) {
+    references.splice(basenameIndex, 1);
+  }
+
+  return true;
 }
 
 function buildTextBlocks(segment: string): TranscriptBlock[] {

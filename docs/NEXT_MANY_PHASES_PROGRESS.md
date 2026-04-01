@@ -8,8 +8,8 @@
 - Phase D: first implementation pass completed with truthful prompt/runtime-bias wording
 - Phase E: first implementation pass completed
 - Phase F: first implementation pass completed with honest gating for unsupported media upload
-- Phase G: planned, docs-scaffolded
-- Phase H: planned, docs-scaffolded
+- Phase G: first implementation pass completed
+- Phase H: first implementation pass completed
 - Phases 48-64: still open for compact-system polish, resilience, heavy-workspace behavior, and RC-quality truth review
 
 ## Phase A
@@ -40,11 +40,17 @@
 
 ## Phase G
 
-### What It Is Tracking
+### What Changed
 
-- a more immersive compose posture for longer chat turns on mobile
-- structured assistant output blocks with safer file/work summaries
-- no claim of new backend attachment behavior
+- added a full-screen compose surface for longer turns while keeping the current lane, project, model, and mode visible
+- kept the compact composer-adjacent control row in the dock for faster short-form turns
+- rendered assistant output as structured transcript blocks where possible:
+  - paragraphs
+  - lists
+  - fenced code
+  - section-title pills
+  - detected file references
+- kept unsupported attachments explicitly gated instead of pretending the expanded composer unlocks hidden capabilities
 
 ### Why It Matters
 
@@ -55,13 +61,23 @@
 - expanded compose must keep the current context visible enough to exit safely
 - structured summaries should not imply file ownership or project scope that is not actually selected
 
+### Deferred
+
+- more visual QA for long model labels and very dense assistant replies on smaller devices
+
+### Tests Added
+
+- `apps/mobile/src/lib/chat-transcript.test.ts`
+
 ## Phase H
 
-### What It Is Tracking
+### What Changed
 
-- clearer project-root and working-directory truth in project-linked workflows
-- tighter restore behavior across chat, project, and CLI hops
-- route compatibility without confusing the canonical path
+- surfaced explicit project-root and command-focus copy in project detail and projects
+- tightened CLI copy so project targeting is clear without implying a persistent shell cwd
+- preserved project and active-job context when hopping from project or CLI surfaces back into Chat
+- preserved project scope when Chat opens CLI without an existing linked session
+- kept compatibility routes intact while continuing to favor canonical tab destinations
 
 ### Why It Matters
 
@@ -71,6 +87,14 @@
 
 - cross-surface restore should not silently swap the selected project or terminal tab
 - root labels should stay aligned with the active project instead of generic folder language
+
+### Deferred
+
+- deeper device-level QA around restore behavior after backgrounding from the expanded composer
+
+### Tests Added
+
+- `apps/mobile/src/lib/project-detail.test.ts`
 
 ## Phase B
 

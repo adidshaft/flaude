@@ -91,7 +91,7 @@ Status: completed with explicit narrowed items
 
 ## Follow-On Mobile Coherence Track
 
-Status: in progress
+Status: first implementation pass completed with remaining device-level QA
 
 ### Focus Areas
 
@@ -108,6 +108,18 @@ Status: in progress
 - linked those docs from `README.md` so the current mobile truth model is easier to find during implementation and review
 - started the continuity pass by routing Home and notification jumps through restorable chat / terminal href helpers that preserve project scope where the backend already knows it
 - tightened the tab-shell compatibility path so the legacy `runs` route still resolves to the canonical CLI tab without rendering duplicate visible tabs
+- landed a first full-screen compose pass in Chat:
+  - the compact dock can now expand into a focused compose surface
+  - the expanded composer keeps the current lane, project, model, and mode visible with an explicit exit path
+- landed structured assistant transcript rendering:
+  - assistant replies now split paragraphs, lists, code blocks, section titles, and detected file references into clearer blocks instead of a single dense bubble
+  - added transcript parsing coverage in `apps/mobile/src/lib/chat-transcript.test.ts`
+- landed a clearer project-root / workdir truth pass:
+  - project detail and projects now explain the durable project root and the current file/directory anchor
+  - CLI now says project targeting scopes commands without pretending a shell cwd persists between runs
+- tightened cross-surface continuity:
+  - project and CLI jumps into Chat now preserve project and active-job context when that truth already exists
+  - Chat jumps into CLI now preserve the selected project scope when no linked session exists yet
 
 ### Why This Is Still A Truth Exercise
 
@@ -120,3 +132,4 @@ Status: in progress
 - structured assistant blocks should never imply file/work ownership beyond the active project
 - cross-surface restore should never silently swap the selected project or terminal tab
 - compatibility aliases must not duplicate visible shell affordances while still restoring the correct focused tab
+- transcript parsing should stay resilient when providers return plain prose without headings or code fences
