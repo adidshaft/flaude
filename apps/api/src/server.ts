@@ -48,6 +48,7 @@ const LIVE_PROVIDER_IDS = ["openai", "anthropic", "gemini"] as const;
 const ACTIVATION_RISK_WINDOW_HOURS = 24;
 const PROJECT_ARTIFACT_SUPPORTED_TYPES = ["website", "cloud-service"] as const;
 const ADMIN_AUDIT_ENTITY_TYPES = ["chat_session", "job", "notification", "terminal_session"] as const;
+const MAX_REALTIME_SUBSCRIPTIONS = 16;
 
 type AuthContext = {
   session: SessionLike;
@@ -156,6 +157,7 @@ export async function buildServer(configInput?: AppConfig) {
     workspaceId: string;
     userId?: string | null;
     jobId?: string | null;
+    aggregationKey?: string | null;
     severity: "low" | "medium" | "high" | "critical";
     score: number;
     reason: string;
@@ -163,6 +165,25 @@ export async function buildServer(configInput?: AppConfig) {
     auditContext?: Partial<AuditContext>;
     payload?: Record<string, unknown>;
   }) {
+    const payload = {
+      ...(input.payload ?? {}),
+      auditContext: buildAuditContext(input.auditContext),
+    };
+
+    if (input.aggregationKey) {
+      return store.createOrMergeRiskEvent({
+        action: input.action,
+        aggregationKey: input.aggregationKey,
+        jobId: input.jobId,
+        payload,
+        reason: input.reason,
+        score: input.score,
+        severity: input.severity,
+        userId: input.userId,
+        workspaceId: input.workspaceId,
+      });
+    }
+
     return store.createRiskEvent({
       workspaceId: input.workspaceId,
       userId: input.userId,
@@ -171,11 +192,25 @@ export async function buildServer(configInput?: AppConfig) {
       score: input.score,
       reason: input.reason,
       action: input.action,
-      payload: {
-        ...(input.payload ?? {}),
-        auditContext: buildAuditContext(input.auditContext),
-      },
+      payload,
     });
+  }
+
+  function buildPolicyBlockedAggregationKey(input: {
+    projectId?: string | null;
+    reason: string;
+    terminalSessionId?: string | null;
+  }) {
+    return createHash("sha256")
+      .update(
+        JSON.stringify({
+          kind: "policy_blocked",
+          projectId: input.projectId ?? null,
+          reason: input.reason,
+          terminalSessionId: input.terminalSessionId ?? null,
+        }),
+      )
+      .digest("hex");
   }
 
   function toApiJobPayload(payload: Record<string, unknown>): ApiJob["payload"] {
@@ -503,6 +538,97 @@ export async function buildServer(configInput?: AppConfig) {
 
     request.authContext = { session, user };
     return request.authContext;
+  }
+
+  function sendRealtimeMessage(
+    socket: {
+      send: (payload: string) => void;
+    },
+    payload: Record<string, unknown>,
+  ) {
+    try {
+      socket.send(JSON.stringify(payload));
+    } catch {
+      // Ignore socket-send failures during shutdown or disconnect races.
+    }
+  }
+
+  function sendRealtimeError(
+    socket: {
+      send: (payload: string) => void;
+    },
+    request: FastifyRequest,
+    error: unknown,
+    fallbackCode = "realtime_error",
+    fallbackMessage = "Realtime stream failed.",
+  ) {
+    const shape =
+      error && typeof error === "object"
+        ? (error as {
+            code?: string;
+            details?: Record<string, unknown>;
+            message?: string;
+            retryable?: boolean;
+          })
+        : {};
+    sendRealtimeMessage(socket, {
+      type: "error",
+      code: typeof shape.code === "string" ? shape.code : fallbackCode,
+      details: typeof shape.details === "object" ? shape.details : undefined,
+      message: typeof shape.message === "string" ? shape.message : fallbackMessage,
+      requestId: request.id,
+      retryable: Boolean(shape.retryable),
+    });
+  }
+
+  function isRealtimeEntityType(value: unknown): value is (typeof ADMIN_AUDIT_ENTITY_TYPES)[number] {
+    return typeof value === "string" && ADMIN_AUDIT_ENTITY_TYPES.includes(value as (typeof ADMIN_AUDIT_ENTITY_TYPES)[number]);
+  }
+
+  async function authorizeRealtimeSubscription(
+    request: FastifyRequest,
+    entityType: (typeof ADMIN_AUDIT_ENTITY_TYPES)[number],
+    entityId: string,
+  ) {
+    const auth = authContextOrThrow(request);
+
+    switch (entityType) {
+      case "chat_session": {
+        const chatSession = await store.getChatSession(entityId);
+        if (!chatSession) {
+          throwApiError(request, 404, "chat_session_not_found", "Chat session was not found.");
+        }
+        await requireWorkspace(request, chatSession.workspaceId);
+        return;
+      }
+      case "job": {
+        const job = await store.getJob(entityId);
+        if (!job) {
+          throwApiError(request, 404, "job_not_found", "Job was not found.");
+        }
+        await requireWorkspace(request, job.workspaceId);
+        return;
+      }
+      case "terminal_session": {
+        const terminalSession = await store.getTerminalSession(entityId);
+        if (!terminalSession) {
+          throwApiError(request, 404, "terminal_session_not_found", "Terminal session was not found.");
+        }
+        await requireWorkspace(request, terminalSession.workspaceId);
+        return;
+      }
+      case "notification": {
+        const notifications = await store.listNotifications(auth.user.id);
+        const notification = notifications.find((entry) => entry.id === entityId);
+        if (!notification) {
+          throwApiError(request, 404, "notification_not_found", "Notification was not found.");
+        }
+        await requireWorkspace(request, notification.workspaceId);
+        return;
+      }
+      default:
+        throwApiError(request, 400, "realtime_entity_invalid", "Realtime subscription target is invalid.");
+    }
   }
 
   async function authenticateArtifactAccess(
@@ -1981,9 +2107,15 @@ export async function buildServer(configInput?: AppConfig) {
 
     const classification = classifyCommand(command, getCommandClassificationOptions());
     if (!classification.allowed) {
+      const blockedReason = classification.reason ?? "Command blocked.";
       await createAuditedRiskEvent({
         action: "block",
-        reason: classification.reason ?? "Command blocked.",
+        aggregationKey: buildPolicyBlockedAggregationKey({
+          projectId: requestedProjectId ?? null,
+          reason: blockedReason,
+          terminalSessionId: terminalSession.id,
+        }),
+        reason: blockedReason,
         score: 90,
         severity: "high",
         userId: auth.user.id,
@@ -1996,11 +2128,14 @@ export async function buildServer(configInput?: AppConfig) {
           terminalSessionId: terminalSession.id,
           policy: {
             decision: "blocked",
-            reason: classification.reason ?? "Command blocked.",
+            reason: blockedReason,
           },
         },
+        payload: {
+          kind: "policy_blocked",
+        },
       });
-      throwApiError(request, 403, "policy_blocked", classification.reason ?? "Command blocked.");
+      throwApiError(request, 403, "policy_blocked", blockedReason);
     }
 
     if (classification.requiresApproval) {
@@ -2120,9 +2255,14 @@ export async function buildServer(configInput?: AppConfig) {
     const command = String(body.command);
     const classification = classifyCommand(command, getCommandClassificationOptions());
     if (!classification.allowed) {
+      const blockedReason = classification.reason ?? "Command blocked.";
       await createAuditedRiskEvent({
         action: "block",
-        reason: classification.reason ?? "Command blocked.",
+        aggregationKey: buildPolicyBlockedAggregationKey({
+          projectId: typeof body.projectId === "string" ? String(body.projectId) : null,
+          reason: blockedReason,
+        }),
+        reason: blockedReason,
         score: 90,
         severity: "high",
         userId: auth.user.id,
@@ -2134,11 +2274,14 @@ export async function buildServer(configInput?: AppConfig) {
           projectId: typeof body.projectId === "string" ? String(body.projectId) : null,
           policy: {
             decision: "blocked",
-            reason: classification.reason ?? "Command blocked.",
+            reason: blockedReason,
           },
         },
+        payload: {
+          kind: "policy_blocked",
+        },
       });
-      throwApiError(request, 403, "policy_blocked", classification.reason ?? "Command blocked.");
+      throwApiError(request, 403, "policy_blocked", blockedReason);
     }
 
     if (classification.requiresApproval) {
@@ -3022,7 +3165,7 @@ export async function buildServer(configInput?: AppConfig) {
     try {
       await authenticateFromAnyToken(request);
     } catch (error) {
-      socket.send(JSON.stringify({ type: "error", message: error instanceof Error ? error.message : "Unauthorized" }));
+      sendRealtimeError(socket, request, error, "auth_invalid", "Unauthorized");
       socket.close();
       return;
     }
@@ -3031,17 +3174,34 @@ export async function buildServer(configInput?: AppConfig) {
       string,
       { cursor: number; entityId: string; entityType: "chat_session" | "job" | "notification" | "terminal_session" }
     >();
-    const poll = setInterval(async () => {
-      for (const [key, value] of subscriptions) {
-        const events = await store.listEvents(value.entityType, value.entityId, value.cursor);
-        for (const event of events) {
-          socket.send(JSON.stringify({ type: "event", event: toApiEvent(event) }));
-          subscriptions.set(key, {
-            ...value,
-            cursor: event.seq,
-          });
-        }
+
+    let pollInFlight = false;
+    const flushSubscriptions = async () => {
+      if (pollInFlight) {
+        return;
       }
+      pollInFlight = true;
+      try {
+        for (const [key, value] of subscriptions) {
+          const events = await store.listEvents(value.entityType, value.entityId, value.cursor);
+          for (const event of events) {
+            sendRealtimeMessage(socket, { type: "event", event: toApiEvent(event) });
+            subscriptions.set(key, {
+              ...value,
+              cursor: event.seq,
+            });
+            value.cursor = event.seq;
+          }
+        }
+      } catch (error) {
+        sendRealtimeError(socket, request, error, "realtime_poll_failed", "Realtime replay failed.");
+      } finally {
+        pollInFlight = false;
+      }
+    };
+
+    const poll = setInterval(() => {
+      void flushSubscriptions();
     }, 1000);
 
     socket.on("message", async (buffer: Buffer) => {
@@ -3053,21 +3213,46 @@ export async function buildServer(configInput?: AppConfig) {
           type?: string;
         };
 
-        if (message.type === "subscribe" && message.entityId && message.entityType) {
+        if (message.type === "subscribe" && message.entityId && isRealtimeEntityType(message.entityType)) {
+          if (
+            subscriptions.size >= MAX_REALTIME_SUBSCRIPTIONS &&
+            !subscriptions.has(`${message.entityType}:${message.entityId}`)
+          ) {
+            throwApiError(
+              request,
+              429,
+              "realtime_subscription_limit",
+              `Realtime subscriptions are limited to ${String(MAX_REALTIME_SUBSCRIPTIONS)} per socket.`,
+            );
+          }
+          if (message.cursor !== undefined && (!Number.isInteger(message.cursor) || message.cursor < -1)) {
+            throwApiError(
+              request,
+              400,
+              "realtime_cursor_invalid",
+              "Realtime cursor must be an integer greater than or equal to -1.",
+            );
+          }
+          await authorizeRealtimeSubscription(request, message.entityType, message.entityId);
           const key = `${message.entityType}:${message.entityId}`;
           subscriptions.set(key, {
             cursor: message.cursor ?? -1,
             entityId: message.entityId,
             entityType: message.entityType,
           });
-          socket.send(JSON.stringify({ type: "subscribed", key }));
+          sendRealtimeMessage(socket, { type: "subscribed", key });
+          void flushSubscriptions();
+          return;
         }
 
-        if (message.type === "unsubscribe" && message.entityId && message.entityType) {
+        if (message.type === "unsubscribe" && message.entityId && isRealtimeEntityType(message.entityType)) {
           subscriptions.delete(`${message.entityType}:${message.entityId}`);
+          sendRealtimeMessage(socket, { type: "unsubscribed", key: `${message.entityType}:${message.entityId}` });
+          return;
         }
-      } catch {
-        socket.send(JSON.stringify({ type: "error", message: "Malformed realtime message." }));
+        throwApiError(request, 400, "realtime_message_invalid", "Malformed realtime message.");
+      } catch (error) {
+        sendRealtimeError(socket, request, error, "realtime_message_invalid", "Malformed realtime message.");
       }
     });
 

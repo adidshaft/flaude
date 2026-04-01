@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { FlaudeStore } from "@flaude/db";
 import {
   buildCloudServicePackage,
@@ -53,6 +53,8 @@ type NormalizedJobControlPayload = {
 };
 
 type StoredJob = NonNullable<Awaited<ReturnType<FlaudeStore["getJob"]>>>;
+
+const MAX_STREAMED_OUTPUT_EVENTS = 200;
 
 function getExecutionPolicyFromPayload(payload: Record<string, unknown>): SandboxExecutionPolicy {
   const rawPolicy = payload.executionPolicy;
@@ -113,6 +115,48 @@ function getJobAuditContext(job: StoredJob): AuditContext {
     terminalSessionId: job.terminalSessionId ?? stored.terminalSessionId ?? null,
     usageEntryId: usageEntryId ?? null,
   });
+}
+
+function buildPolicyBlockedAggregationKey(job: StoredJob, reason: string) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        kind: "policy_blocked",
+        projectId: job.projectId ?? null,
+        reason,
+        terminalSessionId: job.terminalSessionId ?? null,
+      }),
+    )
+    .digest("hex");
+}
+
+function createOutputEventLimiter(limit = MAX_STREAMED_OUTPUT_EVENTS) {
+  let emitted = 0;
+  let suppressed = false;
+
+  return {
+    getSummary() {
+      return {
+        emitted,
+        suppressed,
+      };
+    },
+    async push(line: string, emit: (nextLine: string) => Promise<void>) {
+      if (emitted < limit) {
+        emitted += 1;
+        await emit(line);
+        return;
+      }
+
+      if (suppressed) {
+        return;
+      }
+
+      suppressed = true;
+      emitted += 1;
+      await emit(`[output suppressed after ${String(limit)} lines to protect session stability]`);
+    },
+  };
 }
 
 async function appendJobEvent(
@@ -455,7 +499,8 @@ export async function processNextJob(config: OrchestratorConfig) {
     });
 
     if (code === "policy_blocked") {
-      await config.store.createRiskEvent({
+      await config.store.createOrMergeRiskEvent({
+        aggregationKey: buildPolicyBlockedAggregationKey(job, message),
         workspaceId: job.workspaceId,
         userId: job.requestedBy,
         jobId: job.id,
@@ -464,6 +509,7 @@ export async function processNextJob(config: OrchestratorConfig) {
         reason: message,
         action: "block",
         payload: {
+          kind: "policy_blocked",
           auditContext: getJobAuditContext(job),
         },
       });
@@ -612,6 +658,7 @@ async function handleCommandJob(
   const executionPolicy = getExecutionPolicyFromPayload(job.payload);
   const control = getJobControlPayload(job.payload);
   const usageEntryId = String(job.payload.usageEntryId ?? "");
+  const outputLimiter = createOutputEventLimiter();
 
   if (job.attemptCount > 1 && !control.remoteExecution) {
     throw Object.assign(
@@ -642,26 +689,28 @@ async function handleCommandJob(
       files,
     },
     async (line) => {
-      await appendJobEvent(config.store, job, {
-        entityType: "job",
-        entityId: job.id,
-        eventType: "run.log",
-        payload: { line },
-      });
-      if (job.terminalSessionId) {
+      await outputLimiter.push(line, async (nextLine) => {
         await appendJobEvent(config.store, job, {
-          entityType: "terminal_session",
-          entityId: job.terminalSessionId,
-          eventType: "terminal.output",
-          auditContext: {
-            terminalSessionId: job.terminalSessionId,
-          },
-          payload: {
-            jobId: job.id,
-            line,
-          },
+          entityType: "job",
+          entityId: job.id,
+          eventType: "run.log",
+          payload: { line: nextLine },
         });
-      }
+        if (job.terminalSessionId) {
+          await appendJobEvent(config.store, job, {
+            entityType: "terminal_session",
+            entityId: job.terminalSessionId,
+            eventType: "terminal.output",
+            auditContext: {
+              terminalSessionId: job.terminalSessionId,
+            },
+            payload: {
+              jobId: job.id,
+              line: nextLine,
+            },
+          });
+        }
+      });
     },
     async () => isJobCancelRequested(await config.store.getJob(job.id)),
     {
@@ -729,6 +778,8 @@ async function handleCommandJob(
       exitCode: result.exitCode,
       logBytes: result.logBytes,
       manifestPath: result.manifestPath,
+      outputEventsEmitted: outputLimiter.getSummary().emitted,
+      outputSuppressed: outputLimiter.getSummary().suppressed,
       remoteExecution: getJobControlPayload((await config.store.getJob(job.id))?.payload ?? {}).remoteExecution,
       timedOut: result.timedOut,
       truncated: result.truncated,

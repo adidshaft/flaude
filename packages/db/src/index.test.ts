@@ -651,6 +651,86 @@ describe("@flaude/db risk events", () => {
       await store.close();
     }
   });
+
+  it("merges repeated active risk events by aggregation key and sorts by last sighting", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-risk-aggregate-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const owner = await store.registerUser({
+        email: "owner-risk-aggregate@example.com",
+        name: "Owner Aggregate",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Aggregate Workspace",
+        ownerUserId: owner.id,
+      });
+
+      const first = await store.createOrMergeRiskEvent({
+        action: "block",
+        aggregationKey: "policy_blocked:test",
+        jobId: "job_block_1",
+        payload: {
+          auditContext: {
+            requestId: "req_block_1",
+          },
+          kind: "policy_blocked",
+        },
+        reason: "Command matches a blocked network or abuse pattern.",
+        score: 90,
+        severity: "high",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+      const other = await store.createRiskEvent({
+        action: "observe",
+        reason: "Independent operator note.",
+        score: 20,
+        severity: "low",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+      const merged = await store.createOrMergeRiskEvent({
+        action: "block",
+        aggregationKey: "policy_blocked:test",
+        jobId: "job_block_2",
+        payload: {
+          auditContext: {
+            requestId: "req_block_2",
+          },
+          kind: "policy_blocked",
+        },
+        reason: "Command matches a blocked network or abuse pattern.",
+        score: 90,
+        severity: "high",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+
+      expect(merged.id).toBe(first.id);
+      expect(merged.payload).toMatchObject({
+        aggregationKey: "policy_blocked:test",
+        auditContext: {
+          requestId: "req_block_2",
+        },
+        firstSeenAt: expect.any(String),
+        kind: "policy_blocked",
+        lastSeenAt: expect.any(String),
+        occurrenceCount: 2,
+        recentJobIds: ["job_block_1", "job_block_2"],
+      });
+
+      const active = await store.listRiskEvents(workspace.id, {
+        limit: 10,
+        status: "active",
+      });
+      expect(active.map((event) => event.id)).toEqual([first.id, other.id]);
+    } finally {
+      await store.close();
+    }
+  });
 });
 
 describe("@flaude/db job leases", () => {

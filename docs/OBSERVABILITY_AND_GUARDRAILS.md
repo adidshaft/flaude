@@ -14,7 +14,10 @@
 - orchestrator emits job, terminal, policy, and usage events in `packages/orchestrator/src/index.ts` using the same audit envelope
 - API emits queueing, cancel, input, terminal-session lifecycle, and admin-control events in `apps/api/src/server.ts` using the same audit envelope
 - risk events now preserve structured payloads, including audit context, instead of discarding that data on readback
+- repeated policy-denial events can now merge by aggregation key so operators see one active signal with occurrence counts instead of raw duplicate noise
 - public/mobile-facing job and event responses now project sanitized contracts instead of leaking raw queue/runtime payload shapes
+- realtime websocket subscriptions now authorize the target entity before replay and reject over-capacity sockets or invalid cursors instead of streaming optimistically
+- terminal output streaming now suppresses excess per-job line fan-out after the safety threshold and records that suppression in job payload state
 
 ### Guardrails
 
@@ -57,6 +60,8 @@ Operators cannot yet answer cleanly enough:
 - single-request and single-entity reconstruction is much better than it was before this pass
 - event sequence allocation still uses `max(seq)+1`, now guarded by retry-on-conflict and tests, but it still deserves a stronger allocator under heavy concurrent pressure
 - there is now a bounded workspace-scoped stream-event timeline, but risk events and richer usage/operator aggregation still require separate queries
+- realtime delivery is still interval-polled from the API process, so reconnect storms are narrowed and bounded rather than fully broker-hardened
+- output suppression protects the event stream shape, but it is still not a full byte-level operator summary for noisy jobs
 
 ## Immediate Hardening Targets
 

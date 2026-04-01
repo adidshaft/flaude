@@ -125,6 +125,118 @@ describe("@flaude/orchestrator", () => {
     }
   });
 
+  it("suppresses excess command output before it floods the event stream", async () => {
+    const events: Array<{ entityId: string; eventType: string; payload: Record<string, unknown> }> = [];
+    const root = await mkdtemp(join(tmpdir(), "flaude-orchestrator-output-clamp-"));
+
+    try {
+      await mkdir(root, { recursive: true });
+
+      let job: any = {
+        approvalState: "not_required",
+        attemptCount: 1,
+        chatSessionId: null,
+        command: "echo noisy",
+        createdAt: new Date().toISOString(),
+        errorCode: null,
+        errorMessage: null,
+        finishedAt: null,
+        id: "job_command_noisy",
+        lastHeartbeatAt: null,
+        leaseExpiresAt: new Date(Date.now() + 30_000).toISOString(),
+        leaseOwner: "worker_default",
+        modelId: null,
+        payload: {
+          executionPolicy: createDenyAllExecutionPolicy("job_default_deny_all"),
+        },
+        projectId: null,
+        providerId: null,
+        requestedBy: "user_1",
+        startedAt: null,
+        status: "queued",
+        terminalSessionId: null,
+        type: "sandbox_command",
+        updatedAt: new Date().toISOString(),
+        workspaceId: "workspace_1",
+      };
+
+      const store = {
+        appendEvent: async (event: { entityId: string; eventType: string; payload: Record<string, unknown> }) => {
+          events.push(event);
+        },
+        claimNextRunnableJob: async () => ({
+          claimedFromStatus: "queued",
+          job,
+        }),
+        createNotification: async () => undefined,
+        getJob: async () => job,
+        getProject: async () => null,
+        listProjectFiles: async () => [],
+        patchJobRemoteExecution: async () => job,
+        renewJobLease: async () => true,
+        settleUsageEntry: async () => undefined,
+        updateClaimedJob: async (_id: string, _leaseOwner: string, _attemptCount: number, input: Record<string, unknown>) => {
+          job = { ...job, ...input };
+          return job;
+        },
+        updateJob: async (_id: string, input: Record<string, unknown>) => {
+          job = { ...job, ...input };
+          return job;
+        },
+      } as unknown as FlaudeStore;
+
+      const processed = await processNextJob({
+        artifactStore: createArtifactStore({
+          localRoot: join(root, "objects"),
+          mode: "local",
+        }),
+        encryptionSecret: "test-secret-123456789",
+        executionConfig: {
+          adapter: {
+            async execute(_config, input, context) {
+              for (let index = 0; index < 205; index += 1) {
+                await context.onLog(`line ${index + 1}`);
+              }
+              return {
+                adapterKind: "local_process",
+                canceled: false,
+                cleanupError: null,
+                cleanupStatus: "completed",
+                durationMs: 1,
+                executionPolicy: input.executionPolicy,
+                executorKind: "local_process",
+                exitCode: 0,
+                logBytes: 205,
+                manifestPath: join(root, "manifest.json"),
+                timedOut: false,
+                truncated: false,
+                workingDirectory: root,
+              };
+            },
+            kind: "local_process" as const,
+          },
+          adapterKind: "local_process",
+          storageRoot: root,
+        },
+        previewBasePath: "/v1",
+        runtimeConfig: { forceMock: true },
+        store,
+      });
+
+      expect(processed).toBe(true);
+      expect(events.filter((event) => event.eventType === "run.log")).toHaveLength(201);
+      expect(events.filter((event) => event.eventType === "run.log").at(-1)?.payload).toMatchObject({
+        line: "[output suppressed after 200 lines to protect session stability]",
+      });
+      expect(job.payload).toMatchObject({
+        outputEventsEmitted: 201,
+        outputSuppressed: true,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("emits lifecycle events with artifact manifest details for build jobs", async () => {
     const events: Array<{ entityId: string; eventType: string; payload: Record<string, unknown> }> = [];
     const notifications: Array<Record<string, unknown>> = [];

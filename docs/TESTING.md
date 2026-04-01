@@ -65,12 +65,17 @@ The current backend evidence already covers important pieces of the runtime mode
   local interpreter blocking
   request-id surfacing on blocked-policy responses
   usage-entry-to-job attribution and unsupported project-type routing
+- `apps/api/src/server.realtime.test.ts`
+  realtime subscription authorization
+  cursor-based replay after reconnect
+  per-socket subscription bounds and invalid-cursor rejection
 - `apps/api/src/server.testing-guide.test.ts`
   route-level event ordering and replay assertions
 - `packages/orchestrator/src/index.test.ts`
   execution policy threading
   build artifact lifecycle events
   remote execution journal handling
+  output suppression on noisy command streams
 - `packages/db/src/index.test.ts`
   leased job reclaim
   stale lease protection
@@ -79,6 +84,7 @@ The current backend evidence already covers important pieces of the runtime mode
   replay ordering
   concurrent append retry coverage
   risk-event payload persistence
+  risk-event aggregation and newest-first active sorting
 
 ### Backend hardening gaps for this cycle
 
@@ -87,7 +93,7 @@ The current backend evidence already covers important pieces of the runtime mode
 - event sequencing under heavier concurrent writer pressure than the current retry-backed tests cover
 - reconnect-storm and replay-storm behavior for terminal sessions
 - cancellation races across API, worker, DB lease, and sandbox service
-- output flood and log truncation behavior at scale
+- output flood and log truncation behavior at scale beyond the current suppression/truncation guards
 - operator-facing observability and audit-event expectations above the current request-scoped envelope
 
 ### Required tests for phases 77 through 85

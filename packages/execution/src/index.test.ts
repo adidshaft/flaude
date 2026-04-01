@@ -100,6 +100,52 @@ describe("@flaude/execution", () => {
     expect(manifest.workspaceId).toBe("workspace_1");
   });
 
+  it("truncates local execution output when a safe command floods the log buffer", async () => {
+    const root = await makeTempRoot();
+    const config = {
+      maxLogBytes: 512,
+      maxWallTimeMs: 10_000,
+      storageRoot: root,
+    };
+    const files: ProjectFile[] = Array.from({ length: 48 }, (_, index) => ({
+      content: `file ${index}`,
+      id: `file_${index}`,
+      path: `src/deep/tree/file-${String(index).padStart(2, "0")}.txt`,
+      projectId: "project_1",
+      updatedAt: new Date().toISOString(),
+    }));
+    const logs: string[] = [];
+
+    const result = await executeSandboxCommand(
+      config,
+      {
+        command: "find .",
+        executionPolicy: createDenyAllExecutionPolicy("user_command_default"),
+        files,
+        jobId: "job_output_flood",
+        project: null,
+        workspaceId: "workspace_1",
+      },
+      async (line) => {
+        logs.push(line);
+      },
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.cleanupStatus).toBe("completed");
+    expect(logs.some((line) => line.includes("[log truncated after 512 bytes]"))).toBe(true);
+    expect(result.logBytes).toBeGreaterThan(512);
+
+    const manifest = JSON.parse(await readFile(result.manifestPath, "utf8")) as {
+      logBytes: number;
+      status: string;
+      truncated: boolean;
+    };
+    expect(manifest.truncated).toBe(true);
+    expect(manifest.logBytes).toBeGreaterThan(512);
+    expect(manifest.status).toBe("succeeded");
+  });
+
   it("rejects allowlist egress on the local process runner", async () => {
     const root = await makeTempRoot();
     const config = { storageRoot: root };

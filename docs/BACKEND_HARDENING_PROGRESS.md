@@ -245,22 +245,29 @@ What changed:
 
 - event-stream concurrency now has direct retry and ordering coverage instead of relying only on single-writer assumptions
 - replay-order assertions now protect terminal and job history consumers from out-of-order regressions in the covered paths
+- `/v1/realtime` now authorizes each subscription target before replaying entity events instead of trusting any authenticated socket to subscribe blindly
+- realtime sockets now reject invalid cursors, bound subscription fan-out per connection, and replay the missing backlog immediately on subscribe so reconnect behavior is explicit and test-backed
+- repeated policy-blocked command attempts now merge into one active risk event with occurrence counts instead of creating an operator-noise storm
+- command output streaming now clamps after 200 emitted lines per job and records suppression state in the job payload so terminal history stays durable without unlimited event fan-out
 
 Edge cases found:
 
-- reconnect storms, worker restarts mid-task, and output floods still do not have a broad chaos harness
-- blocked-command loops and provider failure fan-out remain only partially covered
+- reconnect storms are now narrowed by per-socket subscription limits and cursor validation, but worker restarts mid-task and output floods still do not have a broad chaos harness
+- blocked-command loops are now aggregated, but provider failure fan-out and broader multi-socket storm behavior remain only partially covered
 
 Deferred:
 
-- reconnect-storm integration coverage
+- broader reconnect-storm and multi-socket fanout integration coverage
 - worker/sandbox restart chaos drills beyond the targeted existing tests
-- output flood and duplicate-submit abuse suites
+- byte-level output flood and duplicate-submit abuse suites
 
 Tests added:
 
 - concurrent append and ordered replay coverage in `packages/db/src/index.test.ts`
 - route-level event ordering assertions in `apps/api/src/server.testing-guide.test.ts`
+- websocket subscription authorization, cursor replay, and subscription-cap coverage in `apps/api/src/server.realtime.test.ts`
+- risk-event aggregation coverage in `packages/db/src/index.test.ts` and `apps/api/src/server.test.ts`
+- output suppression coverage in `packages/execution/src/index.test.ts` and `packages/orchestrator/src/index.test.ts`
 
 ### Phase 84: Runtime and screen-contract cleanup
 

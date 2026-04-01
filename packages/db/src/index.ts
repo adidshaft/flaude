@@ -316,6 +316,10 @@ type CreateRiskEventInput = {
   payload?: JsonRecord;
 };
 
+type CreateOrMergeRiskEventInput = CreateRiskEventInput & {
+  aggregationKey: string;
+};
+
 type AcknowledgeRiskEventInput = {
   id: string;
   acknowledgedByUserId: string;
@@ -539,6 +543,10 @@ function parseJson<T>(value: unknown, fallback: T): T {
 
 function stringifyJson(value: unknown) {
   return JSON.stringify(value ?? {});
+}
+
+function getRiskEventSortExpression() {
+  return `coalesce(payload->>'lastSeenAt', payload->'aggregation'->>'lastSeenAt', created_at) desc, created_at desc`;
 }
 
 function isUniqueConstraintError(error: unknown) {
@@ -3476,6 +3484,111 @@ export class FlaudeStore {
     return riskEvent;
   }
 
+  async createOrMergeRiskEvent(input: CreateOrMergeRiskEventInput) {
+    const existing = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string | null;
+      job_id: string | null;
+      severity: RiskEvent["severity"];
+      score: number;
+      reason: string;
+      action: RiskEvent["action"];
+      status: RiskEvent["status"];
+      acknowledged_at: string | null;
+      acknowledged_by_user_id: string | null;
+      resolved_at: string | null;
+      resolved_by_user_id: string | null;
+      resolution_note: string | null;
+      created_at: string;
+      payload: unknown;
+    }>(
+      `select *
+         from risk_events
+        where workspace_id = $1
+          and user_id is not distinct from $2
+          and reason = $3
+          and action = $4
+          and status <> 'resolved'
+          and payload->>'aggregationKey' = $5
+        order by ${getRiskEventSortExpression()}
+        limit 1`,
+      [input.workspaceId, input.userId ?? null, input.reason, input.action, input.aggregationKey],
+    );
+
+    if (!existing.rows[0]) {
+      const createdAt = nowIso();
+      return this.createRiskEvent({
+        ...input,
+        payload: {
+          ...(input.payload ?? {}),
+          aggregationKey: input.aggregationKey,
+          firstSeenAt: createdAt,
+          lastSeenAt: createdAt,
+          occurrenceCount: 1,
+          recentJobIds: input.jobId ? [input.jobId] : [],
+        },
+      });
+    }
+
+    const current = existing.rows[0];
+    const currentPayload = parseJson<JsonRecord>(current.payload, {});
+    const nextSeenAt = nowIso();
+    const currentOccurrenceCount = Number(currentPayload.occurrenceCount);
+    const recentJobIds = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(currentPayload.recentJobIds)
+            ? currentPayload.recentJobIds.filter((value): value is string => typeof value === "string")
+            : []),
+          ...(input.jobId ? [input.jobId] : []),
+        ].filter(Boolean),
+      ),
+    ).slice(-5);
+    const nextPayload: JsonRecord = {
+      ...currentPayload,
+      ...(input.payload ?? {}),
+      aggregationKey: input.aggregationKey,
+      firstSeenAt:
+        typeof currentPayload.firstSeenAt === "string" && currentPayload.firstSeenAt.length > 0
+          ? currentPayload.firstSeenAt
+          : current.created_at,
+      lastSeenAt: nextSeenAt,
+      occurrenceCount:
+        Number.isFinite(currentOccurrenceCount) && currentOccurrenceCount > 0 ? currentOccurrenceCount + 1 : 2,
+      recentJobIds,
+    };
+
+    const updated = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string | null;
+      job_id: string | null;
+      severity: RiskEvent["severity"];
+      score: number;
+      reason: string;
+      action: RiskEvent["action"];
+      status: RiskEvent["status"];
+      acknowledged_at: string | null;
+      acknowledged_by_user_id: string | null;
+      resolved_at: string | null;
+      resolved_by_user_id: string | null;
+      resolution_note: string | null;
+      created_at: string;
+      payload: unknown;
+    }>(
+      `update risk_events
+          set job_id = coalesce($2, job_id),
+              score = greatest(score, $3),
+              payload = $4::jsonb
+        where id = $1
+        returning *`,
+      [current.id, input.jobId ?? null, input.score, stringifyJson(nextPayload)],
+    );
+
+    return updated.rows[0] ? this.mapRiskEvent(updated.rows[0]) : this.mapRiskEvent(current);
+  }
+
   async getRiskEventById(id: string) {
     const result = await this.db.query<{
       id: string;
@@ -3603,16 +3716,16 @@ export class FlaudeStore {
           payload: unknown;
         }>(
           status === "active" && limit
-            ? `select * from risk_events where workspace_id = $1 and status <> 'resolved' order by created_at desc limit $2`
+            ? `select * from risk_events where workspace_id = $1 and status <> 'resolved' order by ${getRiskEventSortExpression()} limit $2`
             : status === "active"
-              ? `select * from risk_events where workspace_id = $1 and status <> 'resolved' order by created_at desc`
+              ? `select * from risk_events where workspace_id = $1 and status <> 'resolved' order by ${getRiskEventSortExpression()}`
               : status && limit
-                ? `select * from risk_events where workspace_id = $1 and status = $2 order by created_at desc limit $3`
+                ? `select * from risk_events where workspace_id = $1 and status = $2 order by ${getRiskEventSortExpression()} limit $3`
                 : status
-                  ? `select * from risk_events where workspace_id = $1 and status = $2 order by created_at desc`
+                  ? `select * from risk_events where workspace_id = $1 and status = $2 order by ${getRiskEventSortExpression()}`
                   : limit
-                    ? `select * from risk_events where workspace_id = $1 order by created_at desc limit $2`
-                    : `select * from risk_events where workspace_id = $1 order by created_at desc`,
+                    ? `select * from risk_events where workspace_id = $1 order by ${getRiskEventSortExpression()} limit $2`
+                    : `select * from risk_events where workspace_id = $1 order by ${getRiskEventSortExpression()}`,
           status === "active" && limit
             ? [workspaceId, limit]
             : status === "active"
@@ -3644,10 +3757,10 @@ export class FlaudeStore {
           payload: unknown;
         }>(
           status === "active"
-            ? `select * from risk_events where status <> 'resolved' order by created_at desc limit $1`
+            ? `select * from risk_events where status <> 'resolved' order by ${getRiskEventSortExpression()} limit $1`
             : status
-              ? `select * from risk_events where status = $1 order by created_at desc limit $2`
-              : `select * from risk_events order by created_at desc limit $1`,
+              ? `select * from risk_events where status = $1 order by ${getRiskEventSortExpression()} limit $2`
+              : `select * from risk_events order by ${getRiskEventSortExpression()} limit $1`,
           status === "active" ? [limit ?? 200] : status ? [status, limit ?? 200] : [limit ?? 200],
         );
 

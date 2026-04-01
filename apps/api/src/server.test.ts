@@ -674,6 +674,99 @@ describe("Flaude API", () => {
     });
   });
 
+  it("aggregates repeated blocked terminal commands into one active risk signal", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_terminal_policy_aggregate_test",
+        email: "terminal-policy-aggregate@example.com",
+        name: "Terminal Policy Aggregate Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-policy-aggregate-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Guarded tab",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    for (const idempotencyKey of ["terminal-policy-aggregate-command-1", "terminal-policy-aggregate-command-2"]) {
+      const blockedResponse = await app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": idempotencyKey,
+        },
+        method: "POST",
+        payload: {
+          command: 'node -e "console.log(1)"',
+        },
+        url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+      });
+      expect(blockedResponse.statusCode).toBe(403);
+    }
+
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const riskResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/admin/risk-events?workspaceId=${registerBody.currentWorkspaceId}&status=active&limit=10`,
+    });
+    expect(riskResponse.statusCode).toBe(200);
+    const riskBody = riskResponse.json() as {
+      riskEvents: Array<{
+        action: string;
+        payload: Record<string, unknown>;
+        reason: string;
+        status: string;
+      }>;
+    };
+    expect(riskBody.riskEvents).toHaveLength(1);
+    expect(riskBody.riskEvents[0]).toMatchObject({
+      action: "block",
+      reason:
+        "Executable 'node' is disabled on the current executor. Use a managed isolated sandbox before running interpreters or shell scripts.",
+      status: "open",
+    });
+    expect(riskBody.riskEvents[0]?.payload).toMatchObject({
+      aggregationKey: expect.any(String),
+      kind: "policy_blocked",
+      occurrenceCount: 2,
+      recentJobIds: [],
+    });
+  });
+
   it("keeps post-spawn input unavailable on direct local terminal jobs", async () => {
     const app = await createTestServer();
 
