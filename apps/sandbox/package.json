@@ -15,6 +15,7 @@
   "dependencies": {
     "@flaude/execution": "workspace:*",
     "@flaude/security": "workspace:*",
+    "@vercel/sandbox": "^1.9.0",
     "zod": "^4.1.11"
   }
 }

@@ -222,6 +222,8 @@ export function summarizeJobEvent(event: EventLike) {
       return `Accepted ${String(event.payload.command ?? "command")}.`;
     case "terminal.output":
       return String(event.payload.line ?? "").trim();
+    case "terminal.input_sent":
+      return `Sent ${String(event.payload.inputBytes ?? 0)} bytes of line input to the active command.`;
     case "terminal.command_finished":
       return `Command finished as ${String(event.payload.status ?? "unknown").replaceAll("_", " ")}.`;
     case "terminal.cancel_requested":

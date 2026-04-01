@@ -110,8 +110,9 @@ Before the longer manual pass, verify:
 6. Switching projects from chat happens in-place and does not require leaving the chat surface.
 7. Creating a new terminal tab does not disturb the active chat thread or selected project elsewhere in the app.
 8. Re-sending the same terminal command with the same reconnect/idempotency path does not create a second command silently.
-9. Sending two different terminal commands to the same tab at nearly the same time results in one accepted command and one explicit `busy` error.
-10. Chat provider selection shows capability pills and does not flatten staged-off, mock-only, and live-callable providers into the same state.
+9. If the active environment is using the remote sandbox service with the local child-process executor, Terminal shows `line input on supported tabs`; otherwise it continues to show `stdin unsupported`.
+10. Sending two different terminal commands to the same tab at nearly the same time results in one accepted command and one explicit `busy` error.
+11. Chat provider selection shows capability pills and does not flatten staged-off, mock-only, and live-callable providers into the same state.
 
 ## 2C. Phase 14 Projects Regression Checks
 
@@ -122,7 +123,7 @@ Before the longer manual pass, also verify:
 3. Project detail exposes quick access for recent or unsaved files.
 4. Editing a file, backgrounding the app, and reopening the same project does not wipe the unsaved local draft.
 5. If you save the file, the unsaved badge clears and the saved content remains visible without a stale-content flash.
-6. Non-website projects show explicit artifact gating such as `preview unsupported` or `website-only artifacts` instead of implying preview readiness is merely delayed.
+6. Project detail distinguishes website preview flows, cloud-service package flows, and mobile-app unsupported flows instead of flattening them into generic preview copy.
 7. More → Workspace shows the release posture explicitly as operator-gated beta with billing outside the app.
 
 ## 3. Start The Services
@@ -350,8 +351,10 @@ Run these after the main walkthrough:
 
 1. Trigger a build from Project.
 2. Confirm the app routes to Terminal and the Project screen later reflects the latest build/deploy posture instead of generic static copy.
-3. Trigger a deploy without step-up auth and confirm the failure explains exactly how to refresh the unlock window.
-4. After step-up, trigger deploy again and confirm the resulting job state is readable from both Project and Terminal.
+3. For a `website` project, trigger a deploy without step-up auth and confirm the failure explains exactly how to refresh the unlock window.
+4. After step-up, trigger website deploy again and confirm the resulting job state is readable from both Project and Terminal.
+5. For a `cloud-service` project, confirm the action labels shift to package language such as `Build package`, `Create deploy package`, or `Download package` instead of preview language.
+6. When a remote-service local-executor terminal job requests follow-up input, confirm mobile shows line-input-only affordances and never implies PTY cursor control or full stdin streaming.
 
 ### Theme mode and small-screen fit
 
@@ -483,6 +486,22 @@ Expected:
 - deploy job succeeds
 - artifact-backed content opens
 - the deployed page still reflects your latest saved `index.html`
+
+## 14A. Verify Cloud-Service Packaging
+
+Create or open a `cloud-service` project detail screen.
+
+1. Tap `Build package`
+2. Wait for the build job to complete
+3. Confirm the latest artifact is presented as a package download, not as a preview URL
+4. Tap `Create deploy package`
+5. Confirm the resulting artifact is still a package and the screen never implies a hosted runtime exists
+
+Expected:
+
+- build and deploy jobs both succeed
+- the latest artifacts are downloadable package files
+- the screen keeps preview/deploy language scoped to website projects and package language scoped to `cloud-service`
 
 ## 15. Verify Usage Dashboard
 

@@ -93,10 +93,13 @@ Flaude is a cloud execution workspace operated from a phone. It is not a remote 
 - First-class providers: OpenAI-compatible, Anthropic, Gemini, plus a local mock provider for testing.
 - Local development execution adapter with production-oriented policy constraints.
 - Canonical mobile IA is `Home / Chat / Terminal / Projects / Usage / More`, while legacy routes remain supported for compatibility.
-- Preview/build/deploy support is website-only in the current mobile artifact pipeline. `cloud-service` and `mobile-app` projects remain files/chat/terminal surfaces until broader packaging truly exists.
+- Preview/build/deploy support now splits by project type in the current mobile artifact pipeline:
+  - `website` supports preview and deploy artifacts
+  - `cloud-service` supports build/deploy package artifacts
+  - `mobile-app` remains files/chat/terminal only
 - Mobile billing and plan changes remain outside the app until app-store policy risk is resolved.
 - Notification-device registration is in place, but full production push delivery remains a staged launch item.
-- Cloud Run, GCS, and PostgreSQL deployment support is scaffolded, but managed sandbox replacement for the local runner remains deferred.
+- Cloud Run, GCS, and PostgreSQL deployment support is scaffolded, and the sandbox service now has a credential-gated managed-isolated executor path. The default safe assumption still remains the narrowed local runner unless that path is explicitly configured.
 
 ## Success Metrics
 

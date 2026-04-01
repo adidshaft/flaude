@@ -72,6 +72,14 @@ export async function createTestServer(overrides?: Partial<AppConfig>) {
   return app;
 }
 
+export async function closeTestServer(server: TestServer) {
+  const index = createdServers.indexOf(server);
+  if (index >= 0) {
+    createdServers.splice(index, 1);
+  }
+  await server.close();
+}
+
 export function authHeader(accessToken: string) {
   return {
     authorization: `Bearer ${accessToken}`,

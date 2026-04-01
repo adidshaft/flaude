@@ -6,12 +6,12 @@ Status: completed with explicit narrowed items
 
 ### Completed
 
-- audited terminal session routes, persistence, and replay behavior in `apps/api/src/server.ts`, `packages/db/src/index.ts`, and `packages/orchestrator/src/index.ts`
+- audited terminal session routes, persistence, replay behavior, and command-reservation semantics in `apps/api/src/server.ts`, `packages/db/src/index.ts`, and `packages/orchestrator/src/index.ts`
 - audited execution and sandbox truth in `packages/security/src/index.ts`, `packages/execution/src/index.ts`, `apps/sandbox/src/service.ts`, and `apps/mobile/src/lib/execution-posture.ts`
 - audited usage and pricing paths in `packages/runtime/src/index.ts`, `apps/api/src/server.ts`, `packages/orchestrator/src/index.ts`, and `apps/mobile/src/lib/usage.ts`
 - audited build/deploy behavior in `packages/execution/src/index.ts`, `packages/orchestrator/src/index.ts`, and project mobile surfaces
 - audited provider/runtime truth surfaces in `packages/runtime/src/index.ts`, `packages/contracts/src/index.ts`, and `apps/mobile/src/lib/provider-readiness.ts`
-- created the first closure docs:
+- created and then reconciled the closure docs:
   - `docs/HARD_LIMITATIONS_STATUS.md`
   - `docs/CLOSURE_PROGRAM_PLAN.md`
   - `docs/CAPABILITY_MATRIX.md`
@@ -23,18 +23,24 @@ Status: completed with explicit narrowed items
   - blocked `node`, `python`, `python3`, `sh`, `npm`, and `pnpm`
   - narrowed `git` to read-only subcommands
   - fixed mobile execution-posture labels so `remote sandbox` is reserved for true managed executors
+- integrated a real managed-executor path in the sandbox service:
+  - `apps/sandbox/src/service.ts` now uses Vercel Sandbox when explicit credentials are configured
+  - the sandbox service fails closed instead of pretending managed isolation exists when that configuration is missing
+  - managed-executor tests now prove that stdin remains unsupported on that path
+- hardened terminal capability truth:
+  - durable terminal tabs remain one-command-per-tab
+  - `apps/api/src/server.ts` now exposes `POST /v1/jobs/:id/input`
+  - line-based post-spawn input now works only for supported remote-service jobs using the local child-process executor
+  - mobile terminal copy now labels that path as `line input on supported tabs` instead of implying general stdin support
 - fully unified pricing and usage math around a shared versioned registry in `packages/runtime/src/index.ts`
   - chat preflight, runtime settlement, build/deploy estimates, and terminal estimates now carry `pricingVersion`, `meterKind`, and `billingBasis`
   - budget thresholds now use the same forecast math as the usage dashboard
   - reversed estimates no longer inflate daily summary totals
-- narrowed build/deploy truth to match the real pipeline
-  - `build` and `deploy` now fail closed for missing projects
-  - `cloud-service` and `mobile-app` projects now receive `project_type_unsupported`
-  - mobile surfaces now say `preview unsupported` or `legacy preview` instead of implying website-style readiness
-- hardened terminal-session overlap handling
-  - session reservation is now durable in `packages/db/src/index.ts`
-  - concurrent command submits to one tab now result in one accepted command and one `terminal_session_busy` response
-  - terminal capability docs now match the enforced one-command-per-tab posture
+- expanded build/deploy truth to match the real artifact pipeline
+  - website projects keep preview/deploy artifact flows
+  - `cloud-service` projects now support source-package build and deploy artifacts
+  - `mobile-app` projects remain fail-closed
+  - mobile surfaces now distinguish package flows from preview flows instead of flattening them into website-only or unsupported
 - closed the provider truth presentation gap on mobile
   - `apps/mobile/src/lib/provider-readiness.ts` now exports reusable capability, context-window, billing, and readiness helpers
   - Chat now shows capability pills and billing posture for the selected model
@@ -42,36 +48,39 @@ Status: completed with explicit narrowed items
 - closed the mobile release-posture ambiguity
   - `apps/mobile/src/lib/release-posture.ts` now centralizes the companion-only, web/admin billing posture
   - More now exposes that posture directly so the app does not imply unsupported in-app upgrade flows
-- tightened device and RC documentation from actual verification
-  - `docs/DEVICE_SUPPORT.md` now includes exported bundle-size evidence from the green build
+- tightened failure-mode handling and RC documentation from actual verification
+  - `packages/execution/src/index.ts` now fails closed when asynchronous cancel checks throw during local execution polling
+  - `docs/DEVICE_SUPPORT.md` now includes bundle-size evidence, startup-budget context, and degraded-device guidance
   - `docs/RC_READINESS.md` now records what is ready, what is gated, and what remains blocked external
   - `docs/HARD_LIMITATIONS_STATUS.md` now reconciles closure type with actual verification status
 
 ### Main Findings
 
-1. Terminal durability is real and overlap enforcement is now stronger.
+1. Terminal durability is real and overlap enforcement is strong.
    - Sessions, replay, idempotent command submission, and multi-tab reopening already exist.
-   - One-command-per-tab is now enforced by the durable terminal session record, not only by a pre-submit read.
-   - The remaining gap is PTY and stdin support, not whether session semantics exist.
+   - One-command-per-tab is enforced by the durable terminal session record, not only by a pre-submit read.
+   - The remaining gap is PTY behavior and universal stdin support, not whether session semantics exist.
 
-2. Execution isolation is still the sharpest truth gap.
-   - The repo already documents that execution is not managed microVM isolation.
-   - The current local-process command allowlist is still too broad for that claim set.
-   - Mobile posture copy overstates remote-sandbox truth when `executorKind=local_process`.
+2. Execution isolation is still the sharpest truth gap, but it is narrower than before.
+   - The repo now has a real managed-isolated path.
+   - The default safe assumption is still local-process execution unless the managed path is explicitly configured.
+   - UI and docs now distinguish remote service boundary from executor boundary.
 
-3. Pricing is now the strongest fully-closed trust area in this cycle.
+3. Pricing remains the strongest fully closed trust area in this cycle.
    - Chat, runs, build, deploy, and dashboard math now flow through one versioned pricing registry.
    - The main remaining risk is future regression, not split logic that still exists in the repo today.
 
-4. Build/deploy language and gating are now aligned to the actual artifact pipeline.
-   - The code is still static-preview and deploy-artifact oriented.
-   - Non-website projects are now explicitly gated instead of being allowed into a misleading partial path.
+4. Build/deploy truth now matches the actual artifact pipeline more closely.
+   - Website preview/deploy flows remain real.
+   - Cloud-service packaging is now real, but it is still packaging, not broad runtime deployment.
+   - Mobile-app build/deploy remains unsupported and fail-closed.
 
-5. Provider metadata is richer than the current glanceable UX.
-   - Capability, rollout, credential, request-path, and billing posture already exist in schema.
-   - The closure need is to make those differences unavoidable but still calm in UI.
+5. Provider metadata is now visible enough to be trustworthy in-product.
+   - Capability, rollout, credential, request-path, and billing posture already existed in schema.
+   - The closure work made those differences unavoidable without turning the UI into an operator dump.
 
 ## Remaining Blockers
 
-- no managed microVM executor is present in this repo today, so isolation closure is expected to be `narrowed` rather than fully closed unless a real vendor adapter can be integrated cleanly
-- physical-device performance evidence is still limited, so device support closure is expected to be conservative
+- managed isolation is still credential-gated and not the default safe assumption in every environment
+- physical-device performance evidence is still limited, so device support remains intentionally conservative
+- chaos coverage is stronger than before, but still not exhaustive across all reconnect, outage, and abuse scenarios

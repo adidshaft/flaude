@@ -89,13 +89,55 @@ describe("project detail helpers", () => {
     expect(getProjectActionLabel("deploy", projectJobs, "website")).toBe("Deploy again");
   });
 
-  it("marks non-website projects as unsupported instead of waiting forever on preview", () => {
-    expect(getProjectPreviewState({ previewUrl: null, type: "cloud-service" }, [])).toMatchObject({
+  it("keeps unsupported mobile-app actions blocked instead of waiting forever on preview", () => {
+    expect(getProjectPreviewState({ previewUrl: null, type: "mobile-app" }, [])).toMatchObject({
       label: "preview unsupported",
       tone: "warning",
     });
-    expect(getProjectActionLabel("build", [], "cloud-service")).toBe("Preview unsupported");
+    expect(getProjectActionLabel("build", [], "mobile-app")).toBe("Build unsupported");
     expect(getProjectActionLabel("deploy", [], "mobile-app")).toBe("Deploy unsupported");
+  });
+
+  it("tracks package-ready cloud-service projects honestly", () => {
+    expect(getProjectPreviewState({ previewUrl: null, type: "cloud-service" }, [])).toMatchObject({
+      label: "not packaged",
+      tone: "neutral",
+    });
+    expect(getProjectPreviewState(
+      { previewUrl: null, type: "cloud-service" },
+      [
+        {
+          approvalState: "auto",
+          attemptCount: 1,
+          chatSessionId: null,
+          command: null,
+          createdAt: "2026-03-31T00:04:00.000Z",
+          errorCode: null,
+          errorMessage: null,
+          finishedAt: "2026-03-31T00:05:00.000Z",
+          id: "job_service_build",
+          lastHeartbeatAt: null,
+          leaseExpiresAt: null,
+          leaseOwner: null,
+          modelId: null,
+          payload: {},
+          projectId: "project_1",
+          providerId: null,
+          requestedBy: "user_1",
+          startedAt: null,
+          status: "succeeded",
+          terminalSessionId: null,
+          type: "build",
+          updatedAt: "2026-03-31T00:05:00.000Z",
+          workspaceId: "workspace_1",
+        },
+      ] as never,
+    )).toMatchObject({
+      label: "package ready",
+      tone: "primary",
+    });
+    expect(getProjectActionLabel("build", [], "cloud-service")).toBe("Build package");
+    expect(getProjectActionLabel("deploy", [], "cloud-service")).toBe("Create deploy package");
   });
 
   it("deduplicates recent project paths and keeps the newest selection first", () => {

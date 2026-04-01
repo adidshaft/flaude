@@ -23,15 +23,15 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - No in-app purchase or upgrade flow in MVP mobile clients.
 - Billing and plan changes occur on web/admin surfaces outside the app.
 - No unrestricted shell or arbitrary public port exposure.
-- No UI claim that the mobile `Terminal` is already a true PTY or unrestricted remote shell. The current truth is durable terminal sessions with command replay, one active command per tab, and no stdin stream.
-- No UI claim that `Build preview` or `Deploy artifact` applies to every project type. The current mobile artifact pipeline is website-only.
+- No UI claim that the mobile `Terminal` is already a true PTY or unrestricted remote shell. The current truth is durable terminal sessions with command replay, one active command per tab, and only executor-scoped line input on supported jobs.
+- No UI claim that `Build preview` or `Deploy artifact` applies to every project type. The current mobile artifact pipeline supports website preview/deploy flows and cloud-service package artifacts, while `mobile-app` remains unsupported.
 - No on-device code execution.
 - High-risk capabilities stay feature-flagged or operator-gated.
 - Notification device registration is launch-safe groundwork; user-facing push success should remain tied to durable provider receipt state, not just send acceptance.
 - The current push path is Expo-only beta infrastructure. It is launch-safe for scoped notification delivery, but it is not yet a native APNs/FCM abstraction layer.
 - Live provider traffic should stay gated by runtime readiness metadata, operator-controlled environment mode, and key presence instead of assuming that a visible model is launch-ready.
 - Managed-provider live traffic should also stay behind the per-provider rollout allowlist. Visibility in the catalog is not the same thing as launch approval.
-- Remote sandbox execution should be presented as a separate trust boundary, but not oversold as fully isolated until the executor behind that service is upgraded beyond the current restricted local-process model.
+- Remote sandbox execution should be presented as a separate trust boundary, but not oversold as fully isolated unless the active executor is the managed-isolated path rather than the remote service's local-process executor.
 - The private-launch target is `DB_CONNECTIVITY_MODE=private_ip` plus `SANDBOX_INGRESS=internal` plus VPC-connected API and worker services. Anything that looks like one of those pieces without the others should be treated as a failed rollout, not a partial success.
 - Cloud SQL connector/socket mode is still supported for development and staged migration, but it should be described as the transitional path, not the release posture.
 
@@ -49,8 +49,8 @@ Flaude should launch as a mobile workspace companion for cloud-executed coding a
 - App review outcomes are not guaranteed even with careful scope.
 - Billing posture may need adjustment if product positioning shifts toward consumer subscriptions.
 - Managed sandbox vendor capabilities can materially affect abuse controls and launch readiness.
-- The current execution adapter is still a restricted local runner, not a managed microVM sandbox with enforceable outbound allowlists.
-- The new sandbox service boundary is launch-safer than worker-local command execution, but it still fails closed on adapter or policy mismatch and should be treated as an interim step, not final isolation posture.
+- The default safe assumption is still a restricted local runner, even though the sandbox service now also supports a credential-gated managed-isolated executor path.
+- The sandbox service boundary is launch-safer than worker-local command execution, but the product still needs to surface whether the active executor is local-process or managed-isolated.
 - Cloud SQL private IP is now the launch-safer database posture, but only if the deploy scripts confirm the instance private network, VPC connector use, and an internal sandbox ingress setting. If any of those checks fail, the rollout should stop.
 - If the worker stays on VPC `all-traffic` egress for an internal sandbox rollout, live provider traffic still needs Cloud NAT or another explicit outbound path before the posture is production-ready.
 

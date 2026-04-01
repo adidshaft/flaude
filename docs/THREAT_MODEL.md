@@ -61,5 +61,5 @@
 - App-store review outcomes remain uncertain for cloud execution products.
 - Provider accounting mismatches can create user-facing reconciliation lag.
 - Preview content can still be hostile even after basic redaction and scanning.
-- The current sandbox service improves trust-boundary separation but still runs a restricted local-process executor internally, so outbound isolation is not yet equivalent to a managed microVM.
+- The sandbox service improves trust-boundary separation and can now run a managed-isolated executor when explicitly configured, but the default safe assumption is still the restricted local-process executor and outbound isolation is not universal across environments.
 - A worker routed through the VPC connector with `all-traffic` egress still needs Cloud NAT or an equivalent outbound control path before live provider traffic is considered production-ready.

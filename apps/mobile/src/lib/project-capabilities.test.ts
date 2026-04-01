@@ -9,6 +9,7 @@ describe("project capability helpers", () => {
   it("describes website projects as preview-capable", () => {
     expect(formatProjectTypeLabel("website")).toBe("Website");
     expect(getProjectArtifactSupport("website")).toMatchObject({
+      artifactMode: "preview",
       buildSupported: true,
       deploySupported: true,
       statusLabel: "preview + deploy supported",
@@ -22,19 +23,25 @@ describe("project capability helpers", () => {
     });
   });
 
-  it("marks non-website projects as unsupported for mobile artifact flows", () => {
+  it("distinguishes package-capable cloud services from unsupported mobile apps", () => {
     expect(getProjectArtifactSupport("cloud-service")).toMatchObject({
-      buildSupported: false,
-      deploySupported: false,
-      statusLabel: "website-only artifacts",
-      tone: "warning",
+      artifactMode: "package",
+      buildSupported: true,
+      deploySupported: true,
+      statusLabel: "package artifacts supported",
+      tone: "primary",
     });
     expect(getProjectSurfaceSummary({ previewUrl: null, type: "cloud-service" })).toMatchObject({
-      detail: "Cloud service · preview unsupported",
-      statusLabel: "unsupported",
-      statusTone: "warning",
+      detail: "Cloud service · package artifacts supported",
+      statusLabel: "package flow",
+      statusTone: "primary",
       typeLabel: "Cloud service",
-      typeTone: "warning",
+      typeTone: "primary",
+    });
+    expect(getProjectArtifactSupport("mobile-app")).toMatchObject({
+      artifactMode: "none",
+      buildSupported: false,
+      deploySupported: false,
     });
     expect(getProjectSurfaceSummary({ previewUrl: "/preview", type: "mobile-app" })).toMatchObject({
       detail: "Mobile app · legacy preview ready",

@@ -64,13 +64,13 @@ function getProjectActionMessage(error: unknown) {
 
   if ((error as RequestError | undefined)?.code === "project_type_unsupported") {
     const requestError = error as RequestError;
-    const action = requestError.details?.action === "deploy" ? "deploy artifacts" : "preview builds";
+    const action = requestError.details?.action === "deploy" ? "deploy artifacts" : "build artifacts";
     const projectType = typeof requestError.details?.projectType === "string" ? requestError.details.projectType : "this";
     if (projectType === "cloud-service") {
-      return `Cloud service projects keep files, chat, and terminal context on mobile, but ${action} are currently limited to website projects.`;
+      return `Cloud service projects can package source snapshots from mobile, but this specific ${action} request is not supported by the current backend posture.`;
     }
     if (projectType === "mobile-app") {
-      return `Mobile app projects keep files, chat, and terminal context on mobile, but ${action} are currently limited to website projects.`;
+      return `Mobile app projects keep files, chat, and terminal context on mobile, but ${action} are not available from this flow yet.`;
     }
     return `This project type does not support ${action} from the current mobile artifact pipeline yet.`;
   }
@@ -236,6 +236,7 @@ export default function ProjectDetailScreen() {
     projectQuery.data?.files.find((file) => file.path === selectedPath) ?? projectQuery.data?.files[0] ?? null;
   const hasUnsavedChanges = selectedFile ? Object.prototype.hasOwnProperty.call(localFileDrafts, selectedFile.path) : false;
   const previewPath = projectQuery.data?.project.previewUrl ?? null;
+  const latestArtifact = projectQuery.data?.artifacts[0] ?? null;
   const relatedJobs = getProjectRelatedJobs(params.id, jobsQuery.data?.jobs ?? []);
   const previewSummary = getProjectPreviewState(projectQuery.data?.project ?? null, relatedJobs);
   const projectSurfaceSummary = getProjectSurfaceSummary(projectQuery.data?.project ?? { previewUrl: null, type: undefined });
@@ -388,15 +389,21 @@ export default function ProjectDetailScreen() {
         ) : null}
         {statusMessage ? <Muted>{statusMessage}</Muted> : null}
         <ActionButton
-          disabled={Boolean(busyAction) || !previewPath}
+          disabled={Boolean(busyAction) || (!previewPath && !latestArtifact)}
           onPress={() =>
-            previewPath
+            previewPath || latestArtifact
               ? void (async () => {
                   setBusyAction("preview");
                   try {
-                    const preview = await api.fetchArtifactPreviewUrl(previewPath);
-                    setStatusMessage("Opening a short-lived preview link for this project.");
-                    await Linking.openURL(preview.url);
+                    const target = previewPath
+                      ? await api.fetchArtifactPreviewUrl(previewPath)
+                      : await api.fetchArtifactAccessUrl(latestArtifact!.id);
+                    setStatusMessage(
+                      previewPath
+                        ? "Opening a short-lived preview link for this project."
+                        : "Opening a short-lived package artifact link for this project.",
+                    );
+                    await Linking.openURL(target.url);
                   } catch (error) {
                     setStatusMessage(getProjectActionMessage(error));
                   } finally {
@@ -406,7 +413,7 @@ export default function ProjectDetailScreen() {
               : undefined
           }
         >
-          {busyAction === "preview" ? "Opening..." : "Open preview"}
+          {busyAction === "preview" ? "Opening..." : previewPath ? artifactSupport.openActionLabel : latestArtifact ? "Download package" : artifactSupport.openActionLabel}
         </ActionButton>
         <InlineRow>
           <ActionButton

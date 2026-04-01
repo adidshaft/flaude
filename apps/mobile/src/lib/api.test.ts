@@ -202,6 +202,8 @@ describe("mobile api delivery history", () => {
           adapterKind: "managed_vendor",
           allowlistEgressSupported: true,
           executorKind: "managed_vendor",
+          postSpawnInputSupported: false,
+          ptySupported: false,
           remoteServiceConfigured: true,
         },
         liveProviderTraffic: {
@@ -436,6 +438,88 @@ describe("mobile api delivery history", () => {
     );
     expect(result.job.terminalSessionId).toBe("terminal_1");
     expect(result.terminalSession.currentJobId).toBe("job_1");
+  });
+
+  it("sends line input to a running terminal job with an idempotency key", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        accepted: true,
+        job: {
+          approvalState: "not_required",
+          attemptCount: 0,
+          chatSessionId: null,
+          command: "read value",
+          createdAt: "2026-04-01T00:01:00.000Z",
+          errorCode: null,
+          errorMessage: null,
+          finishedAt: null,
+          id: "job_1",
+          lastHeartbeatAt: null,
+          leaseExpiresAt: null,
+          leaseOwner: null,
+          modelId: null,
+          payload: {
+            remoteExecution: {
+              acceptedAt: "2026-04-01T00:01:00.000Z",
+              adapterKind: "managed_vendor",
+              cancelDispatchedAt: null,
+              cancelRequestedAt: null,
+              cursor: 1,
+              executionId: "remote_1",
+              executorKind: "local_process",
+              lastErrorCode: null,
+              lastErrorMessage: null,
+              lastPolledAt: null,
+              remoteStatus: "running",
+            },
+          },
+          projectId: "project_1",
+          providerId: null,
+          requestedBy: "user_1",
+          startedAt: null,
+          status: "running",
+          terminalSessionId: "terminal_1",
+          type: "sandbox_command",
+          updatedAt: "2026-04-01T00:01:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        terminalInput: {
+          mode: "line",
+          pty: false,
+        },
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.sendJobInput(
+      "job_1",
+      {
+        appendNewline: true,
+        input: "hello",
+      },
+      "terminal_input_1",
+    );
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/jobs/job_1/input",
+      expect.objectContaining({
+        body: JSON.stringify({
+          appendNewline: true,
+          input: "hello",
+        }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+          "Idempotency-Key": "terminal_input_1",
+        }),
+        method: "POST",
+      }),
+    );
+    expect(result.accepted).toBe(true);
+    expect(result.terminalInput.mode).toBe("line");
   });
 
   it("revokes a workspace provider key", async () => {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Project, ProjectFile, RemoteExecutionJournal } from "@flaude/contracts";
 import {
   classifyCommand,
@@ -111,18 +111,24 @@ export type SandboxRunResult = {
 };
 
 export type BuildResult = {
+  artifactKind: "build" | "preview";
   buildDirectory: string;
+  contentType: string;
   entryFile: string;
   bytes: number;
   fileCount: number;
   manifestPath: string;
+  relativePath: string;
   sourceDigest: string;
 };
 
 export type DeployResult = {
-  relativePath: string;
   absolutePath: string;
+  bytes: number;
+  contentType: string;
+  entryFile: string;
   manifestPath: string;
+  relativePath: string;
 };
 
 export type ExecutionRunManifest = {
@@ -152,7 +158,7 @@ export type ExecutionRunManifest = {
 };
 
 export type ArtifactManifest = {
-  artifactKind: "preview" | "deploy";
+  artifactKind: "build" | "preview" | "deploy";
   jobId: string;
   workspaceId: string;
   projectId: string | null;
@@ -359,6 +365,10 @@ function buildManagedVendorPath(executionId: string, cursor?: number) {
   return `/v1/executions/${encodeURIComponent(executionId)}`;
 }
 
+function buildManagedVendorInputPath(executionId: string) {
+  return `/v1/executions/${encodeURIComponent(executionId)}/input`;
+}
+
 async function managedVendorRequest<T>(
   config: ManagedVendorExecutionConfig,
   method: "GET" | "POST",
@@ -498,6 +508,18 @@ function delay(ms: number) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
+async function resolveCancellationRequest(shouldCancel?: () => Promise<boolean> | boolean) {
+  if (!shouldCancel) {
+    return false;
+  }
+
+  try {
+    return await Promise.resolve(shouldCancel());
+  } catch {
+    return false;
+  }
+}
+
 type ManagedVendorExecutionStatus =
   | "queued"
   | "running"
@@ -521,6 +543,27 @@ type ManagedVendorExecutionResponse = {
   nextCursor?: number;
   result?: SandboxRunResult | null;
 };
+
+export async function sendManagedVendorExecutionInput(
+  config: ManagedVendorExecutionConfig,
+  executionId: string,
+  payload: {
+    appendNewline?: boolean;
+    input: string;
+    inputId?: string;
+  },
+) {
+  return managedVendorRequest<{
+    accepted: boolean;
+    execution: {
+      allowlistEgressSupported: boolean;
+      executorKind: SandboxAdapterKind;
+      id: string;
+      status: ManagedVendorExecutionStatus;
+    };
+    nextCursor?: number;
+  }>(config, "POST", buildManagedVendorInputPath(executionId), payload);
+}
 
 function createManagedVendorSandboxAdapter(config: ManagedVendorExecutionConfig): SandboxAdapter {
   return {
@@ -557,7 +600,7 @@ function createManagedVendorSandboxAdapter(config: ManagedVendorExecutionConfig)
       }
 
       while (true) {
-        if (!cancelSent && context.shouldCancel && (await Promise.resolve(context.shouldCancel()))) {
+        if (!cancelSent && (await resolveCancellationRequest(context.shouldCancel))) {
           await managedVendorRequest<ManagedVendorExecutionResponse>(
             config,
             "POST",
@@ -792,7 +835,7 @@ async function executeWithLocalProcessAdapter(
       }
 
       cancelCheckInFlight = true;
-      void Promise.resolve(context.shouldCancel())
+      void resolveCancellationRequest(context.shouldCancel)
         .then((result) => {
           if (result) {
             canceled = true;
@@ -914,6 +957,7 @@ export async function buildStaticPreview(
 
   const bytes = (await stat(entryFile)).size;
   const manifestPath = join(buildDirectory, "artifact-manifest.json");
+  const relativePath = join("artifacts", jobId, "preview", "index.html");
   const manifest: ArtifactManifest = {
     artifactKind: "preview",
     bytes,
@@ -924,14 +968,110 @@ export async function buildStaticPreview(
     jobId,
     projectId: project?.id ?? null,
     projectName: project?.name ?? null,
-    relativePath: join("artifacts", jobId, "preview", "index.html"),
+    relativePath,
     sourceDigest,
     status: "ready",
     workspaceId,
   };
   await writeJsonFile(manifestPath, manifest);
   await onLog(`Built static preview artifact at ${entryFile}`);
-  return { buildDirectory, bytes, entryFile, fileCount: files.length, manifestPath, sourceDigest };
+  return {
+    artifactKind: "preview",
+    buildDirectory,
+    bytes,
+    contentType: "text/html",
+    entryFile,
+    fileCount: files.length,
+    manifestPath,
+    relativePath,
+    sourceDigest,
+  };
+}
+
+async function createTarball(sourceDirectory: string, destinationPath: string) {
+  await new Promise<void>((resolvePromise, reject) => {
+    const child = spawn("tar", ["-czf", destinationPath, "-C", sourceDirectory, "."], {
+      shell: false,
+    });
+    let stderr = "";
+
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolvePromise();
+        return;
+      }
+
+      reject(
+        createExecutionError(
+          "package_failed",
+          stderr.trim().length > 0
+            ? stderr.trim()
+            : `Packaging command failed with exit code ${String(code ?? 1)}.`,
+        ),
+      );
+    });
+  });
+}
+
+export async function buildCloudServicePackage(
+  config: ExecutionConfig,
+  workspaceId: string,
+  jobId: string,
+  project: Project | null,
+  files: ProjectFile[],
+  onLog: (line: string) => Promise<void> | void,
+): Promise<BuildResult> {
+  const resolved = getConfig(config);
+  const buildDirectory = join(resolved.storageRoot, "artifacts", jobId, "build");
+  const stagingJobId = `${jobId}_package`;
+  const stagingDirectory = await materializeProjectWorkspace(config, stagingJobId, files);
+  await rm(buildDirectory, { recursive: true, force: true });
+  await mkdir(buildDirectory, { recursive: true });
+
+  try {
+    const sourceDigest = fingerprintFiles(files);
+    const archiveName = "service-package.tar.gz";
+    const archivePath = join(buildDirectory, archiveName);
+    const relativePath = join("artifacts", jobId, "build", archiveName);
+    await createTarball(stagingDirectory, archivePath);
+    const bytes = (await stat(archivePath)).size;
+    const manifestPath = join(buildDirectory, "artifact-manifest.json");
+    const manifest: ArtifactManifest = {
+      artifactKind: "build",
+      bytes,
+      contentType: "application/gzip",
+      createdAt: new Date().toISOString(),
+      entryFile: archiveName,
+      fileCount: files.length,
+      jobId,
+      projectId: project?.id ?? null,
+      projectName: project?.name ?? null,
+      relativePath,
+      sourceDigest,
+      status: "ready",
+      workspaceId,
+    };
+    await writeJsonFile(manifestPath, manifest);
+    await onLog(`Built cloud-service package artifact at ${archivePath}`);
+    return {
+      artifactKind: "build",
+      buildDirectory,
+      bytes,
+      contentType: "application/gzip",
+      entryFile: archivePath,
+      fileCount: files.length,
+      manifestPath,
+      relativePath,
+      sourceDigest,
+    };
+  } finally {
+    await cleanupExecutionWorkspace(config, stagingJobId).catch(() => undefined);
+  }
 }
 
 export async function createDeployArtifact(
@@ -946,32 +1086,39 @@ export async function createDeployArtifact(
   await rm(deployDirectory, { recursive: true, force: true });
   await mkdir(deployDirectory, { recursive: true });
 
-  const indexHtml = await readFile(join(buildDirectory, "index.html"), "utf8");
-  const deployIndex = join(deployDirectory, "index.html");
-  await writeFile(deployIndex, indexHtml, "utf8");
   const sourceManifestPath = join(buildDirectory, "artifact-manifest.json");
   let sourceDigest = "unknown";
   let fileCount = 1;
+  let contentType = "text/html";
+  let entryFile = "index.html";
   try {
     const sourceManifest = JSON.parse(await readFile(sourceManifestPath, "utf8")) as Partial<ArtifactManifest>;
     sourceDigest = sourceManifest.sourceDigest ?? sourceDigest;
     fileCount = sourceManifest.fileCount ?? fileCount;
+    contentType = sourceManifest.contentType ?? contentType;
+    entryFile = typeof sourceManifest.entryFile === "string" && sourceManifest.entryFile.trim() ? sourceManifest.entryFile : entryFile;
   } catch {
-    sourceDigest = hashContent(indexHtml);
+    const fallbackIndexHtml = await readFile(join(buildDirectory, "index.html"), "utf8");
+    sourceDigest = hashContent(fallbackIndexHtml);
   }
 
+  const sourceEntryPath = join(buildDirectory, entryFile);
+  const deployEntryPath = join(deployDirectory, basename(entryFile));
+  await copyFile(sourceEntryPath, deployEntryPath);
+
   const manifestPath = join(deployDirectory, "artifact-manifest.json");
+  const relativePath = join("deploys", jobId, basename(entryFile));
   const manifest: ArtifactManifest = {
     artifactKind: "deploy",
-    bytes: (await stat(deployIndex)).size,
-    contentType: "text/html",
+    bytes: (await stat(deployEntryPath)).size,
+    contentType,
     createdAt: new Date().toISOString(),
-    entryFile: "index.html",
+    entryFile: basename(entryFile),
     fileCount,
     jobId,
     projectId: project?.id ?? null,
     projectName: project?.name ?? null,
-    relativePath: join("deploys", jobId, "index.html"),
+    relativePath,
     sourceDigest,
     status: "ready",
     workspaceId,
@@ -979,8 +1126,11 @@ export async function createDeployArtifact(
   await writeJsonFile(manifestPath, manifest);
 
   return {
-    relativePath: join("deploys", jobId, "index.html"),
-    absolutePath: deployIndex,
+    absolutePath: deployEntryPath,
+    bytes: manifest.bytes,
+    contentType,
+    entryFile: basename(entryFile),
     manifestPath,
+    relativePath,
   } satisfies DeployResult;
 }

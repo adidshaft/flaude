@@ -158,7 +158,7 @@ const shutdown = async (signal: string) => {
 
   shuttingDown = true;
   console.log(`Flaude worker shutting down after ${signal}.`);
-  worker.stop();
+  await worker.stop();
   notificationWorker.stop();
   await new Promise<void>((resolvePromise) => {
     server.close(() => resolvePromise());

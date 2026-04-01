@@ -9,7 +9,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { remoteExecutionJournalSchema } from "@flaude/contracts";
 import type { ProviderId, User } from "@flaude/contracts";
 import { FlaudeStore } from "@flaude/db";
-import { createDenyAllExecutionPolicy } from "@flaude/execution";
+import { createDenyAllExecutionPolicy, sendManagedVendorExecutionInput } from "@flaude/execution";
 import {
   estimateBuildUsage,
   estimateChatRequestUsage,
@@ -93,7 +93,7 @@ export async function buildServer(configInput?: AppConfig) {
   app.decorate("config", config);
 
   app.addHook("onClose", async () => {
-    worker?.stop();
+    await worker?.stop();
     await store.close();
   });
 
@@ -311,10 +311,10 @@ export async function buildServer(configInput?: AppConfig) {
         };
       case "cloud-service":
         return {
-          buildSupported: false,
-          deploySupported: false,
+          buildSupported: true,
+          deploySupported: true,
           detail:
-            "Cloud service projects keep files, chat, and terminal context on mobile, but Flaude does not package or deploy services from this flow yet.",
+            "Cloud service projects can package source snapshots into build and deploy artifacts from mobile, but Flaude still does not run a broad framework or runtime deployment target here.",
         };
       case "mobile-app":
         return {
@@ -387,6 +387,11 @@ export async function buildServer(configInput?: AppConfig) {
       adapterKind: config.executionConfig.adapterKind,
       allowlistEgressSupported: Boolean(config.executionConfig.managedVendor?.allowlistEgressSupported),
       executorKind: config.executionConfig.managedVendor?.executorKind ?? "local_process",
+      postSpawnInputSupported:
+        config.executionConfig.adapterKind === "managed_vendor" &&
+        Boolean(config.executionConfig.managedVendor) &&
+        (config.executionConfig.managedVendor?.executorKind ?? "local_process") === "local_process",
+      ptySupported: false,
       remoteServiceConfigured: Boolean(config.executionConfig.managedVendor),
     } as const;
   }
@@ -1828,6 +1833,116 @@ export async function buildServer(configInput?: AppConfig) {
     return { job: updated };
   });
 
+  app.post("/v1/jobs/:id/input", async (request) => {
+    const auth = await authenticate(request);
+    const body = parseBody(request.body, {
+      input: "input",
+    });
+    const job = await store.getJob(getRouteParam(request, "id"));
+    if (!job) {
+      throwApiError(request, 404, "job_not_found", "Job does not exist.");
+    }
+    await requireWorkspace(request, job.workspaceId);
+
+    if (job.type !== "sandbox_command") {
+      throwApiError(request, 409, "input_unsupported", "Only terminal command jobs can receive post-spawn input.");
+    }
+
+    if (!["running", "awaiting_input"].includes(job.status)) {
+      throwApiError(request, 409, "input_unavailable", "This job is not currently accepting post-spawn input.");
+    }
+
+    const inputText = String(body.input);
+    if (!inputText.trim().length) {
+      throwApiError(request, 400, "input_invalid", "Input cannot be empty.");
+    }
+
+    if (inputText.length > 4_000) {
+      throwApiError(request, 400, "input_invalid", "Input is too large for the current mobile terminal flow.");
+    }
+
+    const remoteExecution = getRemoteExecutionPayload(job.payload);
+    if (!remoteExecution || remoteExecution.adapterKind !== "managed_vendor") {
+      throwApiError(
+        request,
+        409,
+        "input_unsupported",
+        "This job is not attached to a terminal backend that supports post-spawn input.",
+      );
+    }
+
+    if (remoteExecution.executorKind !== "local_process") {
+      throwApiError(
+        request,
+        409,
+        "input_unsupported",
+        "The active executor does not support post-spawn input. Managed isolated sandboxes remain non-PTY today.",
+      );
+    }
+
+    if (!config.executionConfig.managedVendor) {
+      throwApiError(
+        request,
+        503,
+        "adapter_unavailable",
+        "The managed terminal backend is unavailable for post-spawn input.",
+      );
+    }
+
+    const response = await withIdempotency(
+      request,
+      `job-input:${job.id}`,
+      body,
+      async () => {
+        const inputId = getIdempotencyKey(request);
+        const appendNewline = body.appendNewline !== false;
+        const remoteResponse = await sendManagedVendorExecutionInput(
+          config.executionConfig.managedVendor!,
+          remoteExecution.executionId,
+          {
+            appendNewline,
+            input: inputText,
+            inputId,
+          },
+        );
+
+        if (job.terminalSessionId) {
+          await store.appendEvent({
+            workspaceId: job.workspaceId,
+            entityId: job.terminalSessionId,
+            entityType: "terminal_session",
+            eventType: "terminal.input_sent",
+            payload: {
+              appendedNewline: appendNewline,
+              inputBytes: Buffer.byteLength(inputText, "utf8"),
+              inputId,
+              jobId: job.id,
+            },
+          });
+        }
+
+        return {
+          accepted: remoteResponse.accepted,
+          inputId,
+          job: await store.getJob(job.id),
+        };
+      },
+    );
+
+    if (!response.accepted) {
+      throwApiError(request, 409, "input_unavailable", "The terminal backend rejected this input payload.");
+    }
+
+    return {
+      accepted: true,
+      job: response.job,
+      terminalInput: {
+        mode: "line",
+        pty: false,
+      },
+    };
+  });
+
   app.get("/v1/usage/live", async (request) => {
     await authenticate(request);
     const workspaceId = getQueryParam(request, "workspaceId");
@@ -2404,14 +2519,14 @@ export async function buildServer(configInput?: AppConfig) {
               409,
               "project_type_unsupported",
               input.type === "build"
-                ? "Only website projects can build mobile preview artifacts right now."
-                : "Only website projects can create deploy artifacts right now.",
+                ? "This project type does not support the current mobile build-artifact flow."
+                : "This project type does not support the current mobile deploy-artifact flow.",
               {
                 action,
                 projectId: scopedProject.id,
                 projectType: scopedProject.type,
                 supportDetail: capability.detail,
-                supportedProjectTypes: ["website"],
+                supportedProjectTypes: ["website", "cloud-service"],
               },
             );
           }

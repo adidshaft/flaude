@@ -1,9 +1,19 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSignedRequestHeaders } from "@flaude/security";
 import { createSandboxService } from "./service.js";
+
+const { mockSandboxCreate } = vi.hoisted(() => ({
+  mockSandboxCreate: vi.fn(),
+}));
+
+vi.mock("@vercel/sandbox", () => ({
+  Sandbox: {
+    create: mockSandboxCreate,
+  },
+}));
 
 const tempRoots: string[] = [];
 
@@ -14,6 +24,10 @@ afterEach(async () => {
       await rm(root, { recursive: true, force: true });
     }
   }
+});
+
+beforeEach(() => {
+  mockSandboxCreate.mockReset();
 });
 
 async function makeTempRoot() {
@@ -49,6 +63,32 @@ async function pollExecution(baseUrl: string, executionId: string, noncePrefix: 
     noncePrefix,
     (pollBody) => pollBody.execution.status !== "queued" && pollBody.execution.status !== "running",
   );
+}
+
+async function sendExecutionInput(
+  baseUrl: string,
+  executionId: string,
+  body: string,
+  nonce: string,
+) {
+  const path = `/v1/executions/${executionId}/input`;
+  const headers = createSignedRequestHeaders({
+    body,
+    method: "POST",
+    nonce,
+    path,
+    secret: "sandbox-shared-secret-123456",
+    timestamp: new Date().toISOString(),
+  });
+
+  return fetch(`${baseUrl}${path}`, {
+    body,
+    headers: {
+      "content-type": "application/json",
+      ...headers,
+    },
+    method: "POST",
+  });
 }
 
 async function pollUntilExecution(
@@ -143,6 +183,122 @@ describe("@flaude/sandbox", () => {
         executorKind: "local_process",
         exitCode: 0,
       });
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("accepts line input on the remote-service local executor path", async () => {
+    const root = await makeTempRoot();
+    const service = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await service.listen();
+    const address = service.server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const createBody = JSON.stringify({
+        input: {
+          command: "head -n 1",
+          files: [],
+          jobId: "job_input",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+      });
+      const createResponse = await createExecution(baseUrl, createBody, "sandbox-input-create");
+      expect(createResponse.status).toBe(200);
+
+      const runningPoll = await pollUntilExecution(
+        baseUrl,
+        "job_input",
+        "sandbox-input-running",
+        (pollBody) => pollBody.execution.status === "running",
+      );
+      expect(runningPoll.execution.status).toBe("running");
+
+      const inputResponse = await sendExecutionInput(
+        baseUrl,
+        "job_input",
+        JSON.stringify({
+          appendNewline: true,
+          input: "hello",
+          inputId: "stdin_1",
+        }),
+        "sandbox-input-send",
+      );
+      expect(inputResponse.status).toBe(200);
+
+      const finishedPoll = await pollExecution(baseUrl, "job_input", "sandbox-input-finished");
+      expect(finishedPoll.execution.status).toBe("succeeded");
+      expect(finishedPoll.logs.some((line: string) => line.includes("hello"))).toBe(true);
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("queues early line input before local executor stdin is ready", async () => {
+    const root = await makeTempRoot();
+    const service = await createSandboxService({
+      allowlistEgressSupported: false,
+      executionConfig: {
+        adapterKind: "local_process",
+        storageRoot: root,
+      },
+      executorKind: "local_process",
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+    });
+
+    await service.listen();
+    const address = service.server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const createBody = JSON.stringify({
+        input: {
+          command: 'sh -c "read value; echo queued:$value"',
+          files: [],
+          jobId: "job_input_queued",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+      });
+      const createResponse = await createExecution(baseUrl, createBody, "sandbox-queued-create");
+      expect(createResponse.status).toBe(200);
+
+      const inputResponse = await sendExecutionInput(
+        baseUrl,
+        "job_input_queued",
+        JSON.stringify({
+          appendNewline: true,
+          input: "early",
+          inputId: "stdin_queued_1",
+        }),
+        "sandbox-queued-send",
+      );
+      expect(inputResponse.status).toBe(200);
+
+      const finishedPoll = await pollExecution(
+        baseUrl,
+        "job_input_queued",
+        "sandbox-queued-finished",
+      );
+      expect(finishedPoll.execution.status).toBe("succeeded");
+      expect(finishedPoll.logs.some((line: string) => line.includes("queued:early"))).toBe(true);
     } finally {
       await service.close();
     }
@@ -441,6 +597,124 @@ describe("@flaude/sandbox", () => {
       expect(interruptedPoll.result).toBeNull();
     } finally {
       await restartedService.close();
+    }
+  });
+
+  it("uses the managed executor path only when Vercel Sandbox is configured", async () => {
+    const root = await makeTempRoot();
+    const writeFiles = vi.fn().mockResolvedValue(undefined);
+    const stop = vi.fn().mockResolvedValue(undefined);
+    const waitControl: {
+      resolve?: (value: { exitCode: number }) => void;
+    } = {};
+    const waitPromise = new Promise<{ exitCode: number }>((resolve) => {
+      waitControl.resolve = resolve;
+    });
+    const wait = vi.fn().mockImplementation(() => waitPromise);
+    const kill = vi.fn().mockResolvedValue(undefined);
+    const logs = async function* () {
+      yield { data: "sandbox ok\n", stream: "stdout" as const };
+    };
+    const runCommand = vi.fn().mockResolvedValue({
+      kill,
+      logs,
+      wait,
+    });
+    mockSandboxCreate.mockResolvedValue({
+      runCommand,
+      stop,
+      writeFiles,
+    });
+
+    const service = await createSandboxService({
+      allowlistEgressSupported: true,
+      executionConfig: {
+        adapterKind: "managed_vendor",
+        storageRoot: root,
+      },
+      executorKind: "managed_vendor",
+      host: "127.0.0.1",
+      port: 0,
+      sharedSecret: "sandbox-shared-secret-123456",
+      vercelSandbox: {
+        projectId: "prj_test",
+        runtime: "node24",
+        teamId: "team_test",
+        token: "token_test",
+      },
+    });
+
+    await service.listen();
+    const address = service.server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const createBody = JSON.stringify({
+        input: {
+          command: "node src/server.js",
+          executionPolicy: {
+            egress: {
+              allowedHosts: [],
+              mode: "deny_all",
+              reason: "managed_vendor_default",
+            },
+          },
+          files: [
+            {
+              content: "console.log('service');",
+              id: "file_service",
+              path: "src/server.js",
+              projectId: "project_1",
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          jobId: "job_managed_service",
+          project: null,
+          workspaceId: "workspace_1",
+        },
+      });
+      const createResponse = await createExecution(baseUrl, createBody, "sandbox-managed-create");
+      expect(createResponse.status).toBe(200);
+
+      const runningPoll = await pollUntilExecution(
+        baseUrl,
+        "job_managed_service",
+        "sandbox-managed-running",
+        (pollBody) => pollBody.execution.status === "running",
+      );
+      expect(runningPoll.execution.status).toBe("running");
+
+      const inputResponse = await sendExecutionInput(
+        baseUrl,
+        "job_managed_service",
+        JSON.stringify({
+          appendNewline: true,
+          input: "hello",
+          inputId: "stdin_managed_1",
+        }),
+        "sandbox-managed-input",
+      );
+      expect(inputResponse.status).toBe(409);
+      expect(await inputResponse.json()).toMatchObject({
+        error: {
+          code: "stdin_unsupported",
+        },
+      });
+
+      if (waitControl.resolve) {
+        waitControl.resolve({ exitCode: 0 });
+      }
+      const finishedPoll = await pollExecution(baseUrl, "job_managed_service", "sandbox-managed-poll");
+      expect(finishedPoll.execution.status).toBe("succeeded");
+      expect(finishedPoll.result).toMatchObject({
+        executorKind: "managed_vendor",
+      });
+      expect(writeFiles).toHaveBeenCalledTimes(1);
+      expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalled();
+    } finally {
+      await service.close();
     }
   });
 });

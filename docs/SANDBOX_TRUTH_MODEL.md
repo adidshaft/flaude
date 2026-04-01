@@ -32,15 +32,16 @@ Properties:
 
 - strong isolation language is allowed only here
 - egress allowlist language is allowed only when the executor actually enforces it
+- the current repo path uses Vercel Sandbox for this mode when explicit credentials are configured
 
 ## Current Repo Truth
 
-As audited before the closure-program edits:
+As audited in the current closure pass:
 
-- local-process execution exists and is still the default safe assumption
-- the remote sandbox service can run with `executorKind=local_process`
-- the app already documents that this is not microVM-grade isolation
-- the mobile execution posture helper still compresses some of that nuance too aggressively
+- local-process execution still exists and remains the default safe assumption
+- the remote sandbox service can run with either `executorKind=local_process` or `executorKind=managed_vendor`
+- the managed-executor path is real, but it is credential-gated and fails closed if the required Vercel Sandbox configuration is missing
+- line-based post-spawn input exists only on the remote-service local-process path; the managed-isolated path remains non-PTY and non-stdin
 
 ## Forbidden Claims
 
@@ -68,7 +69,7 @@ In practice that means the UI should be able to tell the user whether execution 
 
 ## Closure Direction
 
-This limitation is expected to close by narrowing and gating, not by marketing around it.
+This limitation closes by narrowing and gating, not by marketing around it.
 
 Priority actions:
 
@@ -81,3 +82,4 @@ Current narrowed state:
 - the local-process executor path blocks `node`, `python`, `python3`, `sh`, `npm`, and `pnpm`
 - read-only inspection commands remain available
 - `git` is limited to read-only subcommands on the local-process executor path
+- managed-isolated execution is available only when the sandbox service is explicitly configured with Vercel Sandbox credentials

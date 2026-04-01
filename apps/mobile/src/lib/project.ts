@@ -71,7 +71,13 @@ export function filterProjects<T extends ProjectLike>(projects: T[] | null | und
 
   const parts = trimmedQuery.split(/\s+/).filter(Boolean);
   return (projects ?? []).filter((project) => {
-    const searchable = [project.name, project.type ?? "", project.previewUrl ? "preview ready" : "preview pending"]
+    const support = getProjectArtifactSupport(project.type);
+    const searchable = [
+      project.name,
+      project.type ?? "",
+      project.previewUrl ? "preview ready" : "preview pending",
+      support.artifactMode === "package" ? "package build deploy artifact" : "",
+    ]
       .join(" ")
       .toLowerCase();
     return parts.every((part) => searchable.includes(part));
@@ -84,17 +90,69 @@ export function buildProjectActivityPosture(project: ProjectLike, jobs: ApiJob[]
   const hasPreview = Boolean(project.previewUrl);
   const support = getProjectArtifactSupport(project.type);
 
-  if (!support.buildSupported || !support.deploySupported) {
+  if (support.artifactMode === "none") {
     return {
-      buildLabel: "Preview unsupported",
+      buildLabel: support.buildActionLabel,
       buildTone: "warning",
-      deployLabel: "Deploy unsupported",
+      deployLabel: support.deployActionLabel,
       deployTone: "warning",
       previewDetail: hasPreview
         ? `${support.detail} An older preview is still available on this device, but new artifact jobs are disabled for this project type.`
         : support.detail,
       previewLabel: hasPreview ? "Legacy preview" : "Preview unsupported",
       previewTone: hasPreview ? "primary" : "warning",
+    };
+  }
+
+  if (support.artifactMode === "package") {
+    if (buildJob && (buildJob.status === "queued" || buildJob.status === "running" || buildJob.status === "canceling")) {
+      return {
+        buildLabel: getJobLabel(buildJob, "Build"),
+        buildTone: getJobTone(buildJob),
+        deployLabel: getJobLabel(deployJob, "Deploy"),
+        deployTone: getJobTone(deployJob),
+        previewDetail: "A service package is being assembled from the latest project files.",
+        previewLabel: "Package building",
+        previewTone: "warning",
+      };
+    }
+
+    if (deployJob && (deployJob.status === "queued" || deployJob.status === "running" || deployJob.status === "canceling")) {
+      return {
+        buildLabel: getJobLabel(buildJob, "Build"),
+        buildTone: getJobTone(buildJob),
+        deployLabel: getJobLabel(deployJob, "Deploy"),
+        deployTone: getJobTone(deployJob),
+        previewDetail: "A deploy package is being assembled for handoff or release review.",
+        previewLabel: "Deploy packaging",
+        previewTone: "warning",
+      };
+    }
+
+    if (deployJob?.status === "succeeded" || buildJob?.status === "succeeded") {
+      return {
+        buildLabel: getJobLabel(buildJob, "Build"),
+        buildTone: getJobTone(buildJob),
+        deployLabel: getJobLabel(deployJob, "Deploy"),
+        deployTone: getJobTone(deployJob),
+        previewDetail:
+          deployJob?.status === "succeeded"
+            ? "A deploy package artifact is ready from this service project."
+            : "A build package artifact is ready for review or follow-up deploy packaging.",
+        previewLabel: deployJob?.status === "succeeded" ? "Deploy package ready" : "Package ready",
+        previewTone: "primary",
+      };
+    }
+
+    return {
+      buildLabel: getJobLabel(buildJob, "Build"),
+      buildTone: getJobTone(buildJob),
+      deployLabel: getJobLabel(deployJob, "Deploy"),
+      deployTone: getJobTone(deployJob),
+      previewDetail:
+        "This project can create package artifacts from mobile, but it does not expose a full runtime deploy target here.",
+      previewLabel: "Package flow available",
+      previewTone: "primary",
     };
   }
 

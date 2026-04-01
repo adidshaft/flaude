@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FlaudeStore } from "@flaude/db";
 import { createDenyAllExecutionPolicy } from "@flaude/execution";
 import { createArtifactStore } from "@flaude/storage";
-import { processNextJob } from "./index";
+import { processNextJob, startWorkerLoop } from "./index";
 
 describe("@flaude/orchestrator", () => {
   it("threads execution policy details through sandbox command jobs", async () => {
@@ -256,6 +256,120 @@ describe("@flaude/orchestrator", () => {
     }
   });
 
+  it("creates package artifacts for cloud-service build jobs", async () => {
+    const artifacts: Array<Record<string, unknown>> = [];
+    const root = await mkdtemp(join(tmpdir(), "flaude-orchestrator-service-build-"));
+
+    try {
+      await mkdir(root, { recursive: true });
+
+      let job: any = {
+        approvalState: "not_required",
+        attemptCount: 1,
+        chatSessionId: null,
+        command: null,
+        createdAt: new Date().toISOString(),
+        errorCode: null,
+        errorMessage: null,
+        finishedAt: null,
+        id: "job_service_build_1",
+        lastHeartbeatAt: null,
+        leaseExpiresAt: new Date(Date.now() + 30_000).toISOString(),
+        leaseOwner: "worker_default",
+        modelId: null,
+        payload: { usageEntryId: "usage_1" },
+        projectId: "project_service",
+        providerId: null,
+        requestedBy: "user_1",
+        startedAt: null,
+        status: "queued",
+        type: "build",
+        updatedAt: new Date().toISOString(),
+        workspaceId: "workspace_1",
+      };
+
+      const project = {
+        createdAt: new Date().toISOString(),
+        id: "project_service",
+        name: "Worker runtime",
+        previewUrl: null,
+        type: "cloud-service",
+        workspaceId: "workspace_1",
+      };
+
+      const files = [
+        {
+          content: "console.log('service');",
+          id: "file_service",
+          path: "src/server.js",
+          projectId: "project_service",
+          updatedAt: new Date().toISOString(),
+        },
+      ];
+
+      const store = {
+        appendEvent: async () => undefined,
+        claimNextRunnableJob: async () => ({
+          claimedFromStatus: "queued",
+          job,
+        }),
+        createArtifact: async (input: Record<string, unknown>) => {
+          const artifact = {
+            ...input,
+            createdAt: new Date().toISOString(),
+            id: `artifact_${artifacts.length + 1}`,
+            metadata: input.metadata ?? {},
+          };
+          artifacts.push(artifact);
+          return artifact;
+        },
+        createNotification: async () => undefined,
+        createRiskEvent: async () => undefined,
+        getJob: async () => job,
+        getProject: async () => project,
+        listProjectFiles: async () => files,
+        patchJobRemoteExecution: async () => job,
+        renewJobLease: async () => true,
+        settleUsageEntry: async () => undefined,
+        updateClaimedJob: async (_id: string, _leaseOwner: string, _attemptCount: number, input: Record<string, unknown>) => {
+          job = { ...job, ...input };
+          return job;
+        },
+        updateJob: async (_id: string, input: Record<string, unknown>) => {
+          job = { ...job, ...input };
+          return job;
+        },
+        updateProjectPreview: async () => undefined,
+      } as unknown as FlaudeStore;
+
+      const processed = await processNextJob({
+        artifactStore: createArtifactStore({
+          localRoot: join(root, "objects"),
+          mode: "local",
+        }),
+        encryptionSecret: "test-secret-123456789",
+        executionConfig: { storageRoot: root },
+        previewBasePath: "/v1",
+        runtimeConfig: { forceMock: true },
+        store,
+      });
+
+      expect(processed).toBe(true);
+      expect(artifacts).toHaveLength(1);
+      expect(artifacts[0]).toMatchObject({
+        contentType: "application/gzip",
+        kind: "build",
+      });
+      expect((artifacts[0]?.metadata as Record<string, unknown>).artifactContentType).toBe("application/gzip");
+      expect(job.payload).toMatchObject({
+        artifactKind: "build",
+        previewUrl: null,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("reclaims a canceling remote execution and finishes it as canceled", async () => {
     const events: Array<{ entityId: string; eventType: string; payload: Record<string, unknown> }> = [];
     const root = await mkdtemp(join(tmpdir(), "flaude-orchestrator-remote-reclaim-"));
@@ -435,6 +549,159 @@ describe("@flaude/orchestrator", () => {
           }),
         ]),
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("waits for an in-flight job before stopping the worker loop", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-orchestrator-stop-"));
+
+    try {
+      await mkdir(root, { recursive: true });
+
+      let claimCount = 0;
+      let job: any = {
+        approvalState: "not_required",
+        attemptCount: 1,
+        chatSessionId: null,
+        command: "pwd",
+        createdAt: new Date().toISOString(),
+        errorCode: null,
+        errorMessage: null,
+        finishedAt: null,
+        id: "job_stop_1",
+        lastHeartbeatAt: null,
+        leaseExpiresAt: new Date(Date.now() + 30_000).toISOString(),
+        leaseOwner: "worker_default",
+        modelId: null,
+        payload: { usageEntryId: "usage_stop_1" },
+        projectId: "project_stop",
+        providerId: null,
+        requestedBy: "user_1",
+        startedAt: null,
+        status: "queued",
+        terminalSessionId: null,
+        type: "sandbox_command",
+        updatedAt: new Date().toISOString(),
+        workspaceId: "workspace_1",
+      };
+
+      const project = {
+        createdAt: new Date().toISOString(),
+        id: "project_stop",
+        name: "Stop test",
+        previewUrl: null,
+        type: "website",
+        workspaceId: "workspace_1",
+      };
+
+      let markExecutionStarted: (() => void) | null = null;
+      const executionStarted = new Promise<void>((resolve) => {
+        markExecutionStarted = resolve;
+      });
+      const executionControl: { release?: () => void } = {};
+
+      const adapter = {
+        execute: vi.fn().mockImplementation(async () => {
+          markExecutionStarted?.();
+          await new Promise<void>((release) => {
+            executionControl.release = release;
+          });
+
+          return {
+            adapterKind: "local_process" as const,
+            canceled: false,
+            cleanupError: null,
+            cleanupStatus: "completed" as const,
+            durationMs: 25,
+            executionPolicy: createDenyAllExecutionPolicy("job_default_deny_all"),
+            executorKind: "local_process" as const,
+            exitCode: 0,
+            logBytes: 0,
+            manifestPath: join(root, "runs", "job_stop_1", "manifest.json"),
+            timedOut: false,
+            truncated: false,
+            workingDirectory: join(root, "runs", "job_stop_1", "workspace"),
+          };
+        }),
+        kind: "local_process" as const,
+      };
+
+      const store = {
+        appendEvent: async () => undefined,
+        claimNextRunnableJob: async () => {
+          if (claimCount > 0) {
+            return null;
+          }
+          claimCount += 1;
+          return {
+            claimedFromStatus: "queued" as const,
+            job,
+          };
+        },
+        createNotification: async () => undefined,
+        createRiskEvent: async () => undefined,
+        getJob: async () => job,
+        getProject: async () => project,
+        listProjectFiles: async () => [],
+        patchJobRemoteExecution: async () => job,
+        renewJobLease: async () => true,
+        settleUsageEntry: async () => undefined,
+        updateClaimedJob: async (
+          _id: string,
+          _leaseOwner: string,
+          _attemptCount: number,
+          input: Record<string, unknown>,
+        ) => {
+          job = {
+            ...job,
+            ...input,
+            payload: input.payload ? { ...job.payload, ...input.payload } : job.payload,
+          };
+          return job;
+        },
+        updateJob: async (_id: string, input: Record<string, unknown>) => {
+          job = {
+            ...job,
+            ...input,
+            payload: input.payload ? { ...job.payload, ...input.payload } : job.payload,
+          };
+          return job;
+        },
+      } as unknown as FlaudeStore;
+
+      const worker = startWorkerLoop({
+        artifactStore: createArtifactStore({
+          localRoot: join(root, "objects"),
+          mode: "local",
+        }),
+        encryptionSecret: "test-secret-123456789",
+        executionConfig: {
+          adapter,
+          storageRoot: root,
+        },
+        pollIntervalMs: 10_000,
+        runtimeConfig: { forceMock: true },
+        store,
+      });
+
+      await executionStarted;
+
+      const stopPromise = worker.stop();
+      const stopState = await Promise.race([
+        stopPromise.then(() => "stopped"),
+        new Promise<string>((resolveState) => setTimeout(() => resolveState("pending"), 50)),
+      ]);
+      expect(stopState).toBe("pending");
+
+      const releaseExecution = executionControl.release;
+      if (!releaseExecution) {
+        throw new Error("Expected the worker test adapter to expose a release handle.");
+      }
+      releaseExecution();
+      await stopPromise;
+      expect(job.status).toBe("succeeded");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

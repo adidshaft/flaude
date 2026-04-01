@@ -23,8 +23,11 @@ It should not currently be released as:
 - invited beta, internal, or B2B-style rollout
 - workspace budgets and token caps enforced server-side
 - provider access gated by runtime readiness, credential posture, and rollout allowlists
-- build/deploy language scoped to the actual artifact pipeline, which is currently website-only
-- terminal language scoped to durable command sessions, not PTY equivalence
+- build/deploy language scoped to the actual artifact pipeline:
+  - website preview/deploy artifacts
+  - cloud-service package artifacts
+  - no mobile-app pipeline
+- terminal language scoped to durable command sessions with executor-dependent line input, not PTY equivalence
 
 ### Unsupported posture
 
@@ -50,7 +53,7 @@ It should not currently be released as:
 ## Required UI Truth Labels
 
 - execution posture must distinguish local fallback, remote service with local executor, and true isolated sandbox
-- terminal must distinguish persistent sessions from full interactive shell capability
+- terminal must distinguish persistent sessions from full interactive shell capability and line input from full stdin/PTY support
 - provider picker must distinguish mock-only, staged-off, missing-key, and live-callable states
 - usage views must distinguish estimated from settled cost and avoid faux billing precision
 
@@ -58,7 +61,7 @@ It should not currently be released as:
 
 Before expanding beyond the current beta-companion posture, the repo should have:
 
-- stronger execution isolation than the current local-process executor path
+- stronger execution isolation than the current mixed local-process / credential-gated managed posture
 - a settled pricing and ledger model shared by budget enforcement and usage UI
-- build/deploy support that matches the promise in product copy
+- build/deploy support that goes beyond website preview flows and cloud-service packaging
 - device evidence beyond simulator-weighted guidance

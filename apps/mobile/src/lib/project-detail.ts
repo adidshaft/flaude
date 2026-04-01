@@ -41,7 +41,7 @@ export function getProjectPreviewState(project: ProjectLike | null, jobs: ApiJob
   const support = getProjectArtifactSupport(project?.type);
   const projectTypeLabel = formatProjectTypeLabel(project?.type);
 
-  if (!support.buildSupported || !support.deploySupported) {
+  if (support.artifactMode === "none") {
     if (latestBuildLikeJob && !isTerminalStatus(latestBuildLikeJob.status)) {
       return {
         detail: `${support.detail} A legacy ${latestBuildLikeJob.type} job is still running under the older artifact policy.`,
@@ -62,6 +62,44 @@ export function getProjectPreviewState(project: ProjectLike | null, jobs: ApiJob
       detail: support.detail,
       label: "preview unsupported",
       tone: "warning" as const,
+    };
+  }
+
+  if (support.artifactMode === "package") {
+    if (latestBuildLikeJob && !isTerminalStatus(latestBuildLikeJob.status)) {
+      return {
+        detail:
+          latestBuildLikeJob.type === "deploy"
+            ? "A deploy package is still being assembled. Reopen Terminal if you need the live packaging trail."
+            : "A build package is still being assembled from the latest project files.",
+        label: latestBuildLikeJob.type === "deploy" ? "deploy packaging" : "packaging",
+        tone: "warning" as const,
+      };
+    }
+
+    if (latestBuildLikeJob?.status === "failed" || latestBuildLikeJob?.status === "timed_out") {
+      return {
+        detail: "The latest package job did not settle cleanly, so review Terminal before retrying.",
+        label: "package needs retry",
+        tone: "danger" as const,
+      };
+    }
+
+    if (latestBuildLikeJob?.status === "succeeded") {
+      return {
+        detail:
+          latestBuildLikeJob.type === "deploy"
+            ? "A deploy package artifact is ready for operator handoff or download from this project screen."
+            : "A build package artifact is ready for review or follow-up deploy packaging.",
+        label: latestBuildLikeJob.type === "deploy" ? "deploy package ready" : "package ready",
+        tone: "primary" as const,
+      };
+    }
+
+    return {
+      detail: `${support.detail} Run a build package first, then create a deploy package when you want a release handoff artifact.`,
+      label: "not packaged",
+      tone: "neutral" as const,
     };
   }
 
@@ -115,27 +153,37 @@ export function getProjectPreviewState(project: ProjectLike | null, jobs: ApiJob
 export function getProjectActionLabel(action: "build" | "deploy", jobs: ApiJob[], projectType?: string | null) {
   const support = getProjectArtifactSupport(projectType);
   if (action === "build" && !support.buildSupported) {
-    return "Preview unsupported";
+    return support.buildActionLabel;
   }
   if (action === "deploy" && !support.deploySupported) {
-    return "Deploy unsupported";
+    return support.deployActionLabel;
   }
 
   const latest = jobs.find((job) => job.type === action) ?? null;
 
   if (!latest) {
-    return action === "build" ? "Build preview" : "Deploy artifact";
+    return action === "build" ? support.buildActionLabel : support.deployActionLabel;
   }
 
   if (!isTerminalStatus(latest.status)) {
-    return action === "build" ? "Building..." : "Deploying...";
+    if (action === "build") {
+      return support.artifactMode === "package" ? "Packaging..." : "Building...";
+    }
+    return support.artifactMode === "package" ? "Deploy packaging..." : "Deploying...";
   }
 
   if (latest.status === "succeeded") {
-    return action === "build" ? "Rebuild preview" : "Deploy again";
+    if (action === "build") {
+      return support.artifactMode === "package" ? "Rebuild package" : "Rebuild preview";
+    }
+    return support.artifactMode === "package" ? "Redeploy package" : "Deploy again";
   }
 
-  return action === "build" ? "Retry build" : "Retry deploy";
+  if (action === "build") {
+    return support.artifactMode === "package" ? "Retry package build" : "Retry build";
+  }
+
+  return support.artifactMode === "package" ? "Retry deploy package" : "Retry deploy";
 }
 
 export function normalizeProjectRecentPaths(
@@ -265,6 +313,7 @@ export function buildProjectPreviewSummary(input: {
   previewUrl: string | null;
 }) {
   const artifactKinds = new Set(input.artifacts.map((artifact) => artifact.kind));
+  const hasBuildArtifact = artifactKinds.has("build");
   const hasPreviewArtifact = artifactKinds.has("preview");
   const hasDeployArtifact = artifactKinds.has("deploy");
 
@@ -288,8 +337,18 @@ export function buildProjectPreviewSummary(input: {
 
   if (hasDeployArtifact) {
     return {
-      detail: "A deploy artifact exists, but this project does not have a mobile preview route to open here.",
-      label: "Deploy recorded",
+      detail: hasBuildArtifact
+        ? "Build and deploy package artifacts exist, even though this project has no mobile preview route."
+        : "A deploy artifact exists, but this project does not have a mobile preview route to open here.",
+      label: hasBuildArtifact ? "Package artifacts ready" : "Deploy recorded",
+      tone: "primary" as const,
+    };
+  }
+
+  if (hasBuildArtifact) {
+    return {
+      detail: "A build package artifact exists and can be opened from this project screen.",
+      label: "Package ready",
       tone: "primary" as const,
     };
   }

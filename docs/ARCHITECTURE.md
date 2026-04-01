@@ -81,9 +81,9 @@ The execution plane is untrusted. It does not receive direct database access, lo
 - Mobile auth expiry now clears local session state and routes back through sign-in with a visible session notice. The app no longer relies on a still-mounted tab shell after refresh failure to communicate that the session is dead.
 - Workspace switching is treated as a control-plane context change, not a cosmetic preference. The mobile shell clears workspace-scoped query state, resets route-local assumptions, and re-syncs current-device notification registration against the newly selected workspace before the next operator action.
 - Project preview posture is derived from the durable project record plus recent project jobs. The mobile client does not claim preview readiness, build completion, or deploy readiness from local optimism alone.
-- The current artifact pipeline is website-only. `cloud-service` and `mobile-app` project records still exist for files, chat, and terminal scope, but the API now rejects build/deploy attempts for those project types instead of falling through to a misleading partial path.
+- The current artifact pipeline is split by project type. `website` projects support preview/deploy artifacts, `cloud-service` projects support package artifacts, and `mobile-app` remains fail-closed for build/deploy.
 - Mobile startup and tab behavior now record lightweight timing marks in-process. The root layout waits for both session hydration and font readiness before declaring the app ready, and More exposes the current-session boot and first-focus timings so performance decisions can use evidence instead of intuition.
-- Current execution uses a restricted local process runner plus static preview artifact generation. The adapter boundary is preserved so a managed sandbox vendor can replace the current sandbox-service executor later.
+- Current execution still defaults to a restricted local process runner, but the sandbox service now also exposes a real managed-isolated executor path when explicit Vercel Sandbox credentials are configured.
 - Run jobs now carry an explicit execution policy from API to worker to manifest, including egress mode and allowed-host metadata. The local runner only accepts `deny_all`; any allowlist request fails closed until a managed adapter can enforce it.
 - The execution package now dispatches by adapter kind. `managed_vendor` must be wired explicitly; otherwise the run fails closed instead of falling back to the local process runner.
 - Managed-vendor execution now means “worker uses the remote sandbox service.” The service still reports its actual executor kind separately so the product can say “remote service, local-process executor” instead of collapsing those into one label.
@@ -178,13 +178,13 @@ Recommended production stack:
 - Artifact storage: Google Cloud Storage or S3-compatible provider
 - API, worker, and sandbox runtime: Cloud Run services with the worker kept warm via `min-instances` and `no-cpu-throttling`, and the sandbox kept internal-only
 - WAF/rate limiting: Cloudflare or equivalent
-- Sandbox provider: E2B or Daytona behind an adapter boundary
+- Sandbox provider: Vercel Sandbox is the currently integrated managed path, and alternate vendors can still sit behind the adapter boundary later
 
 ### Current Deployment Assumption
 
 - Production-ish local parity is achieved with PGlite and the embedded worker loop.
 - Cloud Run deployment is scaffolded for split API and worker services, with GCS-backed artifacts and PostgreSQL DSN support available when a managed environment is used.
-- The branch now includes a separate sandbox service boundary. In the current private rollout, the service is deployed as an internal Cloud Run service behind the worker VPC path. The executor is still a restricted local-process runner, so the trust boundary is better than worker-local execution but still not a full managed microVM sandbox.
+- The branch now includes a separate sandbox service boundary. In the current private rollout, the service is deployed as an internal Cloud Run service behind the worker VPC path. That service can run either a restricted local-process executor or a credential-gated managed-isolated executor, and product language must surface which one is active.
 - The Cloud SQL posture is now explicit. `DB_CONNECTIVITY_MODE=connector` keeps the old socket/Cloud SQL connector path; `DB_CONNECTIVITY_MODE=private_ip` switches the worker and API onto VPC-routed Postgres with a private service connection and should be treated as the safer internal-launch target.
 - The branch now includes an explicit notification worker module with receipt polling and dead-token revocation, but push status should still be treated as advisory until provider receipts are durably recorded.
 - The current beta push path is Expo-only. Native APNs/FCM abstraction remains deferred.

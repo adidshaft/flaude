@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { FlaudeStore } from "@flaude/db";
 import {
+  buildCloudServicePackage,
   buildStaticPreview,
   createDenyAllExecutionPolicy,
   createDeployArtifact,
@@ -34,7 +35,7 @@ type OrchestratorConfig = {
 };
 
 type WorkerLoop = {
-  stop: () => void;
+  stop: () => Promise<void>;
 };
 
 type JobSummary = {
@@ -81,6 +82,12 @@ export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
   const workerId = config.workerId ?? `worker_${randomUUID()}`;
   let stopped = false;
   let active = false;
+  let currentTick: Promise<void> | null = null;
+  let nextTickTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const launchTick = () => {
+    void tick().catch(() => undefined);
+  };
 
   const tick = async () => {
     if (stopped || active) {
@@ -88,32 +95,44 @@ export function startWorkerLoop(config: OrchestratorConfig): WorkerLoop {
     }
 
     active = true;
-    try {
-      while (!stopped) {
-        const processed = await processNextJob({
-          ...config,
-          workerId,
-        });
-        if (!processed) {
-          break;
+    currentTick = (async () => {
+      try {
+        while (!stopped) {
+          const processed = await processNextJob({
+            ...config,
+            workerId,
+          });
+          if (!processed) {
+            break;
+          }
         }
+      } finally {
+        active = false;
+        currentTick = null;
       }
-    } finally {
-      active = false;
-    }
+    })();
+
+    await currentTick;
 
     if (!stopped) {
-      setTimeout(() => {
-        void tick();
+      nextTickTimer = setTimeout(() => {
+        nextTickTimer = null;
+        launchTick();
       }, config.pollIntervalMs ?? 1000);
+      nextTickTimer.unref?.();
     }
   };
 
-  void tick();
+  launchTick();
 
   return {
-    stop: () => {
+    stop: async () => {
       stopped = true;
+      if (nextTickTimer) {
+        clearTimeout(nextTickTimer);
+        nextTickTimer = null;
+      }
+      await currentTick?.catch(() => undefined);
     },
   };
 }
@@ -630,22 +649,40 @@ async function handleBuildJob(
   }
 
   const files = await config.store.listProjectFiles(project.id);
-  const build = await buildStaticPreview(
-    config.executionConfig,
-    job.workspaceId,
-    job.id,
-    project,
-    files,
-    async (line) => {
-      await config.store.appendEvent({
-        workspaceId: job.workspaceId,
-        entityType: "job",
-        entityId: job.id,
-        eventType: "run.log",
-        payload: { line },
-      });
-    },
-  );
+  const build =
+    project.type === "cloud-service"
+      ? await buildCloudServicePackage(
+          config.executionConfig,
+          job.workspaceId,
+          job.id,
+          project,
+          files,
+          async (line) => {
+            await config.store.appendEvent({
+              workspaceId: job.workspaceId,
+              entityType: "job",
+              entityId: job.id,
+              eventType: "run.log",
+              payload: { line },
+            });
+          },
+        )
+      : await buildStaticPreview(
+          config.executionConfig,
+          job.workspaceId,
+          job.id,
+          project,
+          files,
+          async (line) => {
+            await config.store.appendEvent({
+              workspaceId: job.workspaceId,
+              entityType: "job",
+              entityId: job.id,
+              eventType: "run.log",
+              payload: { line },
+            });
+          },
+        );
 
   const artifact = deploy
     ? await (async () => {
@@ -661,15 +698,16 @@ async function handleBuildJob(
           build.manifestPath,
           "application/json",
         );
+        const deployEntryKey = `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/deploy/${deployed.entryFile}`;
         const deployManifest = await config.artifactStore.putFile(
           `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/deploy/artifact-manifest.json`,
           deployed.manifestPath,
           "application/json",
         );
         const deployedArtifact = await config.artifactStore.putFile(
-          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/deploy/index.html`,
+          deployEntryKey,
           deployed.absolutePath,
-          "text/html",
+          deployed.contentType,
         );
         return config.store.createArtifact({
           workspaceId: job.workspaceId,
@@ -677,13 +715,15 @@ async function handleBuildJob(
           jobId: job.id,
           kind: "deploy",
           path: deployedArtifact.locator,
-          contentType: "text/html",
+          contentType: deployed.contentType,
           sizeBytes: deployedArtifact.sizeBytes,
           expiresAt: null,
           metadata: {
             artifactKey: deployedArtifact.key,
+            artifactContentType: deployed.contentType,
             buildManifestPath: buildManifest.locator,
             deployManifestPath: deployManifest.locator,
+            entryFile: deployed.entryFile,
             fileCount: build.fileCount,
             relativePath: deployed.relativePath,
             sourceDigest: build.sourceDigest,
@@ -691,35 +731,39 @@ async function handleBuildJob(
         });
       })()
     : await (async () => {
+        const buildEntryFile = build.entryFile.split("/").pop() ?? "artifact";
         const buildManifest = await config.artifactStore.putFile(
-          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/preview/artifact-manifest.json`,
+          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/${build.artifactKind}/artifact-manifest.json`,
           build.manifestPath,
           "application/json",
         );
-        const previewArtifact = await config.artifactStore.putFile(
-          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/preview/index.html`,
+        const buildArtifact = await config.artifactStore.putFile(
+          `workspaces/${job.workspaceId}/projects/${project.id}/jobs/${job.id}/${build.artifactKind}/${buildEntryFile}`,
           build.entryFile,
-          "text/html",
+          build.contentType,
         );
         return config.store.createArtifact({
           workspaceId: job.workspaceId,
           projectId: project.id,
           jobId: job.id,
-          kind: "preview",
-          path: previewArtifact.locator,
-          contentType: "text/html",
-          sizeBytes: previewArtifact.sizeBytes,
+          kind: build.artifactKind,
+          path: buildArtifact.locator,
+          contentType: build.contentType,
+          sizeBytes: buildArtifact.sizeBytes,
           expiresAt: null,
           metadata: {
-            artifactKey: previewArtifact.key,
+            artifactKey: buildArtifact.key,
+            artifactContentType: build.contentType,
             buildManifestPath: buildManifest.locator,
+            entryFile: buildEntryFile,
             fileCount: build.fileCount,
             sourceDigest: build.sourceDigest,
           },
         });
       })();
 
-  const previewUrl = `${config.previewBasePath ?? "/v1"}/artifacts/${artifact.id}/content`;
+  const previewUrl =
+    artifact.contentType === "text/html" ? `${config.previewBasePath ?? "/v1"}/artifacts/${artifact.id}/content` : null;
   const artifactManifestPath = deploy
     ? (artifact.metadata as Record<string, unknown>).deployManifestPath
     : build.manifestPath;
@@ -728,7 +772,7 @@ async function handleBuildJob(
   await config.store.updateJob(job.id, {
     payload: {
       artifactManifestPath,
-      artifactKind: deploy ? "deploy" : "preview",
+      artifactKind: artifact.kind,
       artifactId: artifact.id,
       buildManifestPath: build.manifestPath,
       fileCount: build.fileCount,
@@ -757,7 +801,7 @@ async function handleBuildJob(
   return {
     payload: {
       artifactId: artifact.id,
-      artifactKind: deploy ? "deploy" : "preview",
+      artifactKind: artifact.kind,
       artifactManifestPath,
       bytes: build.bytes,
       fileCount: build.fileCount,
@@ -778,7 +822,7 @@ function buildNotificationBody(type: string) {
     case "sandbox_command":
       return "Your cloud-side command finished within the current safety policy.";
     case "build":
-      return "A fresh preview artifact is available.";
+      return "The latest build artifact is available.";
     case "deploy":
       return "The latest deploy artifact is ready.";
     default:

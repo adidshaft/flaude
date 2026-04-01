@@ -33,6 +33,8 @@ describe("execution posture helpers", () => {
         adapterKind: "managed_vendor",
         allowlistEgressSupported: true,
         executorKind: "managed_vendor",
+        postSpawnInputSupported: false,
+        ptySupported: false,
         remoteServiceConfigured: true,
       }),
     ).toBe("isolated sandbox");
@@ -41,6 +43,8 @@ describe("execution posture helpers", () => {
         adapterKind: "managed_vendor",
         allowlistEgressSupported: false,
         executorKind: "local_process",
+        postSpawnInputSupported: true,
+        ptySupported: false,
         remoteServiceConfigured: true,
       }),
     ).toBe("remote service");
@@ -49,6 +53,8 @@ describe("execution posture helpers", () => {
         adapterKind: "local_process",
         allowlistEgressSupported: false,
         executorKind: "local_process",
+        postSpawnInputSupported: false,
+        ptySupported: false,
         remoteServiceConfigured: false,
       }),
     ).toBe("local fallback");
@@ -91,6 +97,8 @@ describe("execution posture helpers", () => {
         adapterKind: "managed_vendor",
         allowlistEgressSupported: true,
         executorKind: "managed_vendor",
+        postSpawnInputSupported: false,
+        ptySupported: false,
         remoteServiceConfigured: true,
       }),
     ).toBe("success");
@@ -99,6 +107,8 @@ describe("execution posture helpers", () => {
         adapterKind: "managed_vendor",
         allowlistEgressSupported: false,
         executorKind: "local_process",
+        postSpawnInputSupported: true,
+        ptySupported: false,
         remoteServiceConfigured: true,
       }),
     ).toBe("warning");

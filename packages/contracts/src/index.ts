@@ -88,6 +88,7 @@ export const eventTypeSchema = z.enum([
   "terminal.session_updated",
   "terminal.command_accepted",
   "terminal.output",
+  "terminal.input_sent",
   "terminal.command_finished",
   "terminal.cancel_requested",
 ]);

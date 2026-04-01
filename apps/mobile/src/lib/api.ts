@@ -406,6 +406,8 @@ export type ApiHealth = {
     adapterKind: "local_process" | "managed_vendor";
     allowlistEgressSupported: boolean;
     executorKind: "local_process" | "managed_vendor";
+    postSpawnInputSupported: boolean;
+    ptySupported: boolean;
     remoteServiceConfigured: boolean;
   };
   notifications: {
@@ -594,20 +596,23 @@ export const api = {
       headers: { "Idempotency-Key": idempotencyKey },
       method: "POST",
     }),
-  fetchArtifactPreviewUrl: async (relativePath: string) => {
-    const artifactId = extractArtifactId(relativePath);
-    if (!artifactId) {
-      throw new Error("Preview artifact is unavailable.");
-    }
-
+  fetchArtifactAccessUrl: async (artifactId: string) => {
     const response = await request<{ expiresAt: string; previewToken: string }>(`/v1/artifacts/${artifactId}/access`, {
       method: "POST",
     });
 
     return {
       expiresAt: response.expiresAt,
-      url: `${buildUrl(relativePath)}?previewToken=${encodeURIComponent(response.previewToken)}`,
+      url: `${buildUrl(`/v1/artifacts/${artifactId}/content`)}?previewToken=${encodeURIComponent(response.previewToken)}`,
     };
+  },
+  fetchArtifactPreviewUrl: async (relativePath: string) => {
+    const artifactId = extractArtifactId(relativePath);
+    if (!artifactId) {
+      throw new Error("Preview artifact is unavailable.");
+    }
+
+    return api.fetchArtifactAccessUrl(artifactId);
   },
   fetchChatSession: (chatSessionId: string) =>
     request<{
@@ -721,7 +726,15 @@ export const api = {
     request<ApiAdminRuntimePosture>(`/v1/admin/workspaces/${workspaceId}/runtime-posture`),
   fetchProject: (projectId: string) =>
     request<{
-      artifacts: Array<{ id: string; kind: string }>;
+      artifacts: Array<{
+        contentType: string;
+        createdAt: string;
+        id: string;
+        kind: string;
+        metadata: Record<string, unknown>;
+        path: string;
+        sizeBytes: number;
+      }>;
       files: Array<{ id: string; path: string; updatedAt: string }>;
       project: {
         id: string;
@@ -824,6 +837,22 @@ export const api = {
     request<{ job: ApiJob }>(`/v1/jobs/${jobId}/cancel`, {
       method: "POST",
     }),
+  sendJobInput: (
+    jobId: string,
+    input: { appendNewline?: boolean; input: string },
+    idempotencyKey: string,
+  ) =>
+    request<{ accepted: boolean; job: ApiJob | null; terminalInput: { mode: "line"; pty: false } }>(
+      `/v1/jobs/${jobId}/input`,
+      {
+        body: {
+          appendNewline: input.appendNewline ?? true,
+          input: input.input,
+        },
+        headers: { "Idempotency-Key": idempotencyKey },
+        method: "POST",
+      },
+    ),
   archiveTerminalSession: (terminalSessionId: string) =>
     request<{ terminalSession: ApiTerminalSession }>(`/v1/terminal/sessions/${terminalSessionId}/archive`, {
       method: "POST",

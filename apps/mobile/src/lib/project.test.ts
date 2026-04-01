@@ -68,17 +68,17 @@ describe("project helpers", () => {
     ).toEqual(["Worker runtime"]);
   });
 
-  it("treats non-website projects as unsupported for mobile artifact actions", () => {
+  it("treats cloud-service projects as package-capable instead of preview-capable", () => {
     expect(
       buildProjectActivityPosture(
         { previewUrl: null, type: "cloud-service" },
         [],
       ),
     ).toMatchObject({
-      buildLabel: "Preview unsupported",
-      deployLabel: "Deploy unsupported",
-      previewLabel: "Preview unsupported",
-      previewTone: "warning",
+      buildLabel: "Build not started",
+      deployLabel: "Deploy not started",
+      previewLabel: "Package flow available",
+      previewTone: "primary",
     });
   });
 });

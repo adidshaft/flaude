@@ -51,6 +51,7 @@ Current routes:
 - `POST /v1/terminal/sessions/:id/archive`
 - `POST /v1/terminal/sessions/:id/commands`
 - `GET /v1/terminal/sessions/:id/events`
+- `POST /v1/jobs/:id/input`
 
 ## Event Types
 
@@ -62,6 +63,7 @@ Current terminal-specific events:
 - `terminal.output`
 - `terminal.command_finished`
 - `terminal.cancel_requested`
+- `terminal.input_sent`
 
 ## Replay Rules
 
@@ -79,7 +81,8 @@ The UI should expose these labels explicitly:
 - `Reconnect-safe replay`
 - `Multiple tabs`
 - `One active command per tab`
-- `stdin unsupported`
+- `Line input on supported tabs` when the active executor is remote-service plus local executor
+- `stdin unsupported` everywhere else
 - `Interactive prompts limited`
 - `Networked commands blocked unless the active executor explicitly supports allowlisted egress`
 
@@ -92,8 +95,9 @@ The UI should expose these labels explicitly:
 ## Current Architectural Limits
 
 - `currentJobId` is the authoritative active-command pointer for a terminal tab
-- session reservation now happens durably before a command is accepted, which closes the older overlap race
-- there is still no post-spawn stdin stream, shell prompt state, or persistent cwd/env continuity between commands
+- session reservation happens durably before a command is accepted
+- post-spawn input is line-based only, gated behind `POST /v1/jobs/:id/input`, and available only on the remote-service local-executor path
+- there is still no byte-stream stdin, shell prompt state, or persistent cwd/env continuity between commands
 - replay is event-backed, not byte-perfect PTY scrollback
 
 ## What Counts As Done For Closure

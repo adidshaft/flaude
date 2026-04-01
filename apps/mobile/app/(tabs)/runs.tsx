@@ -143,6 +143,8 @@ export default function RunsScreen() {
   const [command, setCommand] = useState(defaultRunCommand);
   const [composerRestored, setComposerRestored] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [stdinDraft, setStdinDraft] = useState("");
+  const [sendingInput, setSendingInput] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [creatingSession, setCreatingSession] = useState(false);
   const [savingSession, setSavingSession] = useState(false);
@@ -464,6 +466,15 @@ export default function RunsScreen() {
   const activeJobAttemptSummary = getJobAttemptSummary(activeJob);
   const activeJobLivenessSummary = getJobLivenessSummary(activeJob);
   const activeJobRemoteSummary = getJobRemoteSummary(activeJob);
+  const activeRemoteExecution =
+    activeJob?.payload?.remoteExecution && typeof activeJob.payload.remoteExecution === "object"
+      ? (activeJob.payload.remoteExecution as { adapterKind?: string; executorKind?: string })
+      : null;
+  const postSpawnInputSupported =
+    Boolean(healthQuery.data?.execution.postSpawnInputSupported) &&
+    activeRemoteExecution?.adapterKind === "managed_vendor" &&
+    activeRemoteExecution?.executorKind === "local_process" &&
+    Boolean(activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested);
   const activeJobMetaSummary =
     [activeJobAttemptSummary, activeJobLivenessSummary, activeJobRemoteSummary]
       .filter((value): value is string => Boolean(value))
@@ -610,6 +621,31 @@ export default function RunsScreen() {
       setActionError(getActionErrorMessage(error, "Interrupt request failed."));
     } finally {
       setCanceling(false);
+    }
+  }
+
+  async function sendActiveJobInput() {
+    if (!activeJob?.id || !stdinDraft.trim() || sendingInput || !postSpawnInputSupported) {
+      return;
+    }
+
+    setSendingInput(true);
+    setActionError(null);
+    try {
+      await api.sendJobInput(
+        activeJob.id,
+        {
+          appendNewline: true,
+          input: stdinDraft.trim(),
+        },
+        createNonce("terminal_input"),
+      );
+      setStdinDraft("");
+      await refreshTerminalState();
+    } catch (error) {
+      setActionError(getActionErrorMessage(error, "Line input could not be sent to the active command."));
+    } finally {
+      setSendingInput(false);
     }
   }
 
@@ -788,12 +824,15 @@ export default function RunsScreen() {
             <InlineRow>
               <Pill tone="primary">persistent session</Pill>
               <Pill tone="neutral">one command per tab</Pill>
-              <Pill tone="warning">stdin unsupported</Pill>
+              <Pill tone={healthQuery.data?.execution.postSpawnInputSupported ? "primary" : "warning"}>
+                {healthQuery.data?.execution.postSpawnInputSupported ? "line input on supported tabs" : "stdin unsupported"}
+              </Pill>
               <Pill tone="warning">bounded replay</Pill>
             </InlineRow>
             <Muted>
               Terminal tabs keep durable metadata and recent output, but this surface is still job-backed command
-              execution rather than a full PTY shell.
+              execution rather than a full PTY shell. Post-spawn input is line-based and available only when the
+              terminal is routed through the remote service with the local child executor.
             </Muted>
           </Card>
         </>
@@ -962,6 +1001,36 @@ export default function RunsScreen() {
           ))}
           {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
         </TerminalPanel>
+        {postSpawnInputSupported ? (
+          <>
+            <Muted>
+              This tab supports line input only. Arrow-key control, cursor movement, and full PTY prompts remain
+              unsupported.
+            </Muted>
+            <Field
+              autoCapitalize="none"
+              onChangeText={setStdinDraft}
+              placeholder="Send a line of input to the active command"
+              value={stdinDraft}
+            />
+            <InlineRow>
+              <ActionButton
+                disabled={!stdinDraft.trim() || sendingInput}
+                onPress={() => void sendActiveJobInput()}
+                size="compact"
+              >
+                {sendingInput ? "Sending..." : "Send line input"}
+              </ActionButton>
+              <ActionButton
+                onPress={() => setStdinDraft("")}
+                size="compact"
+                tone="secondary"
+              >
+                Clear
+              </ActionButton>
+            </InlineRow>
+          </>
+        ) : null}
         {mergedEvents.length > 18 ? (
           <ActionButton onPress={() => setShowAllEvents((current) => !current)} size="compact" tone="secondary">
             {showAllEvents ? "Show recent tail" : `Show all ${mergedEvents.length} lines`}

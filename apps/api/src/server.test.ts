@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authHeader, createTestServer, waitFor } from "./test-helpers";
+import { authHeader, closeTestServer, createTestServer, waitFor } from "./test-helpers";
 
 describe("Flaude API", () => {
   it("reports session posture and revokes it on logout", async () => {
@@ -277,6 +277,76 @@ describe("Flaude API", () => {
     });
   });
 
+  it("drains embedded worker shutdown while a terminal command is still running", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_terminal_shutdown_test",
+        email: "terminal-shutdown@example.com",
+        name: "Terminal Shutdown Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-shutdown-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Shutdown tab",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    const commandResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-shutdown-command-1",
+      },
+      method: "POST",
+      payload: {
+        command: "sleep 0.5",
+      },
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(commandResponse.statusCode).toBe(200);
+    const commandBody = commandResponse.json() as {
+      job: { id: string };
+    };
+
+    await waitFor(async () => {
+      const response = await app.inject({
+        headers: authHeaders,
+        method: "GET",
+        url: `/v1/jobs/${commandBody.job.id}`,
+      });
+      const body = response.json() as {
+        job: { status: string };
+      };
+      return body.job.status === "running";
+    }, 10_000);
+
+    await expect(closeTestServer(app)).resolves.toBeUndefined();
+  }, 20_000);
+
   it("blocks interpreter commands on the local terminal executor", async () => {
     const app = await createTestServer();
 
@@ -335,7 +405,90 @@ describe("Flaude API", () => {
     });
   });
 
-  it("fails closed when build or deploy targets a missing or unsupported project type", async () => {
+  it("keeps post-spawn input unavailable on direct local terminal jobs", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_terminal_input_gate_test",
+        email: "terminal-input-gate@example.com",
+        name: "Terminal Input Gate Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-input-gate-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Input gate tab",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    const sendCommandResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-input-gate-command-1",
+      },
+      method: "POST",
+      payload: {
+        command: "sleep 1",
+      },
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(sendCommandResponse.statusCode).toBe(200);
+    const sendCommandBody = sendCommandResponse.json() as { job: { id: string } };
+
+    await waitFor(async () => {
+      const jobResponse = await app.inject({
+        headers: authHeaders,
+        method: "GET",
+        url: `/v1/jobs/${sendCommandBody.job.id}`,
+      });
+      const jobBody = jobResponse.json() as { job: { status: string } };
+      return jobBody.job.status === "running";
+    }, 10_000);
+
+    const inputResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-input-gate-send-1",
+      },
+      method: "POST",
+      payload: {
+        appendNewline: true,
+        input: "hello",
+      },
+      url: `/v1/jobs/${sendCommandBody.job.id}/input`,
+    });
+    expect(inputResponse.statusCode).toBe(409);
+    expect(inputResponse.json()).toMatchObject({
+      error: {
+        code: "input_unsupported",
+      },
+    });
+  }, 20_000);
+
+  it("supports cloud-service packaging while still failing closed for unsupported project types", async () => {
     const app = await createTestServer();
 
     const registerResponse = await app.inject({
@@ -388,10 +541,10 @@ describe("Flaude API", () => {
     expect(createProjectResponse.statusCode).toBe(200);
     const createProjectBody = createProjectResponse.json() as { project: { id: string } };
 
-    const unsupportedBuildResponse = await app.inject({
+    const cloudServiceBuildResponse = await app.inject({
       headers: {
         ...authHeaders,
-        "idempotency-key": "unsupported-build-1",
+        "idempotency-key": "cloud-service-build-1",
       },
       method: "POST",
       payload: {
@@ -400,17 +553,8 @@ describe("Flaude API", () => {
       },
       url: "/v1/builds",
     });
-    expect(unsupportedBuildResponse.statusCode).toBe(409);
-    expect(unsupportedBuildResponse.json()).toMatchObject({
-      error: {
-        code: "project_type_unsupported",
-        details: {
-          action: "build",
-          projectType: "cloud-service",
-          supportedProjectTypes: ["website"],
-        },
-      },
-    });
+    expect(cloudServiceBuildResponse.statusCode).toBe(200);
+    const cloudServiceBuildBody = cloudServiceBuildResponse.json() as { job: { id: string } };
 
     const stepUpResponse = await app.inject({
       headers: authHeaders,
@@ -422,14 +566,83 @@ describe("Flaude API", () => {
     });
     expect(stepUpResponse.statusCode).toBe(200);
 
-    const unsupportedDeployResponse = await app.inject({
+    const cloudServiceDeployResponse = await app.inject({
       headers: {
         ...authHeaders,
-        "idempotency-key": "unsupported-deploy-1",
+        "idempotency-key": "cloud-service-deploy-1",
       },
       method: "POST",
       payload: {
         projectId: createProjectBody.project.id,
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/deploys",
+    });
+    expect(cloudServiceDeployResponse.statusCode).toBe(200);
+    const cloudServiceDeployBody = cloudServiceDeployResponse.json() as { job: { id: string } };
+
+    await waitFor(async () => {
+      const projectResponse = await app.inject({
+        headers: authHeaders,
+        method: "GET",
+        url: `/v1/projects/${createProjectBody.project.id}`,
+      });
+      const projectBody = projectResponse.json() as {
+        artifacts: Array<{ contentType: string; kind: string }>;
+        project: { previewUrl: string | null };
+      };
+      return (
+        projectBody.project.previewUrl === null &&
+        projectBody.artifacts.some((artifact) => artifact.kind === "build" && artifact.contentType === "application/gzip") &&
+        projectBody.artifacts.some((artifact) => artifact.kind === "deploy" && artifact.contentType === "application/gzip")
+      );
+    }, 20_000);
+
+    const createMobileProjectResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        name: "Pocket app",
+        type: "mobile-app",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/projects",
+    });
+    expect(createMobileProjectResponse.statusCode).toBe(200);
+    const mobileProjectBody = createMobileProjectResponse.json() as { project: { id: string } };
+
+    const unsupportedBuildResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "unsupported-mobile-build-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: mobileProjectBody.project.id,
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/builds",
+    });
+    expect(unsupportedBuildResponse.statusCode).toBe(409);
+    expect(unsupportedBuildResponse.json()).toMatchObject({
+      error: {
+        code: "project_type_unsupported",
+        details: {
+          action: "build",
+          projectType: "mobile-app",
+          supportedProjectTypes: ["website", "cloud-service"],
+        },
+      },
+    });
+
+    const unsupportedDeployResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "unsupported-mobile-deploy-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: mobileProjectBody.project.id,
         workspaceId: registerBody.currentWorkspaceId,
       },
       url: "/v1/deploys",
@@ -440,11 +653,14 @@ describe("Flaude API", () => {
         code: "project_type_unsupported",
         details: {
           action: "deploy",
-          projectType: "cloud-service",
-          supportedProjectTypes: ["website"],
+          projectType: "mobile-app",
+          supportedProjectTypes: ["website", "cloud-service"],
         },
       },
     });
+
+    expect(cloudServiceBuildBody.job.id).toBeTruthy();
+    expect(cloudServiceDeployBody.job.id).toBeTruthy();
   });
 
   it("supports auth, chat, build, and usage flows end-to-end", async () => {

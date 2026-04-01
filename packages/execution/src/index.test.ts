@@ -1,10 +1,11 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectFile } from "@flaude/contracts";
 import {
+  buildCloudServicePackage,
   buildStaticPreview,
   cleanupExecutionWorkspace,
   createAllowlistExecutionPolicy,
@@ -12,6 +13,7 @@ import {
   createDeployArtifact,
   executeSandboxCommand,
   materializeProjectWorkspace,
+  sendManagedVendorExecutionInput,
 } from "./index";
 
 const tempRoots: string[] = [];
@@ -335,6 +337,83 @@ describe("@flaude/execution", () => {
           }),
         ]),
       );
+    } finally {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
+  });
+
+  it("dispatches managed vendor post-spawn input through the remote sandbox service", async () => {
+    const root = await makeTempRoot();
+    const requests: Array<{ body: string; method?: string; url?: string }> = [];
+    const readBody = async (request: IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks).toString("utf8");
+    };
+    const server = createServer(async (request, response) => {
+      const body = request.method === "POST" ? await readBody(request) : "";
+      requests.push({ body, method: request.method, url: request.url });
+
+      if (request.method === "POST" && request.url === "/v1/executions/job_remote_input/input") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            accepted: true,
+            execution: {
+              allowlistEgressSupported: false,
+              executorKind: "local_process",
+              id: "job_remote_input",
+              status: "running",
+            },
+            nextCursor: 2,
+          }),
+        );
+        return;
+      }
+
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "not_found", message: "not found" } }));
+    });
+
+    const address = await new Promise<{ port: number }>((resolvePromise, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        resolvePromise(server.address() as { port: number });
+      });
+    });
+
+    try {
+      const result = await sendManagedVendorExecutionInput(
+        {
+          allowlistEgressSupported: false,
+          executorKind: "local_process",
+          pollIntervalMs: 1,
+          requestTimeoutMs: 5_000,
+          serviceUrl: `http://127.0.0.1:${address.port}`,
+          sharedSecret: "sandbox-shared-secret-123456",
+        },
+        "job_remote_input",
+        {
+          appendNewline: true,
+          input: "hello",
+          inputId: "stdin_1",
+        },
+      );
+
+      expect(result.accepted).toBe(true);
+      expect(requests).toEqual([
+        expect.objectContaining({
+          body: JSON.stringify({
+            appendNewline: true,
+            input: "hello",
+            inputId: "stdin_1",
+          }),
+          method: "POST",
+          url: "/v1/executions/job_remote_input/input",
+        }),
+      ]);
     } finally {
       await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
     }
@@ -762,6 +841,30 @@ describe("@flaude/execution", () => {
     expect(manifest.status).toBe("canceled");
   });
 
+  it("fails closed when cancel checks throw during local execution polling", async () => {
+    const root = await makeTempRoot();
+    const config = { storageRoot: root, maxWallTimeMs: 3_000 };
+
+    const result = await executeSandboxCommand(
+      config,
+      {
+        command: "sleep 0.5",
+        executionPolicy: createDenyAllExecutionPolicy("user_command_default"),
+        files: [],
+        jobId: "job_cancel_checker_error",
+        project: null,
+        workspaceId: "workspace_1",
+      },
+      async () => {},
+      async () => {
+        throw new Error("store closed");
+      },
+    );
+
+    expect(result.canceled).toBe(false);
+    expect(result.exitCode).toBe(0);
+  });
+
   it("writes artifact manifests for previews and deploys", async () => {
     const root = await makeTempRoot();
     const config = { storageRoot: root };
@@ -815,5 +918,65 @@ describe("@flaude/execution", () => {
     expect(deployManifest.workspaceId).toBe("workspace_1");
 
     await cleanupExecutionWorkspace(config, "job_preview");
+  });
+
+  it("writes package manifests for cloud-service build and deploy artifacts", async () => {
+    const root = await makeTempRoot();
+    const config = { storageRoot: root };
+    const project = {
+      createdAt: new Date().toISOString(),
+      id: "project_service",
+      name: "Worker runtime",
+      previewUrl: null,
+      type: "cloud-service",
+      workspaceId: "workspace_1",
+    } as const;
+    const files: ProjectFile[] = [
+      {
+        content: "console.log('service');",
+        id: "file_service",
+        path: "src/server.js",
+        projectId: "project_service",
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+
+    const build = await buildCloudServicePackage(
+      config,
+      "workspace_1",
+      "job_service_build",
+      project,
+      files,
+      async () => {},
+    );
+
+    expect(build.artifactKind).toBe("build");
+    expect(build.contentType).toBe("application/gzip");
+    expect((await stat(build.entryFile)).size).toBeGreaterThan(0);
+
+    const buildManifest = JSON.parse(await readFile(build.manifestPath, "utf8")) as {
+      artifactKind: string;
+      contentType: string;
+      entryFile: string;
+    };
+    expect(buildManifest.artifactKind).toBe("build");
+    expect(buildManifest.contentType).toBe("application/gzip");
+    expect(buildManifest.entryFile).toBe("service-package.tar.gz");
+
+    const deploy = await createDeployArtifact(
+      config,
+      "workspace_1",
+      "job_service_build",
+      build.buildDirectory,
+      project,
+    );
+    const deployManifest = JSON.parse(await readFile(deploy.manifestPath, "utf8")) as {
+      artifactKind: string;
+      contentType: string;
+      entryFile: string;
+    };
+    expect(deployManifest.artifactKind).toBe("deploy");
+    expect(deployManifest.contentType).toBe("application/gzip");
+    expect(deployManifest.entryFile).toBe("service-package.tar.gz");
   });
 });
