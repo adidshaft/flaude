@@ -8,6 +8,8 @@
 - Phase D: first implementation pass completed with truthful prompt/runtime-bias wording
 - Phase E: first implementation pass completed
 - Phase F: first implementation pass completed with honest gating for unsupported media upload
+- Phase G: planned, docs-scaffolded
+- Phase H: planned, docs-scaffolded
 - Phases 48-64: still open for compact-system polish, resilience, heavy-workspace behavior, and RC-quality truth review
 
 ## Phase A
@@ -35,6 +37,40 @@
 ### Tests Added
 
 - `apps/mobile/src/lib/chat-controls.test.ts`
+
+## Phase G
+
+### What It Is Tracking
+
+- a more immersive compose posture for longer chat turns on mobile
+- structured assistant output blocks with safer file/work summaries
+- no claim of new backend attachment behavior
+
+### Why It Matters
+
+- the composer should feel easier to use on a phone without making Chat lose its conversation-first shape
+
+### Edge Cases To Watch
+
+- expanded compose must keep the current context visible enough to exit safely
+- structured summaries should not imply file ownership or project scope that is not actually selected
+
+## Phase H
+
+### What It Is Tracking
+
+- clearer project-root and working-directory truth in project-linked workflows
+- tighter restore behavior across chat, project, and CLI hops
+- route compatibility without confusing the canonical path
+
+### Why It Matters
+
+- the workspace/project/thread/session model only feels durable if the user can see the same context after moving between surfaces
+
+### Edge Cases To Watch
+
+- cross-surface restore should not silently swap the selected project or terminal tab
+- root labels should stay aligned with the active project instead of generic folder language
 
 ## Phase B
 

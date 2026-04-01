@@ -72,6 +72,18 @@
 - Keep only truthful options visible.
 - Gate unavailable inputs explicitly instead of implying hidden attachment support.
 
+### Phase G: Full-Screen Compose And Structured Output
+
+- Let longer chat turns expand into a more immersive compose posture on mobile without losing the current project, thread, or provider context.
+- Keep the composer controls compact and visible on return to the transcript.
+- Render assistant output as structured blocks when the data is available, rather than forcing one dense wall of prose.
+
+### Phase H: Project Root And Cross-Surface Continuity
+
+- Surface a clearer project-root / working-directory model in project detail and terminal-linked flows.
+- Keep chat, project, and CLI selections aligned as users hop between surfaces.
+- Preserve legacy deep links and restore behavior while keeping the canonical route and context obvious.
+
 ## Follow-On Track
 
 ### Phase 48
@@ -103,3 +115,6 @@
 - device-envelope and performance tightening
 - end-to-end workflow hardening
 - RC-quality UX and truth pass
+- chat compose immersion and structured response rendering
+- project-root and working-directory truth
+- cross-surface restore continuity

@@ -16,6 +16,9 @@
 - Projects were hidden behind `More`, which made core workspace activity feel secondary.
 - Workspace switching existed, but the selected project/thread/job model was not explicit or reusable.
 - Drafts were too coarse for real context switching because chat drafts were only stored per workspace.
+- Long-form chat composition still needs a fuller mobile compose posture so larger turns do not fight the screen.
+- Assistant replies still need a clearer structure for file references, work summaries, and next actions instead of a single dense transcript block.
+- Project detail still needs a more explicit project-root / working-directory model so file context and terminal context feel anchored to the same place.
 
 ### Still Misleading Or Too Backend-Shaped
 
@@ -24,6 +27,7 @@
 - Project context was not persistent enough across Chat, Runs, and Project detail.
 - Old route names and route payloads (`runs`) leaked backend history into the user IA.
 - Terminal copy could still imply more shell continuity than the current durable-job backend actually provides.
+- Chat could still imply broader attachment or structured-file behavior than the backend truth currently supports if the composer and output layout are not kept honest.
 
 ### Fix First For User-Perceived Quality
 
@@ -45,6 +49,8 @@
 8. More/settings had useful depth but carried too many day-to-day actions that should have been top-level.
 9. Project detail could reopen stale scope after navigation because there was no shared selection model.
 10. Deep-link recovery handled routing, but the app IA still exposed hidden or stale context after those links landed.
+11. Long chat composition still needs a fuller screen posture on mobile so long prompts do not feel cramped.
+12. Assistant responses need structured summaries that separate prose from file/work references without overclaiming backend support.
 
 ## Backend-Shaped Screens
 
@@ -121,6 +127,12 @@ Rationale:
 - `Project detail`: focused file/edit/build/deploy lane for one project
 - `Usage`: settled vs pending vs drift truth
 - `More`: workspace switching, providers, device registration, security/admin, archive
+
+### Compose And Continuity Notes
+
+- Chat should be able to expand for longer compose sessions without losing the compact context row that tells the user where they are.
+- Project detail should explain the active project root or working-directory anchor when a file or terminal action is being surfaced.
+- Continuity between Chat, Project detail, and CLI should feel like one shared context model, not three unrelated restores.
 
 ## Selection Pattern
 

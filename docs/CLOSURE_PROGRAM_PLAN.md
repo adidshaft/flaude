@@ -75,6 +75,34 @@ This plan is for phases 20-29 and is intentionally closure-first, not feature-fi
 - add visible labels, gates, or operator checks for any remaining non-closed area
 - publish `docs/RC_READINESS.md`
 
+## Post-29 Mobile Coherence Track
+
+The closure program is now carrying a follow-on mobile coherence pass rather than a new capability expansion. The work stays truth-first and should keep the same source of truth across docs, UI copy, and tests.
+
+### Phase 30: Chat composer and structured response cohesion
+
+- make the chat composer feel full-screen when the user is writing a longer turn, without losing current project/thread context or exit clarity
+- render assistant replies as structured blocks where possible, with file references, work summaries, and next actions separated from the main prose
+- keep the composer control row compact and honest on narrow screens
+
+### Phase 31: Project root and working-directory truth
+
+- surface a clearer project-root / working-directory model in project detail and project-linked mobile workflows
+- keep file context, project context, and terminal context aligned when the user moves between surfaces
+- make any root or path labels describe the active project truth rather than a generic folder browser
+
+### Phase 32: Cross-surface continuity
+
+- tighten chat, project, and CLI transitions so the selected workspace, project, thread, and terminal tab restore predictably
+- preserve deep-link compatibility while keeping the canonical path obvious
+- treat restore behavior as a user-facing continuity feature, not just a state-rehydration detail
+
+### Phase 33: RC polish and docs parity
+
+- update readiness, testing, usability, and edge-case docs together so the release story stays coherent
+- keep the remaining mobile gaps labeled as gated or narrowed instead of drifting into vague improvement language
+- close out any copy that still implies more shell, IDE, or attachment behavior than the backend currently supports
+
 ## Planned Closure Outcomes
 
 | Limitation | Planned outcome |
@@ -87,6 +115,7 @@ This plan is for phases 20-29 and is intentionally closure-first, not feature-fi
 | Release posture and billing path uncertainty | `fully_closed` |
 | Device support/performance uncertainty | `narrowed` |
 | Release-quality safety and observability gap | `narrowed` |
+| Mobile coherence across compose, project-root, and restore flows | `narrowed` |
 
 ## Stop Conditions
 

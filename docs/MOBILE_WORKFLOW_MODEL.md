@@ -57,6 +57,7 @@ The mobile app should keep these obvious at all times:
 
 - workspace
 - project
+- project root / working directory
 - chat thread
 - chat thread provider/model
 - chat thread conversation mode
@@ -80,3 +81,10 @@ The mobile app should keep these obvious at all times:
 - Add-context affordances can insert explicit text context today, but unsupported attachment types must stay clearly gated.
 - Control Center remains operator-only where authorization is absent.
 - Billing and subscription changes remain out of app.
+
+## Mobile Compose And Continuity
+
+- Chat may temporarily expand into a fuller compose posture on small screens when the user is writing a longer turn, but the exit path and current context must stay obvious.
+- Assistant replies should be structured where the product has enough truth to do so, with file references, work summaries, and next actions separated from the main prose when possible.
+- Project detail should speak in terms of an active project root or working directory when that helps the user understand where files and terminal actions are anchored.
+- Transitions between Chat, Project detail, and CLI should preserve the same selected workspace, project, thread, and terminal context rather than re-deriving a new one silently.

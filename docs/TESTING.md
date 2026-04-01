@@ -30,6 +30,8 @@ pnpm build
 - add-context options stay truthful:
   - mentions/workflow insertion works
   - media stays clearly gated while unsupported
+- long chat composition can expand without hiding the current workspace/project/thread context
+- structured assistant replies keep file references and work summaries distinct from the main transcript body
 
 ### CLI
 
@@ -54,6 +56,7 @@ pnpm build
 
 - Home, Chat, and CLI remain scannable with many projects, threads, sessions, and jobs
 - high-volume screens do not regress into excessive vertical fatigue
+- project-root / working-directory labels still make sense when hopping between project detail, chat, and terminal
 
 ## Manual Mobile Pass
 
@@ -70,6 +73,10 @@ Verify these flows on a phone-sized screen:
 9. Resume, rename, archive, and reopen CLI sessions without losing clarity.
 10. Open `Usage`, `Account`, and `Control Center` from `More` with the correct role-aware visibility.
 11. Reopen the app after backgrounding and confirm Home, Chat, and CLI restore useful prior context.
+12. Start a longer chat turn and confirm the compose experience can expand without losing the visible context row or the exit path.
+13. Review a structured assistant response and confirm any file references or work summaries are still obviously tied to the selected project.
+14. Open a project, jump to terminal, then return to chat and confirm the project-root / working-directory story still feels like one shared context.
+15. Deep-link into chat, project, and CLI routes and confirm the restored context still matches the visible project, thread, and session selection.
 
 ## Truth Checks
 
@@ -79,3 +86,5 @@ Verify these flows on a phone-sized screen:
 - More does not leak operator-only controls to non-operators.
 - Chat mode copy never claims provider-native reasoning controls when the backend is only applying prompt/runtime bias.
 - Model metadata in Chat stays qualitative and compact instead of pretending to show exact per-turn billing.
+- Fullscreen compose copy never hides the context row or exit affordance.
+- Structured assistant summaries never imply file or work ownership outside the active project.

@@ -98,6 +98,10 @@ Flaude should not launch without:
 - workspace switch without stale project/chat/run context
 - build/deploy/preview honesty from the Project surface
 - chat composer with keyboard open on a small screen
+- chat full-screen compose expansion without losing the current context row or draft restore
+- structured assistant response rendering with file and work summaries that stay tied to the active project
+- project-root and working-directory continuity across project detail, chat, and terminal
+- cross-surface restore and deep-link normalization for chat/project/CLI hops
 - floating tab bar readability and tap targets across Light, Dark, and Cypherpunk
 - long-session runs readability during reconnect and event append
 - startup cold-launch calmness plus first tab-switch diagnostics

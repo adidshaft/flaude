@@ -88,3 +88,25 @@ Status: completed with explicit narrowed items
 - managed isolation is still credential-gated and not the default safe assumption in every environment
 - physical-device performance evidence is still limited, so device support remains intentionally conservative
 - chaos coverage is stronger than before, but still not exhaustive across all reconnect, outage, and abuse scenarios
+
+## Follow-On Mobile Coherence Track
+
+Status: documented and queued for the next implementation pass.
+
+### Focus Areas
+
+- Chat should support a more immersive compose posture for longer turns without losing the current thread, project, or provider context.
+- Assistant responses should be rendered as structured output where the product can safely separate prose, file references, and work summaries.
+- Project detail and terminal-linked surfaces should expose a clearer project-root / working-directory truth model.
+- Chat, project, and CLI transitions should restore the same workspace-scoped context instead of leaving continuity to chance.
+
+### Why This Is Still A Truth Exercise
+
+- The mobile app is already durable enough to restore context, but the docs and UX still need to keep the distinction clear between a selected project, a file root, and a terminal working directory.
+- The next pass is about reducing friction and ambiguity, not widening backend capability claims.
+
+### New Edge Areas To Watch
+
+- composer expansion should never hide the exit path, context chips, or draft recovery
+- structured assistant blocks should never imply file/work ownership beyond the active project
+- cross-surface restore should never silently swap the selected project or terminal tab

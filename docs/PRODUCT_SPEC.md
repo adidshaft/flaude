@@ -53,12 +53,15 @@ Flaude is a cloud execution workspace operated from a phone. It is not a remote 
 - Create durable chat sessions per workspace/project.
 - Keep workspace, project, thread, and model context visible while chatting from mobile.
 - Pick provider and model intentionally per session or turn.
+- Let longer turns expand into a fuller compose posture on mobile without hiding the current context or exit path.
+- Render assistant output in structured blocks when the product has enough truth to separate prose, file references, and work summaries.
 - Support streamed assistant output, tool approvals, and structured errors.
 - Preserve resumable state across retries and reconnects.
 
 ### Projects
 
 - Keep project search, recent files, selected file context, and unsaved mobile drafts scoped by workspace + project.
+- Make the active project root / working-directory anchor obvious when the user is moving between files, project detail, and terminal-linked flows.
 - Load file bodies lazily so a large project can still be browsed from a phone without pretending the app is a full desktop IDE.
 - Show preview/build/deploy posture next to files so editing and artifact actions stay attached to the same project truth.
 - Preserve local file drafts across backgrounding and refresh without lying about server freshness.

@@ -26,6 +26,8 @@ This is the release-candidate truth pass for the closure program completed on 20
 - full service/runtime deployment claims for cloud-service projects
 - in-app billing, upgrades, credit packs, or entitlement purchase
 - strong isolation claims on any path that is still using a local-process executor
+- claiming a full IDE-style project-root model unless the active project and working-directory context are visible and consistent
+- hiding the current project/thread/session context behind a fullscreen compose or structured-summary treatment
 
 ## Blocked External Or Not Yet Closed
 
@@ -58,3 +60,4 @@ This is the release-candidate truth pass for the closure program completed on 20
 - confirm build/deploy messaging still distinguishes website preview flows from cloud-service package flows
 - confirm workspace budgets and usage views still show the same pricing-version story
 - confirm the active release mode remains operator-gated beta companion with billing outside the app
+- confirm fullscreen compose, assistant summaries, and project-root labels still preserve the visible context needed to recover the current workspace/project/thread/session

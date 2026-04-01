@@ -19,6 +19,9 @@
 | 13 | Some current-context cues regressed during compaction and now feel too hidden | low | medium |
 | 14 | Home collapse behavior can still hide useful sections too aggressively in edge cases | low | low |
 | 15 | Compact metadata lines in Chat could still overrun on smaller Android devices without more truncation tuning | low | low |
+| 16 | Long chat composition still needs a fuller-screen posture on mobile so the composer does not feel cramped | medium | medium |
+| 17 | Assistant replies still need a cleaner structured summary treatment so file/work outputs are easier to scan | medium | medium |
+| 18 | Project-root / working-directory truth is still too implicit across project detail, Chat, and CLI | medium | medium |
 
 ## Top IA / Workflow Mismatches
 
@@ -34,6 +37,7 @@
 | 8 | Density is improved, but context visibility dipped in some screens | restore compact context cues without losing calm density |
 | 9 | Heavy-workspace behavior is not yet tuned for many threads or many terminal tabs | strengthen high-volume scan patterns |
 | 10 | Reconnect/resume continuity is supported by state, but not always obvious in the UI | preserve and reflect prior context more explicitly |
+| 11 | Chat fullscreen compose and structured summaries are not yet part of the everyday mobile workflow | make compose immersion and assistant summaries work as one coherent lane |
 
 ## Phase A-F And 48-64 Delivery Order
 
