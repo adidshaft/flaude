@@ -1,46 +1,82 @@
 # Terminal Runtime Model
 
-## Product Truth
+## Current Truth
 
-Flaude terminal is a durable command-session runtime.
+Flaude terminal is a durable command workbench, not a PTY shell.
 
-It is not:
+The current model is implemented across:
 
-- a PTY
-- a shell multiplexer
-- a background process manager
-- a byte-stream stdin transport
+- `apps/api/src/server.ts`
+- `packages/db/src/index.ts`
+- `packages/orchestrator/src/index.ts`
+- `packages/execution/src/index.ts`
+- `apps/sandbox/src/service.ts`
 
-## Backing Objects
+## Session Contract
 
-- terminal session
-- job-backed command execution
-- event-backed replay
-- optional remote-execution journal
+### Real today
 
-## Current Runtime Truth
+- each terminal tab has a durable `terminal_session`
+- one active command is allowed per terminal session
+- command submission is idempotent per session route
+- replay uses stored events and job history
+- cancel is supported for sandbox command jobs
 
-- one active command per terminal session is enforced before acceptance
-- command replay is durable through stored events, not terminal scrollback emulation
-- cancel is job-backed and best-effort within the active executor model
-- post-spawn input is line-based only and only exists on the remote-service plus local-executor path
-- managed isolated sandboxes remain non-PTY and do not support post-spawn input
-- there is no persistent cwd or environment continuity between commands
+### Not real today
 
-## Closure Priorities
+- PTY semantics
+- persistent shell prompt continuity
+- arbitrary stdin streaming
+- byte-level interactive control
+- durable mutable cwd across commands
 
-- make state transitions easier to reason about:
-  - `queued`
-  - `running`
-  - `awaiting_input`
-  - `canceling`
-  - terminal states
-- harden remote-execution journal persistence across restart/reclaim paths
-- prove duplicate-submit, reconnect, and cancel races with tests
-- enrich event payloads so operators and clients can attribute output and recovery decisions more cleanly
+## Input Model
 
-## Truth Requirements
+| Path | Input support | Truth |
+| --- | --- | --- |
+| direct local-process execution | no post-spawn input | blocked |
+| managed vendor plus local executor | line input only | supported on active running jobs |
+| managed vendor plus managed executor | no post-spawn input | blocked |
 
-- the app must keep advertising “persistent session” and “reconnect-safe replay”
-- the app must not imply PTY, interactive shell prompt state, or durable stdin
-- line input must stay explicitly labeled as limited capability
+The API truth for this lives in:
+
+- `apps/api/src/server.ts` job input route
+- `apps/sandbox/src/service.ts` `postSpawnInputSupported`
+
+## Lifecycle Model
+
+### Session
+
+- `idle`
+- `running`
+- `archived`
+
+### Job
+
+- `queued`
+- `running`
+- `canceling`
+- `awaiting_input`
+- terminal states: `succeeded`, `failed`, `canceled`, `timed_out`, `blocked_by_policy`
+
+## Durability and Recovery
+
+### Strong already
+
+- session reservation prevents overlapping commands in one tab
+- remote execution journal is persisted back into job payload
+- expired leased remote jobs can be reclaimed
+- sandbox service persists execution state and converts restart loss into terminal failure
+
+### Still narrow
+
+- replay correctness depends on event ordering staying intact under write races
+- cancel state spans API, DB, worker, and sandbox service with multiple handoff points
+- reconnect and stale-session recovery are covered by targeted tests, not full storm-style stress coverage
+
+## Hardening Targets
+
+1. tighten event ordering and duplicate-submit semantics under reconnect pressure
+2. make status transitions less ambiguous between session state and job state
+3. improve operator visibility for cancel, replay cursor, and resume decisions
+4. keep every terminal-facing claim scoped to non-PTY behavior

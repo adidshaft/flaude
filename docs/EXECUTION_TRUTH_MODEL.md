@@ -1,68 +1,66 @@
 # Execution Truth Model
 
-## Allowed Runtime Labels
+## Purpose
 
-- `local fallback`
-- `remote service`
-- `isolated sandbox`
-- `line input supported`
-- `stdin unsupported`
-- `allowlisted egress available`
-- `allowlisted egress unavailable`
+This document defines what execution guarantees Flaude can truthfully claim today.
 
-## Required Distinctions
+It must match the actual adapter and executor behavior in:
 
-The backend and UI must distinguish:
+- `packages/security/src/index.ts`
+- `packages/execution/src/index.ts`
+- `apps/sandbox/src/service.ts`
+- `apps/api/src/config.ts`
+- `apps/worker/src/index.ts`
 
-- adapter path
-- executor path
-- egress-policy shape
-- actual egress enforcement capability
-- whether post-spawn input is supported
+## Runtime Matrix
 
-## Current Repo Truth
+| Adapter | Executor | Current truth | User-facing posture |
+| --- | --- | --- | --- |
+| `local_process` | `local_process` | command runs as a local child process in an ephemeral workspace with app-level policy gates only | `Local fallback runner` |
+| `managed_vendor` | `local_process` | command is brokered through a remote execution service, but the actual executor is still a local child process | `Remote execution service with local executor` |
+| `managed_vendor` | `managed_vendor` | command runs through the managed sandbox path in `apps/sandbox/src/service.ts` using Vercel Sandbox and explicit credentials | `Managed isolated sandbox` |
 
-### `local_process` adapter
+## Current Enforcement
 
-Defined in `packages/execution/src/index.ts`.
+### What is enforced well
 
-- executes commands through local child processes
-- materializes project files into a per-job workspace
-- enforces command policy in-app through `packages/security/src/index.ts`
-- does **not** provide OS- or microVM-level outbound isolation guarantees
+- deny-first command classification in `classifyCommand`
+- explicit blocking of interpreters on the local path
+- explicit blocking of package managers on the local path
+- explicit path escape rejection for project files and command args
+- allowlist egress rejection on the local adapter in `normalizeExecutionPolicy`
+- fail-closed managed adapter selection when service config is missing
+- signed remote sandbox requests and nonce replay protection
 
-### `managed_vendor` adapter with `executorKind=local_process`
+### What is still only partially enforced
 
-Defined by the remote service path in `packages/execution/src/index.ts` and `apps/sandbox/src/service.ts`.
+- egress claims are only as strong as the active executor
+- a remote service boundary is not equivalent to strong isolation when the executor is still `local_process`
+- local child-process execution still inherits host `PATH`
+- there is no filesystem jail beyond ephemeral workspace materialization and path guards
 
-- adds request signing, remote acceptance, durable journal state, replay, and cancel/input endpoints
-- still executes through a local child-process executor inside the sandbox service
-- supports line-based post-spawn input
-- is **not** equivalent to managed isolated sandboxing
+## Hard Truths
 
-### `managed_vendor` adapter with `executorKind=managed_vendor`
+### Safe default assumption
 
-Defined in `apps/sandbox/src/service.ts` using Vercel Sandbox credentials.
+The safe default assumption remains:
 
-- uses a real managed sandbox executor
-- supports stronger isolation language
-- can truthfully expose allowlisted egress only when configured and enforced on that path
-- remains non-PTY and does not support post-spawn stdin
+- local-process execution
+- deny-all policy metadata
+- blocked interpreters/package managers/network tools on the local path
 
-## Forbidden Claims
+Unless health/config confirm otherwise, no screen or doc should imply managed isolation.
 
-Do not claim any of these unless the active executor actually supports them:
+### What must never be claimed
 
-- unrestricted shell
-- PTY
-- durable mutable cwd across commands
-- safe package install on the local fallback path
-- deny-all or allowlist egress as an enforcement guarantee on the local-process path
-- isolated sandbox when the executor is still local-process
+- unrestricted shell execution
+- strong sandboxing on the local path
+- enforced allowlist egress on the local adapter
+- broad interpreter/package-manager support without the managed isolated executor
 
-## Closure Direction
+## Open Hardening Targets
 
-- reduce ambiguous local-process capability
-- fail closed when a request needs stronger isolation than the active executor provides
-- keep adapter/executor truth visible in health and operator surfaces
-- add adversarial tests for interpreter escapes, blocked commands, and unsafe capability fallback
+1. make adapter/executor posture easier to consume in runtime payloads, not only health/docs
+2. reduce host-environment leakage on the local runner
+3. harden deny-by-default behavior for shell-wrapper style command paths
+4. make operator-visible policy decisions reconstructable from logs and events

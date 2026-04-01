@@ -1,4 +1,4 @@
-# Production Push Testing
+# Testing
 
 ## Automated Gates
 
@@ -24,7 +24,7 @@ New regression priorities:
 - budget enforcement, reversal, retry, and settlement behavior under concurrency
 - observability and audit-event coverage for failures, policy denials, and runtime-path decisions
 
-Current gap:
+Current frontend gap:
 
 - `apps/mobile` is still relying on Vitest helper coverage only; there is not yet a React Native rendered screen-test harness protecting route-level open/close/restore behavior
 - until that harness exists, any stateful mobile interaction change should prefer extracting more pure helpers and documenting the remaining route-risk explicitly
@@ -35,6 +35,72 @@ Current automated posture:
 - transcript helpers cover file/action extraction, command extraction, diff detection, result highlights, and plain-prose fallback
 - draft-store helpers cover thread-local model/mode persistence, empty-text draft restores, and project draft sanitization
 - project-detail helpers cover project-root, selected-path, and command-focus truth without claiming a persistent shell cwd
+
+## Backend Hardening Coverage
+
+The current backend evidence already covers important pieces of the runtime model, but it is not yet a full production-hardening suite.
+
+### Current backend coverage
+
+- `packages/security/src/index.test.ts`
+  command classification
+  budget checks
+  signed internal request validation
+- `packages/execution/src/index.test.ts`
+  workspace path escape rejection
+  local execution manifests and cleanup
+  managed-adapter fail-closed behavior
+  managed-vendor polling, resume, cancel retry, and input forwarding
+  build/deploy artifact manifest generation
+- `apps/sandbox/src/service.test.ts`
+  signed request enforcement
+  durable execution poll state
+  queued early input
+  sandbox restart recovery
+  managed-executor gating on Vercel Sandbox configuration
+- `apps/api/src/server.test.ts`
+  durable terminal session behavior
+  one-active-command enforcement
+  shutdown drain
+  local interpreter blocking
+- `packages/orchestrator/src/index.test.ts`
+  execution policy threading
+  build artifact lifecycle events
+  remote execution journal handling
+- `packages/db/src/index.test.ts`
+  leased job reclaim
+  stale lease protection
+  remote execution journal monotonicity
+
+### Backend hardening gaps for this cycle
+
+- execution policy escape attempts beyond current command-pattern coverage
+- duplicate request and duplicate settlement races under concurrency
+- append-event ordering under concurrent writers
+- reconnect-storm and replay-storm behavior for terminal sessions
+- cancellation races across API, worker, DB lease, and sandbox service
+- output flood and log truncation behavior at scale
+- stronger unsupported-path coverage for build/deploy routing
+- operator-facing observability and audit-event expectations
+
+### Required tests for phases 77 through 85
+
+- execution policy tests
+- interpreter escape tests
+- blocked-command abuse tests
+- session lifecycle tests
+- replay ordering tests
+- duplicate-submit tests
+- cancel/reconnect tests
+- project-runtime attribution tests
+- root/path attribution tests
+- project-type routing tests
+- unsupported build/deploy path tests
+- budget race tests
+- retry/reversal tests
+- concurrent runtime cost tests
+- audit event tests
+- chaos-style failure tests where practical
 
 Backend posture to expand in this cycle:
 

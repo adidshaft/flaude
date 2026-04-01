@@ -1,79 +1,147 @@
 # Backend Hardening Plan
 
-## Goal
+## Purpose
 
-Move Flaude from a UX-forward release candidate toward a backend that is safer, more durable, more attributable, and more honest about what the runtime can and cannot do today.
+This document is the execution-depth plan for phases 76 through 85.
 
-## Baseline Truth
+It exists to close backend reality gaps that still sit behind the current mobile UX:
 
-- Execution safety is **narrowed**, not universally isolated.
-- Terminal sessions are **durable**, but they are still a job-backed command workbench rather than a PTY shell.
-- Project-aware runtime context is **partly real** and partly a per-job materialized-workspace approximation.
-- Build/deploy support is **real but narrow**:
-  - `website`: preview artifact build and deploy artifact creation
-  - `cloud-service`: package build and deploy artifacts
-  - `mobile-app`: unsupported and must stay fail-closed
-- Budget and usage pricing are **more solid** than the execution layer, but concurrency and failure reconciliation still need hardening.
-- Observability and operator reconstruction exist, but incident-grade auditability is still **narrowed**.
+- execution isolation that is policy-driven but still adapter-sensitive
+- terminal/runtime behavior that is durable but not yet production-hard in every failure path
+- project-aware execution context that is real per job but not yet fully durable as a runtime contract
+- build/deploy capability that is honest but still narrow
+- budget and cost controls that share one pricing registry but still need stronger race handling
+- observability that records events but is not yet rich enough for operator-grade reconstruction
+
+## Baseline Assessment
+
+### Strong already
+
+- versioned pricing and settlement source of truth is centralized in `packages/runtime/src/index.ts`
+- build/deploy job routing is already scoped by project type in `apps/api/src/server.ts`
+- command classification is deny-first and blocks most dangerous local-process paths in `packages/security/src/index.ts`
+- terminal tabs already enforce one active command per session through `apps/api/src/server.ts` and `packages/db/src/index.ts`
+- managed sandbox requests already use signed internal requests, nonce replay protection, and optional service identity
+
+### Highest-risk blocker
+
+The highest-risk production blocker is still execution isolation truth.
+
+Today the default environment posture in `apps/api/src/config.ts` and `apps/worker/src/index.ts` is:
+
+- `FLAUDE_EXECUTION_ADAPTER_KIND=local_process`
+- `FLAUDE_SANDBOX_EXECUTOR_KIND=local_process`
+
+That means strong isolation language is only valid when the active path is explicitly:
+
+- `adapterKind=managed_vendor`
+- `executorKind=managed_vendor`
+
+Everything else must be treated as narrowed execution with app-level command policy, not strong sandboxing.
 
 ## Closure Matrix
 
-| Area | Current state | Why | Next move |
-| --- | --- | --- | --- |
-| Execution isolation | narrowed | `packages/security/src/index.ts` blocks risky commands, but strong isolation only exists on the managed executor path; `local_process` remains a real runtime path in `packages/execution/src/index.ts` | fail closed when stronger guarantees are implied, reduce ambiguous capability surfaces, add adversarial policy tests |
-| Terminal/session protocol | narrowed | sessions, job reservation, replay, cancel, and line-input plumbing exist across `apps/api/src/server.ts`, `packages/orchestrator/src/index.ts`, and `packages/db/src/index.ts`, but recovery semantics remain subtle under retries/restarts | harden state transitions, replay ordering, idempotency, stale recovery, and operator-visible status truth |
-| Project-aware runtime context | narrowed | the backend materializes a per-job workspace, but this is not a persistent mutable cwd | make runtime attribution and project-root language exact in payloads, events, and manifests |
-| Build/deploy capability | narrowed | capability routing is explicit in `apps/api/src/server.ts`, but artifact semantics and unsupported-path handling can still be sharper | harden project-type routing, payload labeling, and unsupported-path tests |
-| Budgets and cost guards | narrowed | shared pricing is centralized in `packages/runtime/src/index.ts`, but preflight/settlement races still need stronger guarantees under concurrency | strengthen reservation/reversal/retry behavior and test concurrent edge cases |
-| Observability and auditability | narrowed | durable events and risk events exist, but correlation across workspace/project/thread/session/job/runtime path is incomplete | enrich event payloads, normalize operator-facing truth, and test failure-path attribution |
+| Area | Current label | Why |
+| --- | --- | --- |
+| Execution isolation | narrowed | policy is deny-first, but real enforcement strength still depends on adapter/executor pairing |
+| Terminal/session durability | narrowed | sessions, replay, and cancel exist, but no PTY and some recovery semantics remain partial |
+| Project-aware runtime context | narrowed | project files and working directory are materialized per job, but there is still no durable mutable cwd contract |
+| Build/deploy capability | narrowed | truthful and routed by project type, but still only supports preview/package artifact flows |
+| Budgets/cost controls | narrowed | pricing is unified, but budget reservation and settlement are not yet transaction-hard under concurrency |
+| Observability/operator confidence | narrowed | events and health exist, but correlation, policy visibility, and operator reconstruction are still beta-grade |
 
-## Phases
+## Phase Plan
 
-### Phase 76
+### Phase 76: Backend hardening audit and closure matrix
 
-- establish the closure matrix and baseline docs
+Status: in progress
 
-### Phase 77
+Deliverables:
 
-- harden execution isolation and policy enforcement
+- `docs/BACKEND_HARDENING_PLAN.md`
+- `docs/BACKEND_HARDENING_PROGRESS.md`
+- baseline truth models for execution, terminal runtime, build/deploy, observability, and testing
 
-### Phase 78
+### Phase 77: Execution isolation enforcement
 
-- harden terminal/session lifecycle, replay, cancel, and reconnect behavior
+Priority: highest
 
-### Phase 79
+Focus:
 
-- make runtime attribution more project-aware and truthful
+- make adapter/executor truth fail closed
+- narrow or block command classes that still rely on over-optimistic runtime assumptions
+- remove any remaining ambiguity between policy metadata and actual runtime enforcement
 
-### Phase 80
+### Phase 78: Terminal/session protocol hardening
 
-- sharpen build/deploy capability routing and unsupported-path behavior
+Focus:
 
-### Phase 81
+- strengthen lifecycle and status transitions
+- tighten replay ordering and stale-session recovery
+- improve duplicate-submit, cancel, and reconnect handling
 
-- strengthen budget enforcement and settlement behavior under stress
+### Phase 79: Project-aware runtime context
 
-### Phase 82
+Focus:
 
-- improve structured observability and operator audit trails
+- make project root and execution context first-class in backend payloads
+- keep working-directory semantics truthful and durable
+- improve attribution from job to project root and file set
 
-### Phase 83
+### Phase 80: Build/deploy capability model hardening
 
-- add adversarial and failure-mode coverage
+Focus:
 
-### Phase 84
+- keep capability routing exact by project type
+- make unsupported paths fail earlier and more explicitly
+- separate preview, build-package, and deploy-artifact language in contracts and docs
 
-- clean up runtime/screen contracts that drifted during prior phases
+### Phase 81: Cost guards and runtime budgeting under stress
 
-### Phase 85
+Focus:
 
-- re-audit the backend truth and close or explicitly gate remaining limitations
+- close budget races between preflight and ledger writes
+- harden retries, reversals, and duplicate expensive actions
+- keep usage truth aligned under concurrent activity
 
-## Success Criteria
+### Phase 82: Observability and audit trail improvements
 
-- no backend safety claim is stronger than actual enforcement
-- terminal behavior is durable and explicit without implying PTY semantics
-- project-linked execution is more attributable in code, events, and docs
-- unsupported build/deploy paths fail closed with truthful reasons
-- budget and usage behavior stay coherent under retries and concurrent work
-- operators can reconstruct runtime decisions, failures, and policy denials with less guesswork
+Focus:
+
+- add stronger correlation across workspace, project, thread, session, job, runtime, and policy decision
+- make denials and failures operator-traceable
+
+### Phase 83: Abuse, chaos, and failure-mode testing
+
+Focus:
+
+- reconnect storms
+- duplicate requests
+- sandbox restart
+- worker restart mid-task
+- budget races
+- blocked-command loops
+- output flooding
+
+### Phase 84: Runtime and screen-contract cleanup
+
+Focus:
+
+- normalize runtime payloads
+- reduce backend leakage into screen-facing contracts
+- make status enums easier to reason about
+
+### Phase 85: Production-leaning closure audit
+
+Focus:
+
+- mark every backend limitation as fully closed, narrowed honestly, gated, or blocked external
+- update all truth docs to match shipped implementation exactly
+
+## Immediate Implementation Order
+
+1. execution isolation enforcement
+2. terminal/session protocol hardening
+3. budget race and observability improvements
+4. project-aware runtime and build/deploy contract cleanup
+5. adversarial tests and final audit

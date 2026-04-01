@@ -1,39 +1,56 @@
-# Build And Deploy Capability Model
+# Build Deploy Capability Model
 
-## Supported Project Types
+## Purpose
 
-### `website`
+This document defines the exact build and deploy capabilities the backend supports today.
 
-- supports preview artifact build
-- supports deploy artifact creation
-- current output is artifact-oriented, not a broad framework-hosting promise
+It must match:
 
-### `cloud-service`
+- `apps/api/src/server.ts#getProjectArtifactCapability`
+- `apps/api/src/server.ts#createJobMutation`
+- `packages/execution/src/index.ts#buildStaticPreview`
+- `packages/execution/src/index.ts#buildCloudServicePackage`
+- `packages/execution/src/index.ts#createDeployArtifact`
+- `packages/orchestrator/src/index.ts#handleBuildJob`
 
-- supports package build artifacts
-- supports deploy package artifacts
-- current output is packaging, not general remote runtime deployment
+## Project Type Matrix
 
-### `mobile-app`
+| Project type | Build support | Deploy support | Truth |
+| --- | --- | --- | --- |
+| `website` | yes | yes | static preview build and deploy artifact creation |
+| `cloud-service` | yes | yes | source-package build and deploy artifact creation as `.tar.gz` |
+| `mobile-app` | no | no | files/chat/terminal only in this flow |
 
-- build unsupported
-- deploy unsupported
-- must stay fail-closed until real backend support exists
+## Artifact Truth
 
-## Required Truth
+### Website
 
-The backend must distinguish:
+- build output is a preview artifact rooted at `index.html`
+- deploy output is a deploy artifact derived from the preview/build directory
+- this is not a general framework build system
 
-- static preview build
-- build artifact
-- deploy artifact
-- unsupported project type
+### Cloud service
 
-The API should always return enough detail for the client to explain why a path is unsupported without implying that the backend almost supports it.
+- build output is a packaged source artifact
+- deploy output is another package artifact, not a hosted runtime target
+- no general service runtime, image build, or platform deploy exists here
 
-## Hardening Direction
+### Unsupported
 
-- tighten project-type routing and unsupported-path responses
-- improve manifest and artifact metadata so outputs are attributable to project and runtime context
-- keep “build anything” language out of the app and docs
-- treat project-root materialization as execution context, not as proof of durable working-directory state
+- native mobile app bundles
+- broad framework auto-detection
+- deploy-anything runtime hosting
+
+## Required Labeling
+
+Use these truths consistently:
+
+- website: `Build preview`, `Deploy artifact`
+- cloud-service: `Build package`, `Create deploy package`
+- mobile-app: `Unsupported in mobile build pipeline`
+
+## Hardening Targets
+
+1. keep unsupported project types failing at API preflight, not later in worker execution
+2. make artifact metadata more explicit in runtime payloads and audit logs
+3. avoid reusing `deploy` language where the output is only a downloadable package
