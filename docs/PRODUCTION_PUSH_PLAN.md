@@ -35,6 +35,7 @@ This plan defines phases 65-75 for the current mobile production-push cycle.
 - Clarify the project working-directory model in helpers first, then render it more compactly in project surfaces.
 - Keep route/deep-link continuity centralized in shared helpers instead of growing more screen-local glue.
 - Add tests around thread-local compose persistence, structured rendering fallback, project-root truth, and missing-data resilience.
+- Keep the first screenful calm by preferring compact rows, chips, and collapsible artifact sections over new tall cards.
 
 ## Phase Map
 

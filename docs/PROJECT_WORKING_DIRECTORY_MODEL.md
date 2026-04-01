@@ -63,6 +63,7 @@ It means:
 - file metadata should surface file name, directory, extension, and line count compactly
 - recent files and quick access should reinforce root-relative structure
 - chat and CLI jumps from project detail should preserve the same selected project context
+- the current file and next-action context should appear before deeper file lists whenever possible
 
 ## Copy Guardrails
 

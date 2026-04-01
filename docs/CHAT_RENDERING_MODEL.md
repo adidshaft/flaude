@@ -74,6 +74,12 @@ Disallowed examples:
 - showing file ownership outside the active project context
 - presenting command results that are not visible in current message or linked job state
 
+## Current Production-Push Gaps
+
+- the current transcript helper can identify prose structure and file references, but it does not yet produce a richer coding-work artifact model
+- the active Chat screen already has linked project/job/session truth that is not yet rendered compactly enough inside assistant turns
+- current assistant turns are still too dependent on prose-first scanning for `what changed`, `what ran`, and `what should be inspected next`
+
 ## Focused Compose Rules
 
 - focused compose is the same thread-local draft, not a second hidden draft

@@ -2,7 +2,7 @@
 
 ## Baseline
 
-Status: phase 65 audit completed, implementation not yet started
+Status: phase 65 baseline documented, implementation not yet started
 
 ## Current Product Assessment
 
@@ -33,6 +33,14 @@ Status: phase 65 audit completed, implementation not yet started
 - assistant responses are still too dependent on plain text reading even when the content clearly contains coding-work structure
 - focused compose still feels like duplicated chat UI rather than one promoted writing experience
 
+### Current Cleanup Pressure
+
+- `apps/mobile/app/(tabs)/chat.tsx`: 1700+ lines and carrying too many responsibilities
+- `apps/mobile/app/(tabs)/runs.tsx`: 1100+ lines and still too session-management-heavy
+- `apps/mobile/app/project/[id].tsx`: 800+ lines and still spreading path/root context across too many sections
+- `apps/mobile/app/(tabs)/index.tsx`: calmer than earlier passes, but still broad enough to deserve restraint on new scope
+- `apps/mobile/src/components/work-context.tsx`: useful shared layer, but the current card/list shape is still a little tall for denser workflow surfaces
+
 ### Highest-Value Push Goals
 
 1. Make long-form chat composition feel excellent on a phone.
@@ -45,7 +53,7 @@ Status: phase 65 audit completed, implementation not yet started
 
 ### Phase 65: Audit and docs scaffold
 
-Status: in progress
+Status: completed
 
 What changed:
 
@@ -69,3 +77,7 @@ Deferred from baseline:
 - physical-device visual QA
 - chaos-style failure-mode coverage beyond the touched flows
 - any widening of backend capabilities beyond the current truthful posture
+
+Tests added:
+
+- none in this baseline doc phase
