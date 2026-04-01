@@ -91,7 +91,7 @@ Status: completed with explicit narrowed items
 
 ## Follow-On Mobile Coherence Track
 
-Status: documented and queued for the next implementation pass.
+Status: in progress
 
 ### Focus Areas
 
@@ -99,6 +99,15 @@ Status: documented and queued for the next implementation pass.
 - Assistant responses should be rendered as structured output where the product can safely separate prose, file references, and work summaries.
 - Project detail and terminal-linked surfaces should expose a clearer project-root / working-directory truth model.
 - Chat, project, and CLI transitions should restore the same workspace-scoped context instead of leaving continuity to chance.
+
+### Landed So Far
+
+- added explicit mobile truth docs for rendering, project-root / workdir language, and production-safe push checks:
+  - `docs/MOBILE_RENDERING_AND_WORKDIR_MODEL.md`
+  - `docs/PRODUCTION_PUSH_CHECKLIST.md`
+- linked those docs from `README.md` so the current mobile truth model is easier to find during implementation and review
+- started the continuity pass by routing Home and notification jumps through restorable chat / terminal href helpers that preserve project scope where the backend already knows it
+- tightened the tab-shell compatibility path so the legacy `runs` route still resolves to the canonical CLI tab without rendering duplicate visible tabs
 
 ### Why This Is Still A Truth Exercise
 
@@ -110,3 +119,4 @@ Status: documented and queued for the next implementation pass.
 - composer expansion should never hide the exit path, context chips, or draft recovery
 - structured assistant blocks should never imply file/work ownership beyond the active project
 - cross-surface restore should never silently swap the selected project or terminal tab
+- compatibility aliases must not duplicate visible shell affordances while still restoring the correct focused tab

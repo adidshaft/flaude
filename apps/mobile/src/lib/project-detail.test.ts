@@ -222,7 +222,22 @@ describe("project detail helpers", () => {
       directory: "src",
       extension: "ts",
       fileName: "index.ts",
-      lineCount: 2,
+        lineCount: 2,
+      });
+  });
+
+  it("labels root-level project files as project root", () => {
+    expect(
+      summarizeProjectFileMetadata({
+        content: "root file",
+        path: "README.md",
+        updatedAt: "2026-03-31T00:00:00.000Z",
+      }),
+    ).toMatchObject({
+      directory: "project root",
+      extension: "md",
+      fileName: "README.md",
+      lineCount: 1,
     });
   });
 });

@@ -168,7 +168,136 @@ describe("cli workbench helpers", () => {
       2,
     );
 
-    expect(result.visible.map((session) => session.id)).toEqual(["terminal_3", "terminal_1"]);
+    expect(result.visible.map((session) => session.id)).toEqual(["terminal_3", "terminal_2"]);
     expect(result.overflowCount).toBe(1);
+  });
+
+  it("keeps the visible strip ordered by recent terminal activity when no session is selected", () => {
+    expect(
+      buildVisibleSessionStrip(
+        [
+          {
+            createdAt: "2026-04-01T08:00:00.000Z",
+            currentJobId: null,
+            id: "terminal_old",
+            lastCommandAt: "2026-04-01T08:05:00.000Z",
+            projectId: "project_1",
+            status: "idle",
+            title: "Old tab",
+            updatedAt: "2026-04-01T08:06:00.000Z",
+            workspaceId: "workspace_1",
+          },
+          {
+            createdAt: "2026-04-01T10:00:00.000Z",
+            currentJobId: "job_1",
+            id: "terminal_recent",
+            lastCommandAt: "2026-04-01T10:05:00.000Z",
+            projectId: "project_1",
+            status: "running",
+            title: "Recent tab",
+            updatedAt: "2026-04-01T10:06:00.000Z",
+            workspaceId: "workspace_1",
+          },
+          {
+            createdAt: "2026-04-01T09:00:00.000Z",
+            currentJobId: null,
+            id: "terminal_middle",
+            lastCommandAt: "2026-04-01T09:05:00.000Z",
+            projectId: "project_1",
+            status: "idle",
+            title: "Middle tab",
+            updatedAt: "2026-04-01T09:06:00.000Z",
+            workspaceId: "workspace_1",
+          },
+        ],
+        null,
+        2,
+      ).visible.map((session) => session.id),
+    ).toEqual(["terminal_recent", "terminal_middle"]);
+  });
+
+  it("deduplicates blank commands and preserves the freshest unique history", () => {
+    expect(
+      buildRecentCommandSuggestions(
+        [
+          {
+            approvalState: "not_required",
+            attemptCount: 1,
+            chatSessionId: null,
+            command: "  ",
+            createdAt: "2026-04-01T12:00:00.000Z",
+            errorCode: null,
+            errorMessage: null,
+            finishedAt: null,
+            id: "job_blank",
+            lastHeartbeatAt: null,
+            leaseExpiresAt: null,
+            leaseOwner: null,
+            modelId: null,
+            payload: {},
+            projectId: "project_1",
+            providerId: null,
+            requestedBy: "user_1",
+            startedAt: null,
+            status: "succeeded",
+            terminalSessionId: "terminal_1",
+            type: "sandbox_command",
+            updatedAt: "2026-04-01T12:01:00.000Z",
+            workspaceId: "workspace_1",
+          },
+          {
+            approvalState: "not_required",
+            attemptCount: 1,
+            chatSessionId: null,
+            command: "pnpm lint ",
+            createdAt: "2026-04-01T11:30:00.000Z",
+            errorCode: null,
+            errorMessage: null,
+            finishedAt: null,
+            id: "job_lint",
+            lastHeartbeatAt: null,
+            leaseExpiresAt: null,
+            leaseOwner: null,
+            modelId: null,
+            payload: {},
+            projectId: "project_1",
+            providerId: null,
+            requestedBy: "user_1",
+            startedAt: null,
+            status: "succeeded",
+            terminalSessionId: "terminal_1",
+            type: "sandbox_command",
+            updatedAt: "2026-04-01T11:31:00.000Z",
+            workspaceId: "workspace_1",
+          },
+          {
+            approvalState: "not_required",
+            attemptCount: 1,
+            chatSessionId: null,
+            command: "pnpm lint",
+            createdAt: "2026-04-01T11:00:00.000Z",
+            errorCode: null,
+            errorMessage: null,
+            finishedAt: null,
+            id: "job_lint_duplicate",
+            lastHeartbeatAt: null,
+            leaseExpiresAt: null,
+            leaseOwner: null,
+            modelId: null,
+            payload: {},
+            projectId: "project_1",
+            providerId: null,
+            requestedBy: "user_1",
+            startedAt: null,
+            status: "failed",
+            terminalSessionId: "terminal_1",
+            type: "sandbox_command",
+            updatedAt: "2026-04-01T11:02:00.000Z",
+            workspaceId: "workspace_1",
+          },
+        ],
+        1,
+      ),
+    ).toEqual(["pnpm lint"]);
   });
 });

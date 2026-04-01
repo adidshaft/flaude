@@ -213,6 +213,47 @@ describe("chat workspace helpers", () => {
     ]);
   });
 
+  it("falls back to the freshest threads when no current thread is selected", () => {
+    const groups = buildProjectThreadGroups(
+      [
+        {
+          createdAt: "2026-03-31T08:00:00.000Z",
+          id: "project_1",
+          name: "App",
+          previewUrl: null,
+          type: "website",
+          workspaceId: "workspace_1",
+        },
+      ],
+      [
+        {
+          conversationMode: "planning",
+          createdAt: "2026-04-01T08:00:00.000Z",
+          id: "chat_old",
+          modelId: "gpt-5.4",
+          projectId: "project_1",
+          providerId: "openai",
+          title: "Older thread",
+          updatedAt: "2026-04-01T08:30:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        {
+          conversationMode: "planning",
+          createdAt: "2026-04-01T09:00:00.000Z",
+          id: "chat_new",
+          modelId: "gpt-5.4",
+          projectId: "project_1",
+          providerId: "openai",
+          title: "Newer thread",
+          updatedAt: "2026-04-01T09:30:00.000Z",
+          workspaceId: "workspace_1",
+        },
+      ],
+    );
+
+    expect(buildPrimaryThreadShortlist(groups, null, 1)[0]?.thread.id).toBe("chat_new");
+  });
+
   it("prefers a running linked terminal and requires explicit selection when multiple sessions are linked", () => {
     const resolution = resolveLinkedTerminalJumpTarget([
       {
@@ -244,6 +285,15 @@ describe("chat workspace helpers", () => {
       kind: "multiple",
       session: { id: "terminal_running" },
       sessionCount: 2,
+    });
+  });
+
+  it("returns an empty linked-terminal state when nothing is attached", () => {
+    expect(resolveLinkedTerminalJumpTarget([])).toMatchObject({
+      activeCount: 0,
+      kind: "none",
+      session: null,
+      sessionCount: 0,
     });
   });
 });

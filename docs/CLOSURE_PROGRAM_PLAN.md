@@ -96,6 +96,7 @@ The closure program is now carrying a follow-on mobile coherence pass rather tha
 - tighten chat, project, and CLI transitions so the selected workspace, project, thread, and terminal tab restore predictably
 - preserve deep-link compatibility while keeping the canonical path obvious
 - treat restore behavior as a user-facing continuity feature, not just a state-rehydration detail
+- keep compatibility aliases such as `runs` from duplicating visible shell affordances while still focusing the canonical CLI tab
 
 ### Phase 33: RC polish and docs parity
 

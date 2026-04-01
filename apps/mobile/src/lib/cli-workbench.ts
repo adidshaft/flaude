@@ -58,7 +58,7 @@ export function buildVisibleSessionStrip(
   selectedSessionId: string | null | undefined,
   limit = 4,
 ) {
-  const entries = [...(sessions ?? [])];
+  const entries = sortSessions(sessions ?? []);
   const selectedSession = selectedSessionId
     ? entries.find((session) => session.id === selectedSessionId) ?? null
     : null;
