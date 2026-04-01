@@ -4,6 +4,10 @@ import {
   checkBudget,
   classifyCommand,
   createSignedRequestHeaders,
+  evaluateEntitlementAccess,
+  getWorkspaceDefaults,
+  resolveBillingSummary,
+  resolveWorkspaceEntitlements,
   requiresAllowlistEgress,
   verifySignedRequest,
 } from "./index";
@@ -101,6 +105,96 @@ describe("security policy helpers", () => {
       settledTokens: 50,
     });
     expect(budget.allowed).toBe(false);
+  });
+
+  it("resolves beta BYOK entitlements and operator-beta billing defaults", () => {
+    const workspace = {
+      ...getWorkspaceDefaults("beta_byok"),
+      status: "active" as const,
+    };
+
+    expect(resolveWorkspaceEntitlements(workspace)).toMatchObject({
+      allowBuilds: true,
+      allowByok: true,
+      allowManagedProviders: false,
+      billingLane: "operator_beta",
+      planId: "beta_byok",
+    });
+
+    expect(resolveBillingSummary({ managedCreditForecastCents: 950, workspace })).toMatchObject({
+      billingStatus: "beta",
+      managedCreditState: "included",
+    });
+  });
+
+  it("requires BYOK on beta BYOK workspaces when the live path is platform-managed", () => {
+    const decision = evaluateEntitlementAccess({
+      action: "chat",
+      credentialSource: "environment_managed",
+      managedCreditForecastCents: 100,
+      workspace: {
+        ...getWorkspaceDefaults("beta_byok"),
+        status: "active",
+      },
+    });
+
+    expect(decision).toMatchObject({
+      allowed: false,
+      code: "byok_required",
+    });
+  });
+
+  it("blocks managed-provider work when credits are exhausted", () => {
+    const decision = evaluateEntitlementAccess({
+      action: "chat",
+      credentialSource: "environment_managed",
+      managedCreditForecastCents: 50,
+      workspace: {
+        ...getWorkspaceDefaults("pilot_managed"),
+        managedCreditBalanceCents: 10,
+        status: "active",
+      },
+    });
+
+    expect(decision).toMatchObject({
+      allowed: false,
+      code: "managed_credits_exhausted",
+    });
+  });
+
+  it("blocks new work when billing is restricted", () => {
+    const decision = evaluateEntitlementAccess({
+      action: "chat",
+      credentialSource: "workspace_byok",
+      managedCreditForecastCents: 50,
+      workspace: {
+        ...getWorkspaceDefaults("team_managed"),
+        billingStatus: "restricted",
+        status: "active",
+      },
+    });
+
+    expect(decision).toMatchObject({
+      allowed: false,
+      code: "billing_restricted",
+    });
+  });
+
+  it("allows BYOK chat even when managed credits are empty", () => {
+    const decision = evaluateEntitlementAccess({
+      action: "chat",
+      credentialSource: "workspace_byok",
+      managedCreditForecastCents: 500,
+      workspace: {
+        ...getWorkspaceDefaults("beta_byok"),
+        managedCreditBalanceCents: 0,
+        status: "active",
+      },
+    });
+
+    expect(decision).toMatchObject({
+      allowed: true,
+    });
   });
 
   it("signs and verifies internal execution requests", () => {

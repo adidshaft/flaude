@@ -30,13 +30,16 @@ import {
 } from "@flaude/runtime";
 import { startWorkerLoop } from "@flaude/orchestrator";
 import {
+  PLAN_CATALOG,
   calculateRiskScore,
   checkBudget,
   classifyCommand,
   decryptSecret,
+  evaluateEntitlementAccess,
   encryptSecret,
   hashPassword,
   redactSensitiveText,
+  resolveBillingSummary,
   verifyPassword,
 } from "@flaude/security";
 import { createArtifactStore } from "@flaude/storage";
@@ -756,13 +759,67 @@ export async function buildServer(configInput?: AppConfig) {
     }
   }
 
+  function applyWorkspacePlanToProviderReadiness(
+    readiness: ReturnType<typeof getProviderReadiness>,
+    workspace: NonNullable<Awaited<ReturnType<FlaudeStore["getWorkspaceById"]>>>,
+  ) {
+    const billing = resolveBillingSummary({
+      managedCreditForecastCents: 0,
+      workspace,
+    });
+
+    if (
+      !billing.entitlements.allowManagedProviders &&
+      !readiness.workspaceByokAvailable &&
+      readiness.environmentManagedAvailable
+    ) {
+      return {
+        ...readiness,
+        available: false,
+        liveCallable: false,
+        reasonCode: "plan_requires_byok" as const,
+        requestPath: "disabled" as const,
+        summary: "This workspace plan requires a workspace BYOK credential for live provider traffic.",
+      };
+    }
+
+    return readiness;
+  }
+
+  function throwEntitlementFailure(
+    request: FastifyRequest,
+    decision: Exclude<ReturnType<typeof evaluateEntitlementAccess>, { allowed: true }>,
+  ) {
+    const statusCode =
+      decision.code === "billing_restricted" ? 403 : 402;
+    const errorCode =
+      decision.code === "billing_restricted"
+        ? "billing_restricted"
+        : decision.code === "byok_required"
+          ? "workspace_byok_required"
+          : decision.code === "managed_credits_exhausted"
+            ? "managed_credits_exhausted"
+            : "plan_upgrade_required";
+
+    throwApiError(request, statusCode, errorCode, decision.message, {
+      billing: decision.billing,
+      entitlements: decision.entitlements,
+    });
+  }
+
   async function ensureProviderReadyForWorkspace(
     request: FastifyRequest,
     workspaceId: string,
     providerId: ProviderId,
     modelId: string,
   ) {
-    const workspaceProviderPresence = await getWorkspaceProviderPresence(workspaceId);
+    const [workspace, workspaceProviderPresence] = await Promise.all([
+      store.getWorkspaceById(workspaceId),
+      getWorkspaceProviderPresence(workspaceId),
+    ]);
+    if (!workspace) {
+      throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
     const workspaceProviderKey = workspaceProviderPresence.has(providerId) ? "workspace-provider-key-configured" : null;
     const catalogEntry = getModelCatalog(config.providerConfig, {
       workspaceProviderKey,
@@ -775,9 +832,12 @@ export async function buildServer(configInput?: AppConfig) {
       });
     }
 
-    const readiness = getProviderReadiness(providerId, config.providerConfig, {
-      workspaceProviderKey,
-    });
+    const readiness = applyWorkspacePlanToProviderReadiness(
+      getProviderReadiness(providerId, config.providerConfig, {
+        workspaceProviderKey,
+      }),
+      workspace,
+    );
     if (!readiness.available) {
       throwApiError(
         request,
@@ -1116,6 +1176,7 @@ export async function buildServer(configInput?: AppConfig) {
     if (!summary) {
       return {
         forecastCostCents: 0,
+        managedCreditForecastCents: 0,
         forecastTokens: 0,
       };
     }
@@ -1131,6 +1192,7 @@ export async function buildServer(configInput?: AppConfig) {
 
     return {
       forecastCostCents: summary.settledCostCents + pendingEstimatedCostCents,
+      managedCreditForecastCents: summary.managedCreditCommittedCents,
       forecastTokens: summary.settledTokens + pendingEstimatedTokens,
     };
   }
@@ -1444,20 +1506,32 @@ export async function buildServer(configInput?: AppConfig) {
 
   app.get("/v1/catalog/providers", async (request) => {
     const workspaceId = getQueryParam(request, "workspaceId", null);
+    let workspace: Awaited<ReturnType<FlaudeStore["getWorkspaceById"]>> | null = null;
     let workspaceProviderPresence: Set<ProviderId> | null = null;
     if (workspaceId) {
       await authenticate(request);
       await requireWorkspace(request, workspaceId);
-      workspaceProviderPresence = await getWorkspaceProviderPresence(workspaceId);
+      [workspace, workspaceProviderPresence] = await Promise.all([
+        store.getWorkspaceById(workspaceId),
+        getWorkspaceProviderPresence(workspaceId),
+      ]);
     }
 
     return {
       runtimeMode: getRuntimeMode(config.providerConfig),
       providers: getModelCatalog(config.providerConfig).map((model) => {
-        const readiness = getProviderReadiness(model.providerId, config.providerConfig, {
-          workspaceProviderKey:
-            workspaceProviderPresence?.has(model.providerId) ? "workspace-provider-key-configured" : null,
-        });
+        const readiness = workspace
+          ? applyWorkspacePlanToProviderReadiness(
+              getProviderReadiness(model.providerId, config.providerConfig, {
+                workspaceProviderKey:
+                  workspaceProviderPresence?.has(model.providerId) ? "workspace-provider-key-configured" : null,
+              }),
+              workspace,
+            )
+          : getProviderReadiness(model.providerId, config.providerConfig, {
+              workspaceProviderKey:
+                workspaceProviderPresence?.has(model.providerId) ? "workspace-provider-key-configured" : null,
+            });
 
         return {
           ...model,
@@ -1661,8 +1735,18 @@ export async function buildServer(configInput?: AppConfig) {
     const modelId = String(body.modelId);
     const conversationMode =
       (body as Record<string, unknown>).conversationMode === "fast" ? "fast" : "planning";
-    await requireWorkspace(request, workspaceId);
-    await ensureProviderReadyForWorkspace(request, workspaceId, providerId, modelId);
+    const { workspace } = await requireWorkspace(request, workspaceId);
+    const { readiness } = await ensureProviderReadyForWorkspace(request, workspaceId, providerId, modelId);
+    const usageSummary = await store.getUsageSummary(workspaceId);
+    const entitlement = evaluateEntitlementAccess({
+      action: "chat",
+      credentialSource: readiness.credentialSource,
+      managedCreditForecastCents: getUsageForecast(usageSummary).managedCreditForecastCents,
+      workspace,
+    });
+    if (!entitlement.allowed) {
+      throwEntitlementFailure(request, entitlement);
+    }
 
     const response = await withIdempotency(
       request,
@@ -1690,7 +1774,7 @@ export async function buildServer(configInput?: AppConfig) {
       throwApiError(request, 404, "chat_not_found", "Chat session does not exist.");
     }
 
-    await requireWorkspace(request, chatSession.workspaceId);
+    const { workspace } = await requireWorkspace(request, chatSession.workspaceId);
     const body = parseBody(request.body, {});
     const nextProviderId =
       typeof (body as Record<string, unknown>).providerId === "string"
@@ -1715,7 +1799,17 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     if (changingModel) {
-      await ensureProviderReadyForWorkspace(request, chatSession.workspaceId, nextProviderId, nextModelId);
+      const { readiness } = await ensureProviderReadyForWorkspace(request, chatSession.workspaceId, nextProviderId, nextModelId);
+      const usageSummary = await store.getUsageSummary(chatSession.workspaceId);
+      const entitlement = evaluateEntitlementAccess({
+        action: "chat",
+        credentialSource: readiness.credentialSource,
+        managedCreditForecastCents: getUsageForecast(usageSummary).managedCreditForecastCents,
+        workspace,
+      });
+      if (!entitlement.allowed) {
+        throwEntitlementFailure(request, entitlement);
+      }
     }
 
     const updatedChatSession = await store.updateChatSession(chatSession.id, {
@@ -1750,7 +1844,12 @@ export async function buildServer(configInput?: AppConfig) {
     }
 
     const { workspace } = await requireWorkspace(request, chatSession.workspaceId);
-    await ensureProviderReadyForWorkspace(request, workspace.id, chatSession.providerId, chatSession.modelId);
+    const { readiness } = await ensureProviderReadyForWorkspace(
+      request,
+      workspace.id,
+      chatSession.providerId,
+      chatSession.modelId,
+    );
     const body = parseBody(request.body, { content: "content" });
     const content = String(body.content);
 
@@ -1779,6 +1878,17 @@ export async function buildServer(configInput?: AppConfig) {
         }
 
         const { forecastCostCents, forecastTokens } = getUsageForecast(usageSummary);
+        const entitlement = evaluateEntitlementAccess({
+          action: "chat",
+          credentialSource: readiness.credentialSource,
+          managedCreditForecastCents:
+            getUsageForecast(usageSummary).managedCreditForecastCents +
+            (readiness.credentialSource === "environment_managed" ? estimate.estimatedCostCents : 0),
+          workspace,
+        });
+        if (!entitlement.allowed) {
+          throwEntitlementFailure(request, entitlement);
+        }
 
         const budget = checkBudget({
           dailyBudgetCents: usageSummary.dailyBudgetCents,
@@ -1840,6 +1950,7 @@ export async function buildServer(configInput?: AppConfig) {
           metadata: {
             billingBasis: estimate.billingBasis,
             conversationMode: chatSession.conversationMode,
+            credentialSource: readiness.credentialSource,
             estimateConfidence: estimate.estimate.confidence,
             estimatedInputTokens: estimate.estimate.estimatedInputTokens,
             estimatedOutputTokens: estimate.estimate.estimatedOutputTokens,
@@ -2689,10 +2800,20 @@ export async function buildServer(configInput?: AppConfig) {
     await authenticate(request);
     const workspaceId = getQueryParam(request, "workspaceId");
     await requireWorkspace(request, workspaceId);
-    const entries = await store.listUsageEntries(workspaceId, 50);
-    const summary = await store.getUsageSummary(workspaceId);
+    const [entries, summary, workspace] = await Promise.all([
+      store.listUsageEntries(workspaceId, 50),
+      store.getUsageSummary(workspaceId),
+      store.getWorkspaceById(workspaceId),
+    ]);
+    if (!workspace) {
+      throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
     return {
       ...buildUsageView(entries, summary),
+      billing: resolveBillingSummary({
+        managedCreditForecastCents: getUsageForecast(summary).managedCreditForecastCents,
+        workspace,
+      }),
     };
   });
 
@@ -3003,11 +3124,12 @@ export async function buildServer(configInput?: AppConfig) {
   app.get("/v1/admin/workspaces/:id", async (request) => {
     const workspaceId = getRouteParam(request, "id");
     await requireWorkspaceAdmin(request, workspaceId);
-    const [workspace, usageSummary, jobs, riskEvents] = await Promise.all([
+    const [workspace, usageSummary, jobs, riskEvents, recentBillingEvents] = await Promise.all([
       store.getWorkspaceById(workspaceId),
       store.getUsageSummary(workspaceId),
       store.listJobs(workspaceId),
       store.listRiskEvents(workspaceId),
+      store.listWorkspaceBillingEvents(workspaceId, 10),
     ]);
 
     if (!workspace) {
@@ -3016,7 +3138,12 @@ export async function buildServer(configInput?: AppConfig) {
 
     return {
       activeJobCount: jobs.filter((job) => ["queued", "running", "canceling", "awaiting_input"].includes(job.status)).length,
+      billing: resolveBillingSummary({
+        managedCreditForecastCents: getUsageForecast(usageSummary).managedCreditForecastCents,
+        workspace,
+      }),
       recentJobs: jobs.slice(0, 10).map((job) => toApiJob(job)),
+      recentBillingEvents,
       recentRiskEvents: riskEvents.slice(0, 10),
       usageSummary,
       workspace,
@@ -3044,6 +3171,35 @@ export async function buildServer(configInput?: AppConfig) {
       typeof body.status === "string" && (body.status === "active" || body.status === "suspended")
         ? body.status
         : null;
+    const billingStatusCandidate =
+      typeof body.billingStatus === "string" &&
+      (body.billingStatus === "beta" ||
+        body.billingStatus === "active" ||
+        body.billingStatus === "past_due" ||
+        body.billingStatus === "restricted")
+        ? body.billingStatus
+        : null;
+    const planCandidate =
+      typeof body.planId === "string" && body.planId in PLAN_CATALOG
+        ? (body.planId as keyof typeof PLAN_CATALOG)
+        : null;
+    const creditBalanceCandidate =
+      typeof body.managedCreditBalanceCents === "number" || typeof body.managedCreditBalanceCents === "string"
+        ? Number(body.managedCreditBalanceCents)
+        : null;
+    const creditDeltaCandidate =
+      typeof body.managedCreditDeltaCents === "number" || typeof body.managedCreditDeltaCents === "string"
+        ? Number(body.managedCreditDeltaCents)
+        : null;
+    const lowCreditWarningCandidate =
+      typeof body.lowCreditWarningCents === "number" || typeof body.lowCreditWarningCents === "string"
+        ? Number(body.lowCreditWarningCents)
+        : null;
+    const currentWorkspace = await store.getWorkspaceById(workspaceId);
+
+    if (!currentWorkspace) {
+      throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
 
     if (
       budgetCandidate !== null &&
@@ -3059,13 +3215,116 @@ export async function buildServer(configInput?: AppConfig) {
       throwApiError(request, 400, "workspace_token_limit_invalid", "Daily token limit must be an integer >= 1000.");
     }
 
+    if (body.billingStatus !== undefined && billingStatusCandidate === null) {
+      throwApiError(
+        request,
+        400,
+        "workspace_billing_status_invalid",
+        "Billing status must be beta, active, past_due, or restricted.",
+      );
+    }
+
+    if (body.planId !== undefined && planCandidate === null) {
+      throwApiError(
+        request,
+        400,
+        "workspace_plan_invalid",
+        "Plan must be one of beta_byok, pilot_managed, team_managed, or enterprise.",
+      );
+    }
+
+    if (
+      creditBalanceCandidate !== null &&
+      (!Number.isFinite(creditBalanceCandidate) || creditBalanceCandidate < 0 || !Number.isInteger(creditBalanceCandidate))
+    ) {
+      throwApiError(request, 400, "workspace_credit_balance_invalid", "Managed credit balance must be a non-negative integer.");
+    }
+
+    if (
+      creditDeltaCandidate !== null &&
+      (!Number.isFinite(creditDeltaCandidate) || !Number.isInteger(creditDeltaCandidate))
+    ) {
+      throwApiError(request, 400, "workspace_credit_delta_invalid", "Managed credit delta must be an integer.");
+    }
+
+    if (
+      lowCreditWarningCandidate !== null &&
+      (!Number.isFinite(lowCreditWarningCandidate) || lowCreditWarningCandidate < 0 || !Number.isInteger(lowCreditWarningCandidate))
+    ) {
+      throwApiError(
+        request,
+        400,
+        "workspace_low_credit_warning_invalid",
+        "Low-credit warning must be a non-negative integer.",
+      );
+    }
+
+    const nextManagedCreditBalanceCents =
+      creditBalanceCandidate !== null
+        ? creditBalanceCandidate
+        : creditDeltaCandidate !== null
+          ? currentWorkspace.managedCreditBalanceCents + creditDeltaCandidate
+          : null;
+
+    if (nextManagedCreditBalanceCents !== null && nextManagedCreditBalanceCents < 0) {
+      throwApiError(request, 400, "workspace_credit_balance_invalid", "Managed credit balance cannot go below zero.");
+    }
+
     let workspace = await store.updateWorkspaceLimits(workspaceId, {
+      billingStatus: billingStatusCandidate ?? undefined,
       dailyBudgetCents: budgetCandidate ?? undefined,
       dailyTokenLimit: tokenCandidate ?? undefined,
+      lowCreditWarningCents: lowCreditWarningCandidate ?? undefined,
+      managedCreditBalanceCents: nextManagedCreditBalanceCents ?? undefined,
+      planId: planCandidate ?? undefined,
     });
 
     if (!workspace) {
       throwApiError(request, 404, "workspace_not_found", "Workspace does not exist.");
+    }
+
+    if (planCandidate && planCandidate !== currentWorkspace.planId) {
+      await store.createWorkspaceBillingEvent({
+        balanceAfterCents: workspace.managedCreditBalanceCents,
+        eventType: "plan_changed",
+        fromValue: currentWorkspace.planId,
+        metadata: {
+          requestId: request.id,
+        },
+        toValue: workspace.planId,
+        userId: auth.user.id,
+        workspaceId,
+      });
+    }
+
+    if (billingStatusCandidate && billingStatusCandidate !== currentWorkspace.billingStatus) {
+      await store.createWorkspaceBillingEvent({
+        balanceAfterCents: workspace.managedCreditBalanceCents,
+        eventType: "status_changed",
+        fromValue: currentWorkspace.billingStatus,
+        metadata: {
+          requestId: request.id,
+        },
+        toValue: workspace.billingStatus,
+        userId: auth.user.id,
+        workspaceId,
+      });
+    }
+
+    if (
+      nextManagedCreditBalanceCents !== null &&
+      nextManagedCreditBalanceCents !== currentWorkspace.managedCreditBalanceCents
+    ) {
+      await store.createWorkspaceBillingEvent({
+        balanceAfterCents: workspace.managedCreditBalanceCents,
+        deltaCents: workspace.managedCreditBalanceCents - currentWorkspace.managedCreditBalanceCents,
+        eventType: "credit_adjusted",
+        metadata: {
+          requestId: request.id,
+        },
+        userId: auth.user.id,
+        workspaceId,
+      });
     }
 
     if (statusCandidate && statusCandidate !== workspace.status) {
@@ -3126,16 +3385,25 @@ export async function buildServer(configInput?: AppConfig) {
       entityType: "workspace",
       entityId: workspaceId,
       payload: {
+        billingStatus: workspace.billingStatus,
         dailyBudgetCents: workspace.dailyBudgetCents,
         dailyTokenLimit: workspace.dailyTokenLimit,
+        managedCreditBalanceCents: workspace.managedCreditBalanceCents,
         path: "/(tabs)/more",
+        planId: workspace.planId,
         screen: "more",
         status: workspace.status,
         workspaceId,
       },
     });
 
-    return { workspace };
+    return {
+      billing: resolveBillingSummary({
+        managedCreditForecastCents: getUsageForecast(await store.getUsageSummary(workspaceId)).managedCreditForecastCents,
+        workspace,
+      }),
+      workspace,
+    };
   });
 
   app.post("/v1/admin/workspaces/:id/suspend", async (request) => {
@@ -3311,8 +3579,11 @@ export async function buildServer(configInput?: AppConfig) {
       input.body,
       async () => {
         const correlationId = input.correlationId ?? createCorrelationId();
-        const usageSummary = await store.getUsageSummary(input.workspaceId);
-        if (!usageSummary) {
+        const [usageSummary, workspace] = await Promise.all([
+          store.getUsageSummary(input.workspaceId),
+          store.getWorkspaceById(input.workspaceId),
+        ]);
+        if (!usageSummary || !workspace) {
           throwApiError(input.request, 500, "usage_missing", "Usage summary could not be computed.");
         }
 
@@ -3354,7 +3625,20 @@ export async function buildServer(configInput?: AppConfig) {
             : input.type === "build"
               ? estimateBuildUsage(projectFiles)
               : estimateDeployUsage(projectFiles);
-        const { forecastCostCents, forecastTokens } = getUsageForecast(usageSummary);
+        const { forecastCostCents, forecastTokens, managedCreditForecastCents } = getUsageForecast(usageSummary);
+        const entitlement = evaluateEntitlementAccess({
+          action:
+            input.type === "sandbox_command"
+              ? "run"
+              : input.type === "build"
+                ? "build"
+                : "deploy",
+          managedCreditForecastCents,
+          workspace,
+        });
+        if (!entitlement.allowed) {
+          throwEntitlementFailure(input.request, entitlement);
+        }
 
         const budget = checkBudget({
           dailyBudgetCents: usageSummary.dailyBudgetCents,

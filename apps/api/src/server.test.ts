@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { encryptSecret } from "@flaude/security";
 import { authHeader, closeTestServer, createTestServer, waitFor } from "./test-helpers";
+
+const TEST_JWT_SECRET = "test-secret-123456789";
 
 describe("Flaude API", () => {
   it("reports session posture and revokes it on logout", async () => {
@@ -357,6 +360,314 @@ describe("Flaude API", () => {
       error: {
         code: "terminal_session_busy",
       },
+    });
+  });
+
+  it("requires workspace BYOK on the beta BYOK plan before using a platform-managed live provider", async () => {
+    const app = await createTestServer({
+      providerConfig: {
+        anthropicApiKey: undefined,
+        forceMock: false,
+        googleApiKey: undefined,
+        liveProviderAllowlist: ["openai"],
+        openaiApiKey: "env-openai-key",
+      },
+    });
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_beta_byok_gate",
+        email: "beta-byok@example.com",
+        name: "Beta BYOK",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+
+    const response = await app.inject({
+      headers: {
+        ...authHeader(registerBody.tokens.accessToken),
+        "idempotency-key": "chat-session-byok-required",
+      },
+      method: "POST",
+      payload: {
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+        title: "Managed attempt",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/chat/sessions",
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      error: {
+        code: "provider_unavailable",
+        details: {
+          readiness: {
+            reasonCode: "plan_requires_byok",
+          },
+        },
+      },
+    });
+  });
+
+  it("allows BYOK live provider work on the beta BYOK plan without managed credits", async () => {
+    const app = await createTestServer({
+      providerConfig: {
+        anthropicApiKey: undefined,
+        forceMock: false,
+        googleApiKey: undefined,
+        liveProviderAllowlist: ["openai"],
+        openaiApiKey: undefined,
+      },
+    });
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_beta_byok_live",
+        email: "beta-byok-live@example.com",
+        name: "Beta BYOK Live",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+      user: { id: string };
+    };
+
+    const store = (
+      app as unknown as {
+        store: {
+          saveProviderKey: (input: {
+            label: string;
+            providerId: "openai";
+            secretCiphertext: string;
+            secretHint: string;
+            userId: string;
+            workspaceId: string;
+          }) => Promise<void>;
+        };
+      }
+    ).store;
+    await store.saveProviderKey({
+      label: "Workspace OpenAI",
+      providerId: "openai",
+      secretCiphertext: encryptSecret("workspace-openai-key", TEST_JWT_SECRET),
+      secretHint: "***-key",
+      userId: registerBody.user.id,
+      workspaceId: registerBody.currentWorkspaceId,
+    });
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-session-byok-ok",
+      },
+      method: "POST",
+      payload: {
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+        title: "BYOK thread",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/chat/sessions",
+    });
+    expect(createSessionResponse.statusCode).toBe(200);
+    const chatSessionId = (createSessionResponse.json() as { chatSession: { id: string } }).chatSession.id;
+
+    const messageResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-message-byok-ok",
+      },
+      method: "POST",
+      payload: {
+        content: "Review this architecture briefly.",
+      },
+      url: `/v1/chat/sessions/${chatSessionId}/messages`,
+    });
+
+    expect(messageResponse.statusCode).toBe(200);
+  });
+
+  it("blocks platform-managed chat when managed credits are exhausted", async () => {
+    const app = await createTestServer({
+      providerConfig: {
+        anthropicApiKey: undefined,
+        forceMock: false,
+        googleApiKey: undefined,
+        liveProviderAllowlist: ["openai"],
+        openaiApiKey: "env-openai-key",
+      },
+    });
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_managed_credit_block",
+        email: "managed-credit@example.com",
+        name: "Managed Credit Block",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+
+    const store = (
+      app as unknown as {
+        store: {
+          updateWorkspaceLimits: (
+            workspaceId: string,
+            input: {
+              billingStatus?: "beta" | "active" | "past_due" | "restricted";
+              managedCreditBalanceCents?: number;
+              planId?: "beta_byok" | "pilot_managed" | "team_managed" | "enterprise";
+            },
+          ) => Promise<unknown>;
+        };
+      }
+    ).store;
+    await store.updateWorkspaceLimits(registerBody.currentWorkspaceId, {
+      billingStatus: "active",
+      managedCreditBalanceCents: 1,
+      planId: "pilot_managed",
+    });
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-session-managed-credit",
+      },
+      method: "POST",
+      payload: {
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+        title: "Managed thread",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/chat/sessions",
+    });
+    expect(createSessionResponse.statusCode).toBe(200);
+    const chatSessionId = (createSessionResponse.json() as { chatSession: { id: string } }).chatSession.id;
+
+    const messageResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-message-managed-credit",
+      },
+      method: "POST",
+      payload: {
+        content: "Give me a detailed plan for the rollout.",
+      },
+      url: `/v1/chat/sessions/${chatSessionId}/messages`,
+    });
+
+    expect(messageResponse.statusCode).toBe(402);
+    expect(messageResponse.json()).toMatchObject({
+      error: {
+        code: "managed_credits_exhausted",
+      },
+    });
+  });
+
+  it("persists admin billing changes and returns recent billing events", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_admin_billing",
+        email: "admin-billing@example.com",
+        name: "Admin Billing",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const updateResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "workspace-billing-update-1",
+      },
+      method: "PATCH",
+      payload: {
+        billingStatus: "active",
+        managedCreditBalanceCents: 4200,
+        planId: "pilot_managed",
+      },
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}`,
+    });
+
+    expect(updateResponse.statusCode).toBe(200);
+    expect(updateResponse.json()).toMatchObject({
+      billing: {
+        billingStatus: "active",
+        entitlements: {
+          planId: "pilot_managed",
+        },
+        managedCreditBalanceCents: 4200,
+      },
+      workspace: {
+        billingStatus: "active",
+        managedCreditBalanceCents: 4200,
+        planId: "pilot_managed",
+      },
+    });
+
+    const adminWorkspaceResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/admin/workspaces/${registerBody.currentWorkspaceId}`,
+    });
+
+    expect(adminWorkspaceResponse.statusCode).toBe(200);
+    expect(adminWorkspaceResponse.json()).toMatchObject({
+      billing: {
+        billingStatus: "active",
+        entitlements: {
+          planId: "pilot_managed",
+        },
+      },
+      recentBillingEvents: expect.arrayContaining([
+        expect.objectContaining({
+          eventType: "plan_changed",
+        }),
+        expect.objectContaining({
+          eventType: "status_changed",
+        }),
+        expect.objectContaining({
+          eventType: "credit_adjusted",
+        }),
+      ]),
     });
   });
 

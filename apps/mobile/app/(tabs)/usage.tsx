@@ -24,6 +24,13 @@ import { getFreshnessState, getSurfaceErrorSummary } from "../../src/lib/surface
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import {
   buildUsageHeadline,
+  getBillingAccessLabel,
+  getBillingCreditLabel,
+  getBillingLaneLabel,
+  getBillingLaunchLabel,
+  getBillingStatusLabel,
+  getBillingSummaryTone,
+  getBillingUpgradeLabel,
   buildUsageSettlementSummary,
   calculateUsageProgress,
   describeUsageSettlement,
@@ -253,6 +260,40 @@ export default function UsageScreen() {
                 value={formatCurrencyCents(data?.reconciliation.costDriftCents ?? 0)}
               />
             </MetricGrid>
+          </Card>
+
+          <Card compact>
+            <InlineRow>
+              <Pill tone={getBillingSummaryTone(data?.billing ?? null)}>
+                {data?.billing?.entitlements.planLabel ?? "Billing"}
+              </Pill>
+              <Pill tone="neutral">{getBillingLaneLabel(data?.billing ?? null)}</Pill>
+              <Pill tone={getBillingSummaryTone(data?.billing ?? null)}>
+                {getBillingStatusLabel(data?.billing ?? null)}
+              </Pill>
+            </InlineRow>
+            <InlineRow>
+              <Pill
+                tone={
+                  data?.billing?.entitlements.launchStage === "gated"
+                    ? "warning"
+                    : data?.billing?.entitlements.launchStage === "beta"
+                      ? "primary"
+                      : "success"
+                }
+              >
+                {getBillingLaunchLabel(data?.billing ?? null)}
+              </Pill>
+              <Pill tone={data?.billing?.entitlements.allowManagedProviders ? "success" : "warning"}>
+                {getBillingAccessLabel(data?.billing ?? null)}
+              </Pill>
+              <Pill tone="neutral">
+                {getBillingUpgradeLabel(data?.billing ?? null)}
+              </Pill>
+            </InlineRow>
+            <Heading level={3}>Plan and billing posture</Heading>
+            <Muted>{getBillingCreditLabel(data?.billing ?? null)}</Muted>
+            <Muted>{data?.billing?.planNotice ?? "Plan posture appears with workspace billing data."}</Muted>
           </Card>
 
           <Card compact>

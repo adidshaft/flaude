@@ -1136,6 +1136,73 @@ describe("@flaude/db usage aggregation", () => {
       await store.close();
     }
   });
+
+  it("tracks managed-credit committed usage separately from BYOK chat usage", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-usage-billing-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const user = await store.registerUser({
+        email: "billing-usage@example.com",
+        name: "Billing Usage",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        managedCreditBalanceCents: 5000,
+        name: "Billing Workspace",
+        ownerUserId: user.id,
+        planId: "pilot_managed",
+      });
+
+      const pendingManaged = await store.createUsageEntry({
+        category: "chat",
+        estimateCostCents: 100,
+        estimateTokens: 400,
+        metadata: {
+          credentialSource: "environment_managed",
+        },
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+      const settledManaged = await store.createUsageEntry({
+        category: "chat",
+        estimateCostCents: 80,
+        estimateTokens: 320,
+        metadata: {
+          credentialSource: "environment_managed",
+        },
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+      await store.settleUsageEntry(settledManaged.id, 320, 75, "settled", {
+        credentialSource: "environment_managed",
+        settlementSource: "provider_reported",
+      });
+      await store.createUsageEntry({
+        category: "chat",
+        estimateCostCents: 50,
+        estimateTokens: 200,
+        metadata: {
+          credentialSource: "workspace_byok",
+        },
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+
+      const summary = await store.getUsageSummary(workspace.id);
+
+      expect(summary).toMatchObject({
+        billingStatus: "active",
+        managedCreditBalanceCents: 5000,
+        managedCreditCommittedCents: 175,
+        planId: "pilot_managed",
+      });
+      expect(pendingManaged.id).toContain("usage_");
+    } finally {
+      await store.close();
+    }
+  });
 });
 
 describe("@flaude/db event streams", () => {

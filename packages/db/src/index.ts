@@ -35,7 +35,7 @@ import type {
   Workspace,
   WorkspaceStatus,
 } from "@flaude/contracts";
-import { defaultWorkspaceLimits, hashToken } from "@flaude/security";
+import { defaultWorkspaceLimits, getWorkspaceDefaults, hashToken } from "@flaude/security";
 
 type JsonRecord = Record<string, unknown>;
 type QueryResult<Row> = { rows: Row[] };
@@ -91,6 +91,19 @@ type ProviderKeyRecord = {
   secretHint: string;
   createdAt: string;
   updatedAt: string;
+};
+
+type WorkspaceBillingEventRecord = {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  eventType: "credit_adjusted" | "plan_changed" | "status_changed";
+  balanceAfterCents: number;
+  deltaCents: number | null;
+  fromValue: string | null;
+  toValue: string | null;
+  metadata: JsonRecord;
+  createdAt: string;
 };
 
 type NotificationDeviceRecord = {
@@ -181,8 +194,12 @@ export type BeginIdempotencyResult =
 type CreateWorkspaceInput = {
   name: string;
   ownerUserId: string;
+  billingStatus?: Workspace["billingStatus"];
   dailyBudgetCents?: number;
   dailyTokenLimit?: number;
+  lowCreditWarningCents?: number;
+  managedCreditBalanceCents?: number;
+  planId?: Workspace["planId"];
 };
 
 type CreateProjectInput = {
@@ -670,10 +687,19 @@ export class FlaudeStore {
         id text primary key,
         name text not null,
         status text not null,
+        plan_id text not null default 'beta_byok',
+        billing_status text not null default 'beta',
         daily_budget_cents integer not null,
         daily_token_limit integer not null,
+        managed_credit_balance_cents integer not null default 0,
+        low_credit_warning_cents integer not null default 300,
         created_at text not null
       );
+
+      alter table workspaces add column if not exists plan_id text not null default 'beta_byok';
+      alter table workspaces add column if not exists billing_status text not null default 'beta';
+      alter table workspaces add column if not exists managed_credit_balance_cents integer not null default 0;
+      alter table workspaces add column if not exists low_credit_warning_cents integer not null default 300;
 
       create table if not exists memberships (
         id text primary key,
@@ -918,6 +944,19 @@ export class FlaudeStore {
         created_at text not null,
         updated_at text not null,
         unique(workspace_id, provider_id)
+      );
+
+      create table if not exists workspace_billing_events (
+        id text primary key,
+        workspace_id text not null,
+        user_id text not null,
+        event_type text not null,
+        balance_after_cents integer not null,
+        delta_cents integer,
+        from_value text,
+        to_value text,
+        metadata jsonb not null default '{}'::jsonb,
+        created_at text not null
       );
 
       create table if not exists artifacts (
@@ -1223,8 +1262,12 @@ export class FlaudeStore {
       id: string;
       name: string;
       status: WorkspaceStatus;
+      plan_id: Workspace["planId"];
+      billing_status: Workspace["billingStatus"];
       daily_budget_cents: number;
       daily_token_limit: number;
+      managed_credit_balance_cents: number;
+      low_credit_warning_cents: number;
       created_at: string;
     }>(
       `select w.*
@@ -1240,24 +1283,36 @@ export class FlaudeStore {
 
   async createWorkspace(input: CreateWorkspaceInput) {
     const createdAt = nowIso();
+    const defaults = getWorkspaceDefaults(input.planId);
     const workspace: Workspace = {
       id: `workspace_${randomUUID()}`,
       name: input.name,
       status: "active",
-      dailyBudgetCents: input.dailyBudgetCents ?? defaultWorkspaceLimits.dailyBudgetCents,
-      dailyTokenLimit: input.dailyTokenLimit ?? defaultWorkspaceLimits.dailyTokenLimit,
+      planId: defaults.planId,
+      billingStatus: input.billingStatus ?? defaults.billingStatus,
+      dailyBudgetCents: input.dailyBudgetCents ?? defaults.dailyBudgetCents,
+      dailyTokenLimit: input.dailyTokenLimit ?? defaults.dailyTokenLimit,
+      managedCreditBalanceCents: input.managedCreditBalanceCents ?? defaults.managedCreditBalanceCents,
+      lowCreditWarningCents: input.lowCreditWarningCents ?? defaults.lowCreditWarningCents,
       createdAt,
     };
 
     await this.db.query(
-      `insert into workspaces (id, name, status, daily_budget_cents, daily_token_limit, created_at)
-       values ($1, $2, $3, $4, $5, $6)`,
+      `insert into workspaces (
+         id, name, status, plan_id, billing_status, daily_budget_cents, daily_token_limit,
+         managed_credit_balance_cents, low_credit_warning_cents, created_at
+       )
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         workspace.id,
         workspace.name,
         workspace.status,
+        workspace.planId,
+        workspace.billingStatus,
         workspace.dailyBudgetCents,
         workspace.dailyTokenLimit,
+        workspace.managedCreditBalanceCents,
+        workspace.lowCreditWarningCents,
         workspace.createdAt,
       ],
     );
@@ -1276,8 +1331,12 @@ export class FlaudeStore {
       id: string;
       name: string;
       status: WorkspaceStatus;
+      plan_id: Workspace["planId"];
+      billing_status: Workspace["billingStatus"];
       daily_budget_cents: number;
       daily_token_limit: number;
+      managed_credit_balance_cents: number;
+      low_credit_warning_cents: number;
       created_at: string;
     }>(`select * from workspaces where id = $1 limit 1`, [workspaceId]);
 
@@ -1305,8 +1364,12 @@ export class FlaudeStore {
   async updateWorkspaceLimits(
     workspaceId: string,
     input: {
+      billingStatus?: Workspace["billingStatus"];
       dailyBudgetCents?: number;
       dailyTokenLimit?: number;
+      lowCreditWarningCents?: number;
+      managedCreditBalanceCents?: number;
+      planId?: Workspace["planId"];
     },
   ) {
     const existing = await this.getWorkspaceById(workspaceId);
@@ -1316,13 +1379,21 @@ export class FlaudeStore {
 
     await this.db.query(
       `update workspaces
-         set daily_budget_cents = $2,
-             daily_token_limit = $3
+         set plan_id = $2,
+             billing_status = $3,
+             daily_budget_cents = $4,
+             daily_token_limit = $5,
+             managed_credit_balance_cents = $6,
+             low_credit_warning_cents = $7
        where id = $1`,
       [
         workspaceId,
+        input.planId ?? existing.planId,
+        input.billingStatus ?? existing.billingStatus,
         input.dailyBudgetCents ?? existing.dailyBudgetCents,
         input.dailyTokenLimit ?? existing.dailyTokenLimit,
+        input.managedCreditBalanceCents ?? existing.managedCreditBalanceCents,
+        input.lowCreditWarningCents ?? existing.lowCreditWarningCents,
       ],
     );
 
@@ -2504,6 +2575,7 @@ export class FlaudeStore {
     const end = `${day}T23:59:59.999Z`;
     const result = await this.db.query<{
       estimated_cost_cents: number;
+      managed_credit_committed_cents: number;
       pending_estimated_cost_cents: number;
       pending_estimated_tokens: number;
       settled_cost_cents: number;
@@ -2516,6 +2588,19 @@ export class FlaudeStore {
     }>(
       `select
          coalesce(sum(case when status = 'reversed' then 0 else estimate_cost_cents end), 0)::int as estimated_cost_cents,
+         coalesce(sum(
+           case
+             when status = 'settled'
+               and category = 'chat'
+               and coalesce(metadata->>'credentialSource', '') = 'environment_managed'
+             then actual_cost_cents
+             when status = 'estimated'
+               and category = 'chat'
+               and coalesce(metadata->>'credentialSource', '') = 'environment_managed'
+             then estimate_cost_cents
+             else 0
+           end
+         ), 0)::int as managed_credit_committed_cents,
          coalesce(sum(case when status = 'estimated' then estimate_cost_cents else 0 end), 0)::int as pending_estimated_cost_cents,
          coalesce(sum(actual_cost_cents), 0)::int as settled_cost_cents,
          coalesce(sum(case when status = 'settled' then estimate_cost_cents else 0 end), 0)::int as settled_estimate_cost_cents,
@@ -2537,6 +2622,7 @@ export class FlaudeStore {
 
     const row = result.rows[0] ?? {
       estimated_cost_cents: 0,
+      managed_credit_committed_cents: 0,
       pending_estimated_cost_cents: 0,
       pending_estimated_tokens: 0,
       settled_cost_cents: 0,
@@ -2552,8 +2638,13 @@ export class FlaudeStore {
       workspaceId,
       day,
       estimatedCostCents: row.estimated_cost_cents,
+      managedCreditBalanceCents: workspace.managedCreditBalanceCents,
+      managedCreditCommittedCents: row.managed_credit_committed_cents,
+      billingStatus: workspace.billingStatus,
+      lowCreditWarningCents: workspace.lowCreditWarningCents,
       pendingEstimatedCostCents: row.pending_estimated_cost_cents,
       pendingEstimatedTokens: row.pending_estimated_tokens,
+      planId: workspace.planId,
       pendingEntryCount: row.pending_entry_count,
       settledCostCents: row.settled_cost_cents,
       settledEntryCount: row.settled_entry_count,
@@ -3964,6 +4055,87 @@ export class FlaudeStore {
     return existing;
   }
 
+  async createWorkspaceBillingEvent(input: {
+    workspaceId: string;
+    userId: string;
+    eventType: WorkspaceBillingEventRecord["eventType"];
+    balanceAfterCents: number;
+    deltaCents?: number | null;
+    fromValue?: string | null;
+    toValue?: string | null;
+    metadata?: JsonRecord;
+  }) {
+    const event: WorkspaceBillingEventRecord = {
+      id: `billing_event_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      eventType: input.eventType,
+      balanceAfterCents: input.balanceAfterCents,
+      deltaCents: input.deltaCents ?? null,
+      fromValue: input.fromValue ?? null,
+      toValue: input.toValue ?? null,
+      metadata: input.metadata ?? {},
+      createdAt: nowIso(),
+    };
+
+    await this.db.query(
+      `insert into workspace_billing_events (
+        id, workspace_id, user_id, event_type, balance_after_cents, delta_cents, from_value, to_value, metadata, created_at
+      ) values (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10
+      )`,
+      [
+        event.id,
+        event.workspaceId,
+        event.userId,
+        event.eventType,
+        event.balanceAfterCents,
+        event.deltaCents,
+        event.fromValue,
+        event.toValue,
+        stringifyJson(event.metadata),
+        event.createdAt,
+      ],
+    );
+
+    return event;
+  }
+
+  async listWorkspaceBillingEvents(workspaceId: string, limit = 20) {
+    const result = await this.db.query<{
+      id: string;
+      workspace_id: string;
+      user_id: string;
+      event_type: WorkspaceBillingEventRecord["eventType"];
+      balance_after_cents: number;
+      delta_cents: number | null;
+      from_value: string | null;
+      to_value: string | null;
+      metadata: unknown;
+      created_at: string;
+    }>(
+      `select *
+         from workspace_billing_events
+        where workspace_id = $1
+        order by created_at desc
+        limit $2`,
+      [workspaceId, limit],
+    );
+
+    return result.rows.map((row) => ({
+      balanceAfterCents: row.balance_after_cents,
+      createdAt: row.created_at,
+      deltaCents: row.delta_cents,
+      eventType: row.event_type,
+      fromValue: row.from_value,
+      id: row.id,
+      metadata: parseJson(row.metadata, {}),
+      toValue: row.to_value,
+      userId: row.user_id,
+      workspaceId: row.workspace_id,
+    }));
+  }
+
   async getIdempotency(scope: string, key: string, requestHash: string) {
     const result = await this.db.query<{
       id: string;
@@ -4235,16 +4407,24 @@ export class FlaudeStore {
     id: string;
     name: string;
     status: WorkspaceStatus;
+    plan_id: Workspace["planId"];
+    billing_status: Workspace["billingStatus"];
     daily_budget_cents: number;
     daily_token_limit: number;
+    managed_credit_balance_cents: number;
+    low_credit_warning_cents: number;
     created_at: string;
   }): Workspace {
     return {
       id: row.id,
       name: row.name,
       status: row.status,
+      planId: row.plan_id,
+      billingStatus: row.billing_status,
       dailyBudgetCents: row.daily_budget_cents,
       dailyTokenLimit: row.daily_token_limit,
+      managedCreditBalanceCents: row.managed_credit_balance_cents,
+      lowCreditWarningCents: row.low_credit_warning_cents,
       createdAt: row.created_at,
     };
   }

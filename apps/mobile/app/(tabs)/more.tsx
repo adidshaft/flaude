@@ -188,6 +188,19 @@ function describeDeliveryStatus(status: string) {
   return "Delivery was confirmed by the provider.";
 }
 
+function parseRequiredWholeNumberField(label: string, value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new Error(`${label} is required before saving workspace controls.`);
+  }
+
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(`${label} must be a whole number.`);
+  }
+
+  return Number(trimmed);
+}
+
 export default function MoreScreen() {
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -211,6 +224,10 @@ export default function MoreScreen() {
   const [providerActionMessage, setProviderActionMessage] = useState<string | null>(null);
   const [workspaceBudgetCents, setWorkspaceBudgetCents] = useState("");
   const [workspaceTokenLimit, setWorkspaceTokenLimit] = useState("");
+  const [workspaceManagedCredits, setWorkspaceManagedCredits] = useState("");
+  const [workspaceLowCreditWarning, setWorkspaceLowCreditWarning] = useState("");
+  const [workspacePlanId, setWorkspacePlanId] = useState<"beta_byok" | "pilot_managed" | "team_managed" | "enterprise">("beta_byok");
+  const [workspaceBillingStatus, setWorkspaceBillingStatus] = useState<"beta" | "active" | "past_due" | "restricted">("beta");
   const [workspaceStatus, setWorkspaceStatus] = useState<"active" | "suspended">("active");
   const [stepUpMessage, setStepUpMessage] = useState<string | null>(null);
   const [adminMessage, setAdminMessage] = useState<string | null>(null);
@@ -330,6 +347,10 @@ export default function MoreScreen() {
 
     setWorkspaceBudgetCents(String(adminWorkspaceQuery.data.workspace.dailyBudgetCents));
     setWorkspaceTokenLimit(String(adminWorkspaceQuery.data.workspace.dailyTokenLimit));
+    setWorkspaceManagedCredits(String(adminWorkspaceQuery.data.workspace.managedCreditBalanceCents));
+    setWorkspaceLowCreditWarning(String(adminWorkspaceQuery.data.workspace.lowCreditWarningCents));
+    setWorkspacePlanId(adminWorkspaceQuery.data.workspace.planId);
+    setWorkspaceBillingStatus(adminWorkspaceQuery.data.workspace.billingStatus);
     setWorkspaceStatus(adminWorkspaceQuery.data.workspace.status);
   }, [adminWorkspaceQuery.data?.workspace]);
 
@@ -518,9 +539,18 @@ export default function MoreScreen() {
     setAdminMessage(null);
 
     try {
+      const dailyBudgetCents = parseRequiredWholeNumberField("Daily budget", workspaceBudgetCents);
+      const dailyTokenLimit = parseRequiredWholeNumberField("Daily token limit", workspaceTokenLimit);
+      const managedCreditBalanceCents = parseRequiredWholeNumberField("Managed credits", workspaceManagedCredits);
+      const lowCreditWarningCents = parseRequiredWholeNumberField("Low-credit warning", workspaceLowCreditWarning);
+
       await api.updateWorkspaceControls(workspaceId, {
-        dailyBudgetCents: Number(workspaceBudgetCents),
-        dailyTokenLimit: Number(workspaceTokenLimit),
+        billingStatus: workspaceBillingStatus,
+        dailyBudgetCents,
+        dailyTokenLimit,
+        lowCreditWarningCents,
+        managedCreditBalanceCents,
+        planId: workspacePlanId,
         status: workspaceStatus,
       });
       setAdminMessage("Workspace controls updated.");
@@ -940,9 +970,12 @@ export default function MoreScreen() {
           ) : adminWorkspaceQuery.data ? (
             <>
               <MetricGrid>
+                <MetricCard label="Plan" tone="primary" value={adminWorkspaceQuery.data.billing.entitlements.planLabel} />
                 <MetricCard label="Daily budget" tone="primary" value={formatMoney(adminWorkspaceQuery.data.workspace.dailyBudgetCents)} />
                 <MetricCard label="Daily tokens" tone="neutral" value={formatCompactNumber(adminWorkspaceQuery.data.workspace.dailyTokenLimit)} />
+                <MetricCard label="Credits" tone={adminWorkspaceQuery.data.billing.managedCreditState === "blocked" ? "danger" : adminWorkspaceQuery.data.billing.managedCreditState === "warning" ? "warning" : "success"} value={formatMoney(adminWorkspaceQuery.data.billing.managedCreditsRemainingCents)} />
               </MetricGrid>
+              <Muted>{adminWorkspaceQuery.data.billing.planNotice}</Muted>
               <ProgressBar
                 detail={`${formatMoney(adminWorkspaceQuery.data.usageSummary?.settledCostCents ?? 0)} settled so far`}
                 label="Budget posture"
@@ -954,10 +987,61 @@ export default function MoreScreen() {
                     : 0
                 }
               />
+              <Label>Plan</Label>
+              <InlineRow>
+                <ActionButton onPress={() => setWorkspacePlanId("beta_byok")} size="compact" tone={workspacePlanId === "beta_byok" ? "primary" : "secondary"}>
+                  Beta BYOK
+                </ActionButton>
+                <ActionButton onPress={() => setWorkspacePlanId("pilot_managed")} size="compact" tone={workspacePlanId === "pilot_managed" ? "primary" : "secondary"}>
+                  Pilot managed
+                </ActionButton>
+                <ActionButton onPress={() => setWorkspacePlanId("team_managed")} size="compact" tone={workspacePlanId === "team_managed" ? "primary" : "secondary"}>
+                  Team managed
+                </ActionButton>
+                <ActionButton onPress={() => setWorkspacePlanId("enterprise")} size="compact" tone={workspacePlanId === "enterprise" ? "primary" : "secondary"}>
+                  Enterprise hybrid
+                </ActionButton>
+              </InlineRow>
+              <Muted>Beta BYOK keeps live usage on workspace keys only. Pilot, Team, and Enterprise enable managed-provider access while preserving BYOK.</Muted>
               <Label>Daily budget (cents)</Label>
               <Field keyboardType="numeric" onChangeText={setWorkspaceBudgetCents} value={workspaceBudgetCents} />
               <Label>Daily token limit</Label>
               <Field keyboardType="numeric" onChangeText={setWorkspaceTokenLimit} value={workspaceTokenLimit} />
+              <Label>Managed credits (cents)</Label>
+              <Field keyboardType="numeric" onChangeText={setWorkspaceManagedCredits} value={workspaceManagedCredits} />
+              <Label>Low-credit warning (cents)</Label>
+              <Field keyboardType="numeric" onChangeText={setWorkspaceLowCreditWarning} value={workspaceLowCreditWarning} />
+              <InlineRow>
+                <ActionButton
+                  onPress={() => setWorkspaceBillingStatus("beta")}
+                  size="compact"
+                  tone={workspaceBillingStatus === "beta" ? "primary" : "secondary"}
+                >
+                  Billing beta
+                </ActionButton>
+                <ActionButton
+                  onPress={() => setWorkspaceBillingStatus("active")}
+                  size="compact"
+                  tone={workspaceBillingStatus === "active" ? "primary" : "secondary"}
+                >
+                  Billing active
+                </ActionButton>
+                <ActionButton
+                  onPress={() => setWorkspaceBillingStatus("past_due")}
+                  size="compact"
+                  tone={workspaceBillingStatus === "past_due" ? "danger" : "secondary"}
+                >
+                  Past due
+                </ActionButton>
+                <ActionButton
+                  onPress={() => setWorkspaceBillingStatus("restricted")}
+                  size="compact"
+                  tone={workspaceBillingStatus === "restricted" ? "danger" : "secondary"}
+                >
+                  Billing restricted
+                </ActionButton>
+              </InlineRow>
+              <Muted>Billing state controls payment posture. Workspace status controls whether the workspace is operationally active or suspended.</Muted>
               <InlineRow>
                 <ActionButton
                   onPress={() => setWorkspaceStatus("active")}
@@ -975,6 +1059,19 @@ export default function MoreScreen() {
                 </ActionButton>
               </InlineRow>
               {adminMessage ? <Muted>{adminMessage}</Muted> : null}
+              {adminWorkspaceQuery.data.recentBillingEvents.slice(0, 3).map((event) => (
+                <Card compact key={event.id} variant="subtle">
+                  <InlineRow>
+                    <Pill tone="neutral">{event.eventType.replaceAll("_", " ")}</Pill>
+                    <Pill tone="primary">{formatRelativeTime(event.createdAt)}</Pill>
+                  </InlineRow>
+                  <Muted>
+                    {event.deltaCents !== null
+                      ? `${formatMoney(event.deltaCents)} change · ${formatMoney(event.balanceAfterCents)} balance`
+                      : `${event.fromValue ?? "previous"} -> ${event.toValue ?? "current"}`}
+                  </Muted>
+                </Card>
+              ))}
               <ActionButton disabled={savingControls} onPress={() => void saveWorkspaceControls()}>
                 {savingControls ? "Saving..." : "Save workspace controls"}
               </ActionButton>

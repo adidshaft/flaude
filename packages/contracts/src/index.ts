@@ -26,6 +26,7 @@ export const providerReadinessReasonSchema = z.enum([
   "workspace_key_configured_but_mock_mode",
   "environment_key_configured_but_mock_mode",
   "rollout_disabled",
+  "plan_requires_byok",
   "workspace_byok_ready",
   "environment_ready",
   "missing_credentials",
@@ -37,6 +38,28 @@ export type Role = z.infer<typeof roleSchema>;
 
 export const workspaceStatusSchema = z.enum(["active", "suspended"]);
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
+
+export const workspacePlanIdSchema = z.enum([
+  "beta_byok",
+  "pilot_managed",
+  "team_managed",
+  "enterprise",
+]);
+export type WorkspacePlanId = z.infer<typeof workspacePlanIdSchema>;
+
+export const billingLaneSchema = z.enum([
+  "operator_beta",
+  "byok_only",
+  "managed_hybrid",
+  "enterprise",
+]);
+export type BillingLane = z.infer<typeof billingLaneSchema>;
+
+export const workspaceBillingStatusSchema = z.enum(["beta", "active", "past_due", "restricted"]);
+export type WorkspaceBillingStatus = z.infer<typeof workspaceBillingStatusSchema>;
+
+export const managedCreditStateSchema = z.enum(["included", "healthy", "warning", "blocked"]);
+export type ManagedCreditState = z.infer<typeof managedCreditStateSchema>;
 
 export const terminalSessionStatusSchema = z.enum(["idle", "running", "archived"]);
 export type TerminalSessionStatus = z.infer<typeof terminalSessionStatusSchema>;
@@ -87,6 +110,7 @@ export const eventTypeSchema = z.enum([
   "usage.updated",
   "notification.created",
   "policy.blocked",
+  "workspace.billing_updated",
   "terminal.session_created",
   "terminal.session_updated",
   "terminal.command_accepted",
@@ -128,11 +152,28 @@ export const workspaceSchema = z.object({
   id: z.string(),
   name: z.string(),
   status: workspaceStatusSchema,
+  planId: workspacePlanIdSchema,
+  billingStatus: workspaceBillingStatusSchema,
   dailyBudgetCents: z.number().int().nonnegative(),
   dailyTokenLimit: z.number().int().nonnegative(),
+  managedCreditBalanceCents: z.number().int().nonnegative(),
+  lowCreditWarningCents: z.number().int().nonnegative(),
   createdAt: z.string(),
 });
 export type Workspace = z.infer<typeof workspaceSchema>;
+
+export const workspaceEntitlementsSchema = z.object({
+  allowBuilds: z.boolean(),
+  allowByok: z.boolean(),
+  allowCli: z.boolean(),
+  allowDeploys: z.boolean(),
+  allowManagedProviders: z.boolean(),
+  billingLane: billingLaneSchema,
+  launchStage: z.enum(["ready", "beta", "gated"]),
+  planId: workspacePlanIdSchema,
+  planLabel: z.string(),
+});
+export type WorkspaceEntitlements = z.infer<typeof workspaceEntitlementsSchema>;
 
 export const projectSchema = z.object({
   id: z.string(),
@@ -505,8 +546,26 @@ export const usageSummarySchema = z.object({
   settledTokens: z.number().int().nonnegative(),
   dailyBudgetCents: z.number().int().nonnegative(),
   dailyTokenLimit: z.number().int().nonnegative(),
+  billingStatus: workspaceBillingStatusSchema,
+  planId: workspacePlanIdSchema,
+  managedCreditBalanceCents: z.number().int().nonnegative(),
+  managedCreditCommittedCents: z.number().int().nonnegative(),
+  lowCreditWarningCents: z.number().int().nonnegative(),
 });
 export type UsageSummary = z.infer<typeof usageSummarySchema>;
+
+export const billingSummarySchema = z.object({
+  billingStatus: workspaceBillingStatusSchema,
+  entitlements: workspaceEntitlementsSchema,
+  lowCreditWarningCents: z.number().int().nonnegative(),
+  managedCreditBalanceCents: z.number().int().nonnegative(),
+  managedCreditCommittedCents: z.number().int().nonnegative(),
+  managedCreditState: managedCreditStateSchema,
+  managedCreditsRemainingCents: z.number().int().nonnegative(),
+  planNotice: z.string(),
+  upgradeChannel: z.enum(["operator_admin", "web_contact", "not_available_in_app"]),
+});
+export type BillingSummary = z.infer<typeof billingSummarySchema>;
 
 export const apiErrorSchema = z.object({
   error: z.object({

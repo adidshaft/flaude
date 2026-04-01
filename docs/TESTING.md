@@ -23,6 +23,7 @@ New regression priorities:
 - build/deploy project-type routing and unsupported-path handling
 - budget enforcement, reversal, retry, and settlement behavior under concurrency
 - observability and audit-event coverage for failures, policy denials, and runtime-path decisions
+- monetization coverage for plans, entitlements, credit-balance enforcement, and billing-state UI truth
 
 Current frontend gap:
 
@@ -140,6 +141,27 @@ New backend assertions added in this pass should keep covering:
 - event replay ordering and concurrent append retry behavior staying monotonic for covered entities
 - public API job/event contracts staying sanitized so screens do not regress back to raw backend payload leakage
 - admin workspace audit-event filters staying bounded, correctly scoped, and operator-readable
+
+## Monetization Coverage
+
+This cycle adds a commercial-operability layer on top of the existing pricing and usage ledger. The minimum automated coverage target is:
+
+- plan catalog and entitlement resolution
+- BYOK versus platform-managed live-path gating
+- workspace credit balance enforcement
+- billing-status hard stops
+- admin plan and credit adjustment flows
+- mobile billing and usage posture helpers
+
+Manual checks should confirm:
+
+- the app never implies in-app purchase
+- plan and credit posture read the same in `More` and `Usage`
+- BYOK wording stays distinct from managed usage wording
+- limit and upgrade messaging points users to admin or web flows instead of nonexistent in-app checkout
+- blank operator inputs never silently zero out credits, budgets, or token caps
+- `past_due`, `restricted`, and `suspended` copy stays distinct across admin and mobile surfaces
+- launch-stage and upgrade-path labels stay visible on mobile when billing data is present
 
 ## Regression Focus
 

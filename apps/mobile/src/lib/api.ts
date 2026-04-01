@@ -88,11 +88,38 @@ export type ApiUsageThresholds = {
   tokensRemaining: number;
 };
 
+export type ApiBillingSummary = {
+  billingStatus: "beta" | "active" | "past_due" | "restricted";
+  entitlements: {
+    allowBuilds: boolean;
+    allowByok: boolean;
+    allowCli: boolean;
+    allowDeploys: boolean;
+    allowManagedProviders: boolean;
+    billingLane: "operator_beta" | "byok_only" | "managed_hybrid" | "enterprise";
+    launchStage: "ready" | "beta" | "gated";
+    planId: "beta_byok" | "pilot_managed" | "team_managed" | "enterprise";
+    planLabel: string;
+  };
+  lowCreditWarningCents: number;
+  managedCreditBalanceCents: number;
+  managedCreditCommittedCents: number;
+  managedCreditState: "included" | "healthy" | "warning" | "blocked";
+  managedCreditsRemainingCents: number;
+  planNotice: string;
+  upgradeChannel: "operator_admin" | "web_contact" | "not_available_in_app";
+};
+
 export type ApiUsageSummary = {
+  billingStatus: "beta" | "active" | "past_due" | "restricted";
   dailyBudgetCents: number;
   dailyTokenLimit: number;
   estimatedCostCents: number;
   estimatedTokens: number;
+  lowCreditWarningCents: number;
+  managedCreditBalanceCents: number;
+  managedCreditCommittedCents: number;
+  planId: "beta_byok" | "pilot_managed" | "team_managed" | "enterprise";
   settledCostCents: number;
   settledTokens: number;
   workspaceId: string;
@@ -102,7 +129,8 @@ export type ApiUsageSummary = {
 export type ApiWorkspaceSummary = {
   id: string;
   name: string;
-  status: string;
+  planId: "beta_byok" | "pilot_managed" | "team_managed" | "enterprise";
+  status: "active" | "suspended";
 };
 
 export type ApiProjectSummary = {
@@ -150,15 +178,32 @@ export type ApiWorkspaceOverview = {
 
 export type ApiAdminWorkspace = {
   activeJobCount: number;
+  billing: ApiBillingSummary;
+  recentBillingEvents: Array<{
+    balanceAfterCents: number;
+    createdAt: string;
+    deltaCents: number | null;
+    eventType: "credit_adjusted" | "plan_changed" | "status_changed";
+    fromValue: string | null;
+    id: string;
+    metadata: Record<string, unknown>;
+    toValue: string | null;
+    userId: string;
+    workspaceId: string;
+  }>;
   recentJobs: ApiJob[];
   recentRiskEvents: ApiRiskEvent[];
   usageSummary: ApiUsageSummary;
   workspace: {
+    billingStatus: "beta" | "active" | "past_due" | "restricted";
     createdAt: string;
     dailyBudgetCents: number;
     dailyTokenLimit: number;
     id: string;
+    lowCreditWarningCents: number;
+    managedCreditBalanceCents: number;
     name: string;
+    planId: "beta_byok" | "pilot_managed" | "team_managed" | "enterprise";
     status: "active" | "suspended";
   };
 };
@@ -800,6 +845,7 @@ export const api = {
     }>(`/v1/admin/risk-events?workspaceId=${workspaceId}&limit=${limit}&status=${status}`),
   fetchUsage: (workspaceId: string) =>
     request<{
+      billing: ApiBillingSummary;
       breakdown: ApiUsageBreakdownRow[];
       entries: ApiUsageEntry[];
       reconciliation: ApiUsageReconciliation;
@@ -981,9 +1027,19 @@ export const api = {
     }),
   updateWorkspaceControls: (
     workspaceId: string,
-    input: { dailyBudgetCents?: number; dailyTokenLimit?: number; status?: "active" | "suspended" },
+    input: {
+      billingStatus?: "beta" | "active" | "past_due" | "restricted";
+      dailyBudgetCents?: number;
+      dailyTokenLimit?: number;
+      lowCreditWarningCents?: number;
+      managedCreditBalanceCents?: number;
+      managedCreditDeltaCents?: number;
+      planId?: "beta_byok" | "pilot_managed" | "team_managed" | "enterprise";
+      status?: "active" | "suspended";
+    },
   ) =>
     request<{
+      billing: ApiBillingSummary;
       workspace: ApiAdminWorkspace["workspace"];
     }>(`/v1/admin/workspaces/${workspaceId}`, {
       body: input,

@@ -122,16 +122,21 @@ describe("home dashboard snapshot", () => {
         },
       ],
       usageSummary: {
+        billingStatus: "beta",
         dailyBudgetCents: 2_000,
         dailyTokenLimit: 20_000,
         day: "2026-04-01",
         estimatedCostCents: 550,
         estimatedTokens: 2_100,
+        lowCreditWarningCents: 300,
+        managedCreditBalanceCents: 0,
+        managedCreditCommittedCents: 0,
+        planId: "beta_byok",
         settledCostCents: 500,
         settledTokens: 2_000,
         workspaceId: "workspace_1",
       },
-      workspace: { id: "workspace_1", name: "Main", status: "active" },
+      workspace: { id: "workspace_1", name: "Main", planId: "beta_byok", status: "active" },
     });
 
     expect(snapshot.counts.activeJobs).toBe(1);

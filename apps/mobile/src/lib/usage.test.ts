@@ -4,7 +4,14 @@ import {
   buildUsageSettlementSummary,
   calculateUsageProgress,
   describeUsageSettlement,
+  getBillingAccessLabel,
   formatCurrencyCents,
+  getBillingCreditLabel,
+  getBillingLaunchLabel,
+  getBillingLaneLabel,
+  getBillingStatusLabel,
+  getBillingSummaryTone,
+  getBillingUpgradeLabel,
   getUsageEntryAmountLabel,
   getUsageEntryStatusLabel,
   getUsageEntryTruthLabel,
@@ -190,5 +197,108 @@ describe("usage helpers", () => {
         status: "reversed",
       }),
     ).toBe("Reversed");
+  });
+
+  it("keeps billing posture readable and truthful", () => {
+    expect(
+      getBillingLaneLabel({
+        billingStatus: "beta",
+        entitlements: {
+          allowBuilds: true,
+          allowByok: true,
+          allowCli: true,
+          allowDeploys: true,
+          allowManagedProviders: false,
+          billingLane: "operator_beta",
+          launchStage: "beta",
+          planId: "beta_byok",
+          planLabel: "Beta BYOK",
+        },
+        lowCreditWarningCents: 300,
+        managedCreditBalanceCents: 0,
+        managedCreditCommittedCents: 0,
+        managedCreditState: "included",
+        managedCreditsRemainingCents: 0,
+        planNotice: "Operator beta lane.",
+        upgradeChannel: "operator_admin",
+      }),
+    ).toBe("Operator beta");
+
+    expect(
+      getBillingCreditLabel({
+        billingStatus: "active",
+        entitlements: {
+          allowBuilds: true,
+          allowByok: true,
+          allowCli: true,
+          allowDeploys: true,
+          allowManagedProviders: true,
+          billingLane: "managed_hybrid",
+          launchStage: "ready",
+          planId: "pilot_managed",
+          planLabel: "Pilot Managed",
+        },
+        lowCreditWarningCents: 500,
+        managedCreditBalanceCents: 5000,
+        managedCreditCommittedCents: 1200,
+        managedCreditState: "warning",
+        managedCreditsRemainingCents: 3800,
+        planNotice: "Low credits.",
+        upgradeChannel: "operator_admin",
+      }),
+    ).toContain("committed usage");
+
+    expect(
+      getBillingSummaryTone({
+        billingStatus: "past_due",
+        entitlements: {
+          allowBuilds: true,
+          allowByok: true,
+          allowCli: true,
+          allowDeploys: true,
+          allowManagedProviders: true,
+          billingLane: "managed_hybrid",
+          launchStage: "ready",
+          planId: "pilot_managed",
+          planLabel: "Pilot Managed",
+        },
+        lowCreditWarningCents: 500,
+        managedCreditBalanceCents: 5000,
+        managedCreditCommittedCents: 1200,
+        managedCreditState: "healthy",
+        managedCreditsRemainingCents: 3800,
+        planNotice: "Past due.",
+        upgradeChannel: "operator_admin",
+      }),
+    ).toBe("danger");
+  });
+
+  it("surfaces billing status, launch state, and upgrade path labels", () => {
+    const billing = {
+      billingStatus: "restricted" as const,
+      entitlements: {
+        allowBuilds: true,
+        allowByok: true,
+        allowCli: true,
+        allowDeploys: true,
+        allowManagedProviders: true,
+        billingLane: "enterprise" as const,
+        launchStage: "gated" as const,
+        planId: "enterprise" as const,
+        planLabel: "Enterprise",
+      },
+      lowCreditWarningCents: 1000,
+      managedCreditBalanceCents: 12000,
+      managedCreditCommittedCents: 4000,
+      managedCreditState: "healthy" as const,
+      managedCreditsRemainingCents: 8000,
+      planNotice: "Operator approval required.",
+      upgradeChannel: "web_contact" as const,
+    };
+
+    expect(getBillingStatusLabel(billing)).toBe("Restricted");
+    expect(getBillingLaunchLabel(billing)).toBe("Operator gated");
+    expect(getBillingUpgradeLabel(billing)).toBe("Contact sales");
+    expect(getBillingAccessLabel(billing)).toBe("Restricted");
   });
 });

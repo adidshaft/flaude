@@ -41,6 +41,28 @@ type UsageEntryLike = {
   status: string;
 };
 
+type BillingSummaryLike = {
+  billingStatus: "beta" | "active" | "past_due" | "restricted";
+  entitlements: {
+    allowBuilds: boolean;
+    allowByok: boolean;
+    allowCli: boolean;
+    allowDeploys: boolean;
+    allowManagedProviders: boolean;
+    billingLane: "operator_beta" | "byok_only" | "managed_hybrid" | "enterprise";
+    launchStage: "ready" | "beta" | "gated";
+    planId: "beta_byok" | "pilot_managed" | "team_managed" | "enterprise";
+    planLabel: string;
+  };
+  lowCreditWarningCents: number;
+  managedCreditBalanceCents: number;
+  managedCreditCommittedCents: number;
+  managedCreditState: "included" | "healthy" | "warning" | "blocked";
+  managedCreditsRemainingCents: number;
+  planNotice: string;
+  upgradeChannel: "operator_admin" | "web_contact" | "not_available_in_app";
+};
+
 export function formatCurrencyCents(cents: number) {
   return `$${(Math.max(cents, 0) / 100).toFixed(2)}`;
 }
@@ -181,6 +203,122 @@ export function getUsageEntryAmountLabel(entry: UsageEntryLike) {
   }
 
   return `${formatCurrencyCents(entry.estimateCostCents)} estimated`;
+}
+
+export function getBillingSummaryTone(
+  billing: BillingSummaryLike | null,
+): "danger" | "primary" | "success" | "warning" {
+  if (!billing) {
+    return "primary";
+  }
+
+  if (billing.billingStatus === "restricted" || billing.billingStatus === "past_due" || billing.managedCreditState === "blocked") {
+    return "danger";
+  }
+
+  if (billing.managedCreditState === "warning") {
+    return "warning";
+  }
+
+  if (billing.managedCreditState === "healthy") {
+    return "success";
+  }
+
+  return "primary";
+}
+
+export function getBillingCreditLabel(billing: BillingSummaryLike | null) {
+  if (!billing) {
+    return "Billing details load with the current workspace.";
+  }
+
+  if (billing.managedCreditState === "included") {
+    return `${billing.entitlements.planLabel} uses operator-managed beta provisioning. BYOK live traffic stays bounded by workspace budgets and token caps instead of a managed-credit debit.`;
+  }
+
+  return `${formatCurrencyCents(billing.managedCreditsRemainingCents)} of ${formatCurrencyCents(
+    billing.managedCreditBalanceCents,
+  )} workspace credits remain after ${formatCurrencyCents(billing.managedCreditCommittedCents)} committed usage.`;
+}
+
+export function getBillingLaneLabel(billing: BillingSummaryLike | null) {
+  if (!billing) {
+    return "Billing lane unavailable";
+  }
+
+  switch (billing.entitlements.billingLane) {
+    case "byok_only":
+      return "BYOK-first";
+    case "managed_hybrid":
+      return "Managed + BYOK";
+    case "enterprise":
+      return "Enterprise";
+    default:
+      return "Operator beta";
+  }
+}
+
+export function getBillingStatusLabel(billing: BillingSummaryLike | null) {
+  if (!billing) {
+    return "Billing unknown";
+  }
+
+  switch (billing.billingStatus) {
+    case "active":
+      return "Billing active";
+    case "beta":
+      return "Billing beta";
+    case "past_due":
+      return "Past due";
+    case "restricted":
+      return "Restricted";
+  }
+}
+
+export function getBillingLaunchLabel(billing: BillingSummaryLike | null) {
+  if (!billing) {
+    return "Launch state unknown";
+  }
+
+  switch (billing.entitlements.launchStage) {
+    case "beta":
+      return "Beta rollout";
+    case "gated":
+      return "Operator gated";
+    default:
+      return "Launch ready";
+  }
+}
+
+export function getBillingUpgradeLabel(billing: BillingSummaryLike | null) {
+  if (!billing) {
+    return "Upgrade path unavailable";
+  }
+
+  switch (billing.upgradeChannel) {
+    case "not_available_in_app":
+      return "Not in app";
+    case "web_contact":
+      return "Contact sales";
+    default:
+      return "Admin only";
+  }
+}
+
+export function getBillingAccessLabel(billing: BillingSummaryLike | null) {
+  if (!billing) {
+    return "Access unknown";
+  }
+
+  if (billing.billingStatus === "restricted") {
+    return "Restricted";
+  }
+
+  if (billing.billingStatus === "past_due") {
+    return "Managed paused";
+  }
+
+  return billing.entitlements.allowManagedProviders ? "Managed + BYOK" : "BYOK only";
 }
 
 function clampRatio(value: number, total: number) {
