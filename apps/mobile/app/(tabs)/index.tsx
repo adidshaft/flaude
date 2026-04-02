@@ -69,11 +69,11 @@ function HomeSection({
       <InlineRow>
         <Heading level={3}>{title}</Heading>
         {count ? <Pill tone="neutral">{count}</Pill> : null}
-        <ActionButton onPress={onToggle} size="compact" tone="secondary">
-          {collapsed ? "Expand" : "Collapse"}
+        <ActionButton onPress={onToggle} size="compact" tone="ghost">
+          {collapsed ? "show" : "hide"}
         </ActionButton>
       </InlineRow>
-      <Muted>{detail}</Muted>
+      {detail ? <Muted>{detail}</Muted> : null}
       {!collapsed ? (
         <>
           <Divider />

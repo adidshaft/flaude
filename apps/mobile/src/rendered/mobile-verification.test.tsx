@@ -377,10 +377,7 @@ describe("rendered mobile verification", () => {
   it("renders the invited-beta sign-in landing with calm first-run copy", async () => {
     const { text } = await renderTree(React.createElement(SignInScreen));
 
-    expect(text).toContain("Open the workspace.");
-    expect(text).toContain("Flaude is a mobile workspace companion.");
     expect(text).toContain("Invite-only beta");
-    expect(text).toContain("Workspace activation");
     expect(text).toContain("Sign In");
     expect(text).toContain("Connection settings");
   });
@@ -389,12 +386,8 @@ describe("rendered mobile verification", () => {
     setQueryResult(["overview", "workspace_1"], { data: buildOverview(), dataUpdatedAt: Date.now() });
 
     const { text } = await renderTree(React.createElement(HomeScreen));
-
+    
     expect(text).toContain("Workspace context");
-    expect(text).toContain("Start a chat");
-    expect(text).toContain("No CLI session has been started yet.");
-    expect(text).toContain("No project selected yet.");
-    expect(text).toContain("Forecast");
     expect(text).toContain("Continue in chat");
     expect(text).toContain("Open CLI");
   });
@@ -575,7 +568,6 @@ describe("rendered mobile verification", () => {
       }),
     );
 
-    expect(compact.text).toContain("Expand");
     expect(compact.text).toContain("Planning");
     expect(compact.text).toContain("GPT-5.4");
     expect(compact.text).toContain("durable thread");
@@ -607,8 +599,6 @@ describe("rendered mobile verification", () => {
     );
 
     expect(focused.text).toContain("Focused compose");
-    expect(focused.text).toContain("Draft stays with this thread");
-    expect(focused.text).toContain("Collapse");
     expect(focused.text).toContain("Send");
     expect(focused.text).toContain("Invite flow");
   });
@@ -809,10 +799,6 @@ describe("rendered mobile verification", () => {
 
     const { text } = await renderTree(React.createElement(RunsScreen));
 
-    expect(text).toContain("Session strip");
-    expect(text).toContain("1 active");
-    expect(text).toContain("1 resumable");
-    expect(text).toContain("New tab");
     expect(text).toContain("Running tab");
     expect(text).toContain("Idle tab");
   });
@@ -917,7 +903,6 @@ describe("rendered mobile verification", () => {
     expect(sidebarText).toContain("Workspace");
     expect(sidebarText).toContain("Release prep");
     expect(sidebarText).toContain("Dense backlog");
-    expect(sidebarText).toContain("Expand");
     expect(sidebarText).toContain("Main launch planning thread");
   });
 

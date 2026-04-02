@@ -47,21 +47,24 @@ export function WorkContextCard({
 }) {
   return (
     <Card compact variant="subtle">
-      <Heading level={3}>{title}</Heading>
+      <InlineRow>
+        <Heading level={3}>{title}</Heading>
+        {actions}
+      </InlineRow>
       {detail ? <Muted>{detail}</Muted> : null}
-      {items.map((item) => (
-        <ListRow
-          key={item.label}
-          accessory={
-            item.statusLabel ? <Pill tone={item.statusTone ?? "neutral"}>{item.statusLabel}</Pill> : undefined
-          }
-          detail={item.detail}
-          leading={<Pill tone="neutral">{item.label}</Pill>}
-          onPress={item.onPress}
-          title={item.value}
-        />
-      ))}
-      {actions ? <InlineRow>{actions}</InlineRow> : null}
+      <View style={{ gap: 4 }}>
+        {items.map((item) => (
+          <ListRow
+            key={item.label}
+            accessory={
+              item.statusLabel ? <Pill tone={item.statusTone ?? "neutral"}>{item.statusLabel}</Pill> : undefined
+            }
+            leading={<Muted>{item.label}</Muted>}
+            onPress={item.onPress}
+            title={item.value}
+          />
+        ))}
+      </View>
     </Card>
   );
 }
@@ -232,11 +235,8 @@ export function ContextChipRow({
           />
         ))}
       </InlineRow>
-      {showHelperText ? (
-        <>
-          <Divider />
-          <Muted>Selectors stay consistent across chat, terminal, and projects so context changes take less effort on a phone.</Muted>
-        </>
+      {showHelperText && detail ? (
+        <Muted>{detail}</Muted>
       ) : null}
     </Card>
   );

@@ -53,19 +53,19 @@ function createThemeBundle(tokens: ThemeTokens) {
     safeArea: { flex: 1, backgroundColor: tokens.background },
     scroll: { gap: 20, paddingHorizontal: 20, paddingTop: 16 },
     sheetScaffold: { flex: 1, gap: 18, paddingHorizontal: 20, paddingTop: 16 },
-    sheetHero: { gap: 18 },
+    sheetHero: { gap: 16 },
     sheetPanel: {
       backgroundColor: tokens.cardRaised,
       borderColor: tokens.border,
-      borderRadius: 28,
+      borderRadius: 24,
       borderWidth: 1,
-      gap: 16,
+      gap: 12,
       marginTop: "auto",
       overflow: "hidden",
       shadowColor: "#000000",
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: tokens.mode === "light" ? 0.08 : 0.24,
-      shadowRadius: 30,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: tokens.mode === "light" ? 0.05 : 0.18,
+      shadowRadius: 24,
       elevation: 6,
     },
     sheetHandle: {
@@ -73,10 +73,10 @@ function createThemeBundle(tokens: ThemeTokens) {
       backgroundColor: tokens.border,
       borderRadius: 999,
       height: 4,
-      marginTop: 12,
-      width: 42,
+      marginTop: 10,
+      width: 36,
     },
-    sheetContent: { gap: 16, paddingHorizontal: 16, paddingTop: 4 },
+    sheetContent: { gap: 12, paddingHorizontal: 16, paddingTop: 4 },
     modalBackdrop: {
       ...StyleSheet.absoluteFillObject,
       backgroundColor: mode === "light" ? "rgba(15, 23, 42, 0.18)" : "rgba(0, 0, 0, 0.52)",
@@ -88,19 +88,19 @@ function createThemeBundle(tokens: ThemeTokens) {
     modalCard: {
       backgroundColor: tokens.cardRaised,
       borderColor: tokens.border,
-      borderTopLeftRadius: 28,
-      borderTopRightRadius: 28,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
       borderWidth: 1,
-      gap: 16,
+      gap: 12,
       maxHeight: "82%",
       overflow: "hidden",
       shadowColor: "#000000",
-      shadowOffset: { width: 0, height: -8 },
-      shadowOpacity: tokens.mode === "light" ? 0.08 : 0.24,
-      shadowRadius: 30,
+      shadowOffset: { width: 0, height: -6 },
+      shadowOpacity: tokens.mode === "light" ? 0.05 : 0.18,
+      shadowRadius: 20,
       elevation: 10,
     },
-    modalHeader: { gap: 8, paddingHorizontal: 18 },
+    modalHeader: { gap: 6, paddingHorizontal: 16 },
     modalActions: {
       borderTopColor: tokens.border,
       borderTopWidth: StyleSheet.hairlineWidth,
@@ -122,15 +122,15 @@ function createThemeBundle(tokens: ThemeTokens) {
       elevation: 10,
       width: 320,
     },
-    card: { backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 16, gap: 10, padding: 14 },
+    card: { backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 12, gap: 8, padding: 12 },
     cardCompact: { gap: 6, padding: 10 },
     cardSubtle: { backgroundColor: tokens.cardSubtle },
     cardRaised: {
       backgroundColor: tokens.cardRaised,
       shadowColor: "#000000",
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: tokens.mode === "light" ? 0.08 : 0.2,
-      shadowRadius: 24,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: tokens.mode === "light" ? 0.05 : 0.15,
+      shadowRadius: 16,
       elevation: 4,
     },
     section: { gap: 8 },
@@ -170,9 +170,9 @@ function createThemeBundle(tokens: ThemeTokens) {
     progressTrack: { backgroundColor: tokens.cardSubtle, borderRadius: 999, height: 10, overflow: "hidden" },
     progressFill: { borderRadius: 999, height: "100%" },
     divider: { backgroundColor: tokens.border, height: 1, width: "100%" },
-    inlineRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 14, flexDirection: "row", gap: 10, justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 10 },
-    listRowAccessory: { alignItems: "flex-end", flexShrink: 1, gap: 4, marginLeft: 10, maxWidth: "45%" },
+    inlineRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 12, flexDirection: "row", gap: 8, justifyContent: "space-between", paddingHorizontal: 10, paddingVertical: 10 },
+    listRowAccessory: { alignItems: "flex-end", flexShrink: 1, gap: 4, marginLeft: 8, maxWidth: "45%" },
     listRowCopy: { flex: 1, gap: 2 },
     listRowLeading: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 2 },
     listRowPressable: { width: "100%" },
@@ -181,18 +181,18 @@ function createThemeBundle(tokens: ThemeTokens) {
       backgroundColor: tokens.card,
       borderTopColor: tokens.border,
       borderTopWidth: StyleSheet.hairlineWidth,
-      gap: 8,
+      gap: 6,
       paddingHorizontal: 12,
-      paddingTop: 10,
+      paddingTop: 8,
     },
     terminalPanel: {
       backgroundColor: tokens.terminalBackground,
       borderColor: tokens.terminalBorder,
-      borderRadius: 14,
+      borderRadius: 12,
       borderWidth: 1,
-      gap: 6,
-      minHeight: 132,
-      padding: 12,
+      gap: 4,
+      minHeight: 120,
+      padding: 10,
     },
     terminalLine: {
       color: tokens.terminalText,
@@ -530,7 +530,7 @@ export function NoticeCard({
       <InlineRow>
         <Pill tone={tone}>{title}</Pill>
       </InlineRow>
-      <Muted>{children}</Muted>
+      {children ? <Muted>{children}</Muted> : null}
       {action ? action : null}
     </Card>
   );
@@ -545,11 +545,11 @@ export function SectionTitle({
   return (
     <View style={styles.section}>
       {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
-      <Text numberOfLines={2} style={styles.title}>
+      <Text numberOfLines={1} style={styles.title}>
         {title}
       </Text>
       {detail ? (
-        <Text numberOfLines={4} style={styles.detail}>
+        <Text numberOfLines={2} style={styles.detail}>
           {detail}
         </Text>
       ) : null}
@@ -600,7 +600,7 @@ export function ActionButton({
   disabled?: boolean;
   onPress?: () => void;
   size?: "compact" | "default";
-  tone?: "primary" | "secondary" | "danger";
+  tone?: "primary" | "secondary" | "danger" | "ghost";
 }>) {
   const { styles } = useThemeStyles();
   return (
@@ -610,6 +610,7 @@ export function ActionButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        tone === "ghost" ? { backgroundColor: "transparent", borderWidth: 0 } : null,
         size === "compact" ? styles.buttonCompact : null,
         tone === "secondary" ? styles.buttonSecondary : null,
         tone === "danger" ? styles.buttonDanger : null,
@@ -621,7 +622,7 @@ export function ActionButton({
         numberOfLines={1}
         style={[
           styles.buttonText,
-          tone === "secondary" ? styles.buttonTextSecondary : null,
+          tone === "secondary" || tone === "ghost" ? styles.buttonTextSecondary : null,
           { flexShrink: 1 },
         ]}
       >

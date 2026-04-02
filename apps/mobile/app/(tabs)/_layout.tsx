@@ -50,19 +50,19 @@ function FloatingTabBar({ state, navigation }: any) {
         style={{
           alignItems: "center",
           backgroundColor: tokens.navBackground,
-          borderColor: isCypherpunk ? tokens.navBorder : "transparent",
+          borderColor: isCypherpunk ? tokens.navBorder : tokens.border,
           borderRadius: 99,
-          borderWidth: isCypherpunk ? 1 : 0,
+          borderWidth: 1,
           elevation: 12,
           flexDirection: "row",
-          gap: 6,
-          height: 62,
+          gap: 4,
+          height: 56,
           overflow: "hidden",
-          paddingHorizontal: 8,
+          paddingHorizontal: 6,
           shadowColor: isCypherpunk ? tokens.navBorder : "#000",
-          shadowOffset: { width: 0, height: 8 },
-          shadowOpacity,
-          shadowRadius: 32,
+          shadowOffset: { width: 0, height: 6 },
+          shadowOpacity: tokens.mode === "light" ? 0.05 : 0.2,
+          shadowRadius: 24,
           width: containerWidth,
         }}
       >
@@ -87,7 +87,7 @@ function FloatingTabBar({ state, navigation }: any) {
                 borderRadius: 99,
                 flex: isFocused ? 2 : 1,
                 flexDirection: "row",
-                height: 48,
+                height: 44,
                 justifyContent: "center",
                 opacity: pressed ? 0.65 : 1,
               })}
@@ -95,7 +95,7 @@ function FloatingTabBar({ state, navigation }: any) {
               <Feather
                 color={isFocused ? tokens.navActiveText : tokens.navInactiveText}
                 name={meta.icon}
-                size={18}
+                size={16}
               />
               {isFocused ? (
                 <Text
@@ -103,8 +103,8 @@ function FloatingTabBar({ state, navigation }: any) {
                   style={{
                     color: tokens.navActiveText,
                     fontFamily: tokens.fontStrong,
-                    fontSize: 13,
-                    fontWeight: "700",
+                    fontSize: 12,
+                    fontWeight: "600",
                     marginLeft: 6,
                   }}
                 >

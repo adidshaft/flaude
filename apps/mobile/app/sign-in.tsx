@@ -134,26 +134,15 @@ export default function SignInScreen() {
             <Pill tone="neutral">BYOK-first</Pill>
           </InlineRow>
           <SectionTitle
-            eyebrow="Flaude"
-            title="Open the workspace."
-            detail="Flaude is a mobile workspace companion. Sign in to open your workspace, then start in Chat and use More for BYOK and access details."
+            eyebrow="Flaude Beta"
+            title="Authenticate."
+            detail="Mobile workspace companion for secure, invited cloud environments."
           />
-          <Card compact variant="subtle">
-            <Heading level={3}>What to expect</Heading>
+          <View style={{ gap: 8 }}>
             <Muted>
-              This beta stays calm on purpose: invited access, workspace-scoped work, and billing changes outside mobile.
+              This is a gated terminal-first client. Accounts, billing, and full provisioning remain isolated to web surfaces.
             </Muted>
-            <Divider />
-            {onboardingPrimer.map((item) => (
-              <ListRow key={item.title} title={item.title} detail={item.detail} />
-            ))}
-            <Divider />
-            <ListRow title={byokPrimer.title} detail={byokPrimer.detail} />
-          </Card>
-          <Card compact variant="subtle">
-            <Heading level={3}>Workspace activation</Heading>
-            <Muted>{getActivationCopy({ currentWorkspaceId: null, workspaces: [] }).detail}</Muted>
-          </Card>
+          </View>
         </View>
 
         <View style={{ gap: 24 }}>

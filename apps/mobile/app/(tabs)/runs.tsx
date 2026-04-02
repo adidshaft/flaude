@@ -797,26 +797,13 @@ export default function RunsScreen() {
         </NoticeCard>
       ) : null}
 
-      <Card compact variant="subtle">
+      <View style={{ gap: 12 }}>
         <InlineRow>
-          <Heading level={3}>Session strip</Heading>
-          <Pill tone={cliSessionGroups.active.length > 0 ? "warning" : "neutral"}>
-            {cliSessionGroups.active.length} active
-          </Pill>
-          <Pill tone={cliSessionGroups.idle.length > 0 ? "primary" : "neutral"}>
-            {cliSessionGroups.idle.length} resumable
-          </Pill>
-          <Pill tone="neutral">{cliSessionGroups.archived.length} archived</Pill>
-        </InlineRow>
-        <Muted>
-          CLI is a constrained command workbench. Durable tabs survive app suspension, but full PTY control still stays out of scope.
-        </Muted>
-        <InlineRow>
-          <ActionButton disabled={creatingSession} onPress={() => void createSession()} size="compact">
-            {creatingSession ? "Creating..." : "New tab"}
+          <ActionButton disabled={creatingSession} onPress={() => void createSession()} size="compact" tone="primary">
+            {creatingSession ? "Creating..." : "+ New Session"}
           </ActionButton>
           <ActionButton onPress={() => setShowSidebar(true)} size="compact" tone="secondary">
-            All tabs
+            All Sessions
           </ActionButton>
           {selectedTerminalSession ? (
             <ActionButton onPress={() => setShowRenameSession(true)} size="compact" tone="secondary">
@@ -830,7 +817,7 @@ export default function RunsScreen() {
           ) : null}
         </InlineRow>
         {openTerminalSessions.length ? (
-          <InlineRow>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             {visibleOpenTerminalSessions.map((terminalSession) => (
               <ActionButton
                 key={terminalSession.id}
@@ -846,18 +833,13 @@ export default function RunsScreen() {
                 +{hiddenOpenTerminalSessionCount} more
               </ActionButton>
             ) : null}
-          </InlineRow>
-        ) : (
-          <NoticeCard title="No open tabs yet" tone="neutral">
-            Create a new tab or reopen a recent one to keep command work grouped and resumable.
-          </NoticeCard>
-        )}
-      </Card>
+          </ScrollView>
+        ) : null}
+      </View>
 
-      {!selectedTerminalSession ? (
-        <Card>
-          <Heading level={3}>Start or resume</Heading>
-          <Muted>Use a new terminal tab for fresh work, or reopen a recent one when you want to keep command history and output together.</Muted>
+      {!selectedTerminalSession && resumableSessions.length > 0 ? (
+        <View style={{ gap: 8 }}>
+          <Muted>Resumable sessions</Muted>
           <InlineRow>
             {resumableSessions.map((terminalSession) => (
               <ActionButton
@@ -870,119 +852,19 @@ export default function RunsScreen() {
               </ActionButton>
             ))}
           </InlineRow>
-          {!resumableSessions.length ? (
-            <NoticeCard title="Nothing resumable yet" tone="neutral">
-              The first command you run will create the durable history this screen can reopen later.
-            </NoticeCard>
-          ) : null}
-        </Card>
+        </View>
       ) : null}
 
 
-      <Card>
-        <Heading level={3}>Command input</Heading>
-        <Muted>{selectedRunNextAction}</Muted>
-        {!composerRestored ? (
-          <Muted>Restoring the last command draft for this terminal tab.</Muted>
-        ) : null}
-        <ListRow
-          accessory={<Pill tone={sessionProject ? "primary" : "warning"}>{sessionProject ? "targeted" : "pick one"}</Pill>}
-          detail={
-            sessionProject
-              ? sessionProjectSummary?.detail ?? "Project selected"
-              : "Pick the project this tab should operate on."
-          }
-          onPress={() => setShowProjectSelector(true)}
-          title={sessionProject ? `Targeting ${sessionProject.name}` : "Choose a target project"}
-        />
-        <Muted>
-          Project targeting scopes commands and follow-up jumps, but Flaude still treats each command as a durable run instead of preserving a shell cwd between turns.
-        </Muted>
-        {recentCommandSuggestions.length ? (
-          <>
-            <Muted>Recent commands</Muted>
-            <InlineRow>
-              {recentCommandSuggestions.map((suggestion) => (
-                <ActionButton key={suggestion} onPress={() => setCommand(suggestion)} size="compact" tone="secondary">
-                  {suggestion}
-                </ActionButton>
-              ))}
-            </InlineRow>
-          </>
-        ) : null}
-        <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Command to run in this terminal tab" value={command} />
+      <Card compact variant="subtle">
         <InlineRow>
-          {runPresets.map((preset) => (
-            <ActionButton key={preset} onPress={() => setCommand(preset)} size="compact" tone="secondary">
-              {preset}
-            </ActionButton>
-          ))}
-        </InlineRow>
-        <InlineRow>
-          <ActionButton
-            disabled={!workspaceId || !composerRestored || submitting || !command.trim()}
-            onPress={() => void submitRun()}
-          >
-            {submitting ? "Submitting..." : selectedTerminalSession ? `Run in ${selectedTerminalSession.title}` : "Open tab and run"}
+          <ActionButton onPress={() => setShowProjectSelector(true)} size="compact" tone="ghost">
+            <Feather name="folder" size={14} color={tokens.textMuted} /> {sessionProject ? sessionProject.name : "Unscoped"}
           </ActionButton>
-          <ActionButton
-            onPress={() => {
-              if (!workspaceId) {
-                return;
-              }
-              void draftStore
-                .saveChatDraft(workspaceId, {
-                  selectedConversationMode: "planning",
-                  selectedProviderModel: null,
-                  text: activeJob
-                    ? `Inspect the latest terminal session for "${buildJobSummary(activeJob)}" and tell me the next safe command.`
-                    : "Inspect this project and tell me what terminal command to run next.",
-                })
-                .then(() =>
-                  router.push(
-                    buildRestorableSurfaceHref(
-                      "chat",
-                      activeJob?.id ? { jobId: activeJob.id } : {},
-                      { projectId: sessionProject?.id ?? selectedProjectId ?? null },
-                    ) as Href,
-                  ),
-                );
-            }}
-            tone="secondary"
-          >
-            Ask in chat
-          </ActionButton>
-        </InlineRow>
-      </Card>
-
-      <Card>
-        <InlineRow>
-          <Heading level={3}>Live output</Heading>
           <Pill tone={sessionStatusTone}>{sessionStatusLabel}</Pill>
           <Pill tone={getRealtimeStatusTone(sessionRealtime.status)}>{getRealtimeStatusLabel(sessionRealtime.status)}</Pill>
         </InlineRow>
-        <ProgressBar
-          detail={
-            sessionProject
-              ? `${sessionProject.name} · ${sessionProject.type}`
-              : "Unscoped tab: attach a project when you want project-local commands."
-          }
-          label="Session posture"
-          tone={sessionStatusTone}
-          value={getRunProgress(activeJob?.status ?? (selectedTerminalSession?.status === "running" ? "running" : null))}
-        />
-        {activeJobMetaSummary ? <Muted>{activeJobMetaSummary}</Muted> : null}
-        <InlineRow>
-          {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
-            <ActionButton disabled={canceling} onPress={() => void cancelActiveJob()} size="compact" tone="danger">
-              {canceling ? "Interrupting..." : "Interrupt"}
-            </ActionButton>
-          ) : null}
-          <ActionButton onPress={() => void refreshTerminalState()} size="compact" tone="secondary">
-            Refresh
-          </ActionButton>
-          {activeJobCancelRequested ? <Pill tone="warning">cancel requested</Pill> : null}
-        </InlineRow>
+        
         {sessionRealtime.status === "reconnecting" || sessionRealtime.status === "offline" ? (
           <NoticeCard title={getRealtimeStatusLabel(sessionRealtime.status)} tone={getRealtimeStatusTone(sessionRealtime.status)}>
             {getRealtimeStatusDescription(sessionRealtime.status)}
@@ -996,50 +878,47 @@ export default function RunsScreen() {
           ))}
           {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
         </TerminalPanel>
-        {postSpawnInputSupported ? (
-          <>
-            <Muted>
-              This tab supports line input only. Arrow-key control, cursor movement, and full PTY prompts remain
-              unsupported.
-            </Muted>
-            <Field
-              autoCapitalize="none"
-              onChangeText={setStdinDraft}
-              placeholder="Send a line of input to the active command"
-              value={stdinDraft}
-            />
+        <View style={{ gap: 8, marginTop: 4 }}>
+          <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Enter command..." value={command} />
+          <InlineRow>
+            <ActionButton
+              disabled={!workspaceId || !composerRestored || submitting || !command.trim()}
+              onPress={() => void submitRun()}
+              size="compact"
+            >
+              {submitting ? "..." : "Run"}
+            </ActionButton>
+            {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
+              <ActionButton disabled={canceling} onPress={() => void cancelActiveJob()} size="compact" tone="danger">
+                {canceling ? "..." : "Interrupt"}
+              </ActionButton>
+            ) : null}
+          </InlineRow>
+          {postSpawnInputSupported ? (
             <InlineRow>
+              <Field
+                autoCapitalize="none"
+                onChangeText={setStdinDraft}
+                placeholder="Send a line of input"
+                style={{ flex: 1, minHeight: 44 }}
+                value={stdinDraft}
+              />
               <ActionButton
                 disabled={!stdinDraft.trim() || sendingInput}
                 onPress={() => void sendActiveJobInput()}
                 size="compact"
               >
-                {sendingInput ? "Sending..." : "Send line input"}
-              </ActionButton>
-              <ActionButton
-                onPress={() => setStdinDraft("")}
-                size="compact"
-                tone="secondary"
-              >
-                Clear
+                {sendingInput ? "..." : "Enter"}
               </ActionButton>
             </InlineRow>
-          </>
-        ) : null}
-        {mergedEvents.length > 18 ? (
-          <ActionButton onPress={() => setShowAllEvents((current) => !current)} size="compact" tone="secondary">
-            {showAllEvents ? "Show recent tail" : `Show all ${mergedEvents.length} lines`}
-          </ActionButton>
-        ) : null}
+          ) : null}
+        </View>
       </Card>
 
-      <Card>
+      <Card compact variant="subtle">
         <InlineRow>
-          <Heading level={3}>Command history</Heading>
-          <Pill tone="neutral">{historyJobs.length} receipts</Pill>
-          <Pill tone={workspaceActiveJobs.length > 0 ? "warning" : "success"}>
-            {workspaceActiveJobs.length > 0 ? `${workspaceActiveJobs.length} active in workspace` : "workspace quiet"}
-          </Pill>
+          <Muted>Command receipts</Muted>
+          <Pill tone="neutral">{historyJobs.length}</Pill>
         </InlineRow>
         {visibleHistory.map((job) => (
           <ListRow
@@ -1065,11 +944,6 @@ export default function RunsScreen() {
           <ActionButton onPress={() => setShowAllHistory((current) => !current)} tone="secondary">
             {showAllHistory ? "Show fewer receipts" : `Show all ${historyJobs.length} receipts`}
           </ActionButton>
-        ) : null}
-        {!historyJobs.length ? (
-          <NoticeCard title="No receipts yet" tone="neutral">
-            Finished commands, builds, and deploys tied to this terminal tab will collect here after the first run.
-          </NoticeCard>
         ) : null}
       </Card>
 

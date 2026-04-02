@@ -694,18 +694,10 @@ export default function ChatScreen() {
         </View>
 
         <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
-          <Card compact variant="subtle">
-            <InlineRow>
-              <Heading level={3}>Current thread</Heading>
-              {selectedChatSession ? <Pill tone="primary">open</Pill> : <Pill tone="neutral">new</Pill>}
-              {selectedProject ? <Pill tone="neutral">{selectedProject.name}</Pill> : null}
-            </InlineRow>
-            <Muted>
-              Chat stays conversation-first, but project, thread, CLI, and deployment jumps should stay within one or two taps.
-            </Muted>
+          <View style={{ gap: 8 }}>
             <InlineRow>
               <ActionButton onPress={() => setShowThreadSelector(true)} size="compact" tone="secondary">
-                Threads
+                <Feather name="message-square" size={14} color={tokens.text} /> Threads
               </ActionButton>
               <ActionButton onPress={openLinkedTerminal} size="compact" tone="secondary">
                 <Feather name="terminal" size={14} color={tokens.text} /> CLI
@@ -735,27 +727,25 @@ export default function ChatScreen() {
                       }
                     }}
                     size="compact"
-                    tone={entry.thread.id === selectedChatSession?.id ? "primary" : "secondary"}
+                    tone="ghost"
                   >
                     {entry.thread.title}
                   </ActionButton>
                 ))}
               </InlineRow>
             ) : null}
-          </Card>
+          </View>
 
           {!chatSessionId && activePanel === "conversation" ? (
             <NoticeCard
               action={
-                <ActionButton onPress={() => setShowThreadSelector(true)} tone="secondary">
-                  Pick a thread
+                <ActionButton size="compact" onPress={() => setShowThreadSelector(true)} tone="secondary">
+                  Threads
                 </ActionButton>
               }
-              title="Start or reopen a chat thread"
+              title="Start a thread"
               tone="neutral"
-            >
-              Open a recent project thread, or send a new prompt below and Flaude will create a durable chat thread for this workspace.
-            </NoticeCard>
+            />
           ) : null}
 
           {selectedProject || linkedTerminalSessions.length || recentDeployments.length ? (

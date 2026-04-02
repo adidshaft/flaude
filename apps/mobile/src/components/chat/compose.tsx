@@ -119,13 +119,6 @@ export function CompactChatComposer(props: {
       </ScrollView>
       <InlineRow>
         <Pill tone="neutral">{props.modeBiasLabel}</Pill>
-        {props.modelCostLabel ? <Pill tone="neutral">{props.modelCostLabel}</Pill> : null}
-        {props.modelAvailabilityLabel ? (
-          <Pill tone={props.modelAvailabilityTone ?? "neutral"}>{props.modelAvailabilityLabel}</Pill>
-        ) : null}
-      </InlineRow>
-      <InlineRow>
-        {props.projectName ? <Pill tone="neutral">{props.projectName}</Pill> : null}
         <Pill tone={props.threadStateLabel === "durable thread" ? "primary" : "neutral"}>
           {props.threadStateLabel}
         </Pill>
@@ -133,7 +126,6 @@ export function CompactChatComposer(props: {
         {props.updatingThreadPreferences ? <Muted>Updating thread controls...</Muted> : null}
       </InlineRow>
       {props.controlMessage ? <Muted>{props.controlMessage}</Muted> : null}
-      {props.modelMetadataLine ? <Muted>{props.modelMetadataLine}</Muted> : null}
       <Muted>{props.runtimeTruth}</Muted>
       <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1, gap: 6 }}>
@@ -147,7 +139,6 @@ export function CompactChatComposer(props: {
           />
           <InlineRow>
             <Muted>{draftSummary.lineLabel} in draft</Muted>
-            <Muted>Draft stays with this lane until you send or clear it.</Muted>
           </InlineRow>
         </View>
         <ActionButton disabled={!props.canSubmit} onPress={props.onSubmit} size="compact">
@@ -225,24 +216,7 @@ export function FocusedComposeModal(props: {
               </ActionButton>
             </InlineRow>
 
-            <Card compact variant="subtle">
-              <InlineRow>
-                <Pill tone="neutral">{focusStateLabel}</Pill>
-                {props.projectName ? (
-                  <Pill tone="primary">{props.projectName}</Pill>
-                ) : (
-                  <Pill tone="neutral">Workspace-wide</Pill>
-                )}
-                <Pill tone="neutral">{props.modeLabel}</Pill>
-                <Pill tone={props.modelAvailabilityTone ?? "neutral"}>{props.modelLabel}</Pill>
-                {props.modelAvailabilityLabel ? (
-                  <Pill tone={props.modelAvailabilityTone ?? "neutral"}>{props.modelAvailabilityLabel}</Pill>
-                ) : null}
-              </InlineRow>
-              <Muted>
-                Use this lane for architecture prompts, task specs, and longer multi-step instructions without
-                dropping the current thread context.
-              </Muted>
+            <View style={{ gap: 8, paddingBottom: 10 }}>
               <InlineRow>
                 <ComposerControlChip
                   icon="sliders"
@@ -252,7 +226,7 @@ export function FocusedComposeModal(props: {
                 <ComposerControlChip icon="cpu" onPress={props.onOpenModel} text={props.modelLabel} />
                 <ComposerControlChip icon="plus-circle" onPress={props.onOpenAddContext} text="Add context" />
               </InlineRow>
-            </Card>
+            </View>
 
             <View style={{ flex: 1, gap: 10 }}>
               <Field
@@ -266,7 +240,6 @@ export function FocusedComposeModal(props: {
               <InlineRow>
                 <Pill tone="neutral">{draftSummary.lineLabel}</Pill>
                 <Pill tone="neutral">{draftSummary.characterCount} chars</Pill>
-                <Muted>Closing this view keeps the draft, mode, model, and context on the same thread.</Muted>
               </InlineRow>
               {props.controlMessage ? <Muted>{props.controlMessage}</Muted> : null}
               <Muted>{props.providerSummary}</Muted>
