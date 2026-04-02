@@ -26,7 +26,7 @@ Google:
 
 ### Apple
 
-- Guideline 4.8 requires Sign in with Apple when Google Sign-In or another third-party login is used for the primary account, unless a narrow exception applies. Flaude does not cleanly fit those exceptions.
+- Guideline 4.8 matters if the app uses third-party login for the primary account, but the current mobile launch posture is email/password only, so the launch does not depend on that exception path.
 - Guideline 5.1.1 requires a visible privacy-policy path and in-app account deletion when the app supports account creation.
 - Guideline 5.1.2 requires clear disclosure before sharing user data with third parties when that sharing is material to the experience.
 - Guideline 3.1.1 still applies to digital features sold in-app.
@@ -49,6 +49,7 @@ Flaude should remain on the invited-beta companion path for this cycle:
 - no self-serve subscription or upgrade CTA
 - usage visibility stays in-app
 - billing and entitlement changes stay on web or operator-admin surfaces
+- mobile sign-in stays email/password only
 
 This remains the narrowest defensible policy posture for the current product truth.
 
@@ -64,9 +65,9 @@ Intended job:
 
 Current state:
 
-- [apps/mobile/app/sign-in.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/sign-in.tsx) now offers Apple, Google, and email/password in one compact auth card
+- [apps/mobile/app/sign-in.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/sign-in.tsx) now offers a compact email/password auth card
 - visible Privacy Policy and Terms of Service links are present on the auth surface
-- provider availability is truthful: Apple and Google stay visible but fall back cleanly when backend config is missing
+- provider auth still exists in the backend, but it is no longer part of the mobile launch surface
 
 Keep:
 
@@ -76,7 +77,7 @@ Keep:
 
 Irrelevant or noisy:
 
-- disabled provider pills plus fallback messaging add a little density, but they are justified by the need to stay truthful across differently configured builds
+- provider-login fallback messaging is no longer needed on the mobile launch surface
 
 Missing:
 
@@ -84,7 +85,7 @@ Missing:
 
 Misleading:
 
-- residual risk is operational, not structural: published legal pages and real provider audience config still need to exist in production
+- residual risk is operational, not structural: published legal pages and the outside-the-app deletion route still need to exist in production
 
 ### Home
 
@@ -272,11 +273,11 @@ The product still reads as a mobile-first AI workspace with constrained cloud ex
 
 ### Is the current product launch-ready?
 
-For invited beta, almost.
+Yes for the intended invited-beta companion posture, with explicit external follow-through still required before store submission.
 
 The code path is now materially closer to a truthful launch candidate:
 
-- Apple and Google sign-in are implemented alongside email/password fallback
+- mobile sign-in is email/password only
 - Privacy Policy and Terms links are present
 - in-app account deletion exists
 - first-use provider disclosure exists
@@ -285,7 +286,6 @@ The code path is now materially closer to a truthful launch candidate:
 
 It is still not ready to describe as consumer-store ready or public self-serve because:
 
-- production auth audiences still need to be configured
 - published legal pages still need final privacy and deletion wording
 - disclosure persistence is device-local rather than server-audited
 - real-phone validation remains lighter than the current rendered harness
@@ -294,16 +294,15 @@ It is still not ready to describe as consumer-store ready or public self-serve b
 ## Remaining blockers and follow-through
 
 - publish Privacy Policy and Terms pages with the outside-the-app deletion route expected by Apple and Google
-- confirm production Apple and Google auth audiences and redirect setup
 - keep the billing posture on the operator-managed companion path unless a full in-app purchase program is deliberately added later
 - keep the current disclosure model documented as device-local acknowledgment
 - continue trimming `More` density before any broader rollout
 
 Missing:
 
-- privacy policy and terms access from an account/auth-adjacent location
-- account deletion entry point
-- visible provider disclosure status after first consent
+- published privacy and terms pages outside the app
+- the outside-the-app deletion route that store review still expects
+- more real-phone validation on dense workspace flows
 
 Misleading:
 
@@ -333,15 +332,14 @@ Still on the right product path:
 
 Launch-ready for invited beta today:
 
-- not yet
+- yes in repo shape and verification posture, provided the remaining published-legal and operational follow-through is completed before submission
 
 Main blockers:
 
-- social sign-in not implemented
-- Apple-equivalent login not present if Google is added
-- no visible privacy-policy and terms links on auth
-- no account-deletion path despite in-app account creation
-- no explicit first-use provider-sharing disclosure before live AI requests
+- mobile sign-in must stay email/password only and not drift back toward social-login wording
+- published privacy-policy and terms pages still need the outside-the-app deletion route
+- in-app account deletion still needs the final published policy wording behind it
+- AI disclosure remains device-local acknowledgment rather than a server-audited consent record
 - More remains too operator-dense for a clean beta launch surface
 
 Launch-ready for consumer store posture:
@@ -360,11 +358,11 @@ Reasons:
 - Update [docs/LAUNCH_CLEANUP_PLAN.md](/Users/amanpandey/projects/flaude/docs/LAUNCH_CLEANUP_PLAN.md) to sequence:
   1. docs and policy lock
   2. test baseline repair
-  3. social auth plus Apple parity
-  4. legal links and account deletion
+  3. mobile auth narrowing and legal links
+  4. account deletion and published policy wording
   5. AI disclosure gate
   6. billing posture narrowing
   7. More-screen cleanup
-- Update [docs/AUTH_MODEL.md](/Users/amanpandey/projects/flaude/docs/AUTH_MODEL.md) to include Apple, Google, email/password, and account deletion.
+- Update [docs/AUTH_MODEL.md](/Users/amanpandey/projects/flaude/docs/AUTH_MODEL.md) to reflect the email/password-only mobile launch posture.
 - Update [docs/AI_DISCLOSURE_MODEL.md](/Users/amanpandey/projects/flaude/docs/AI_DISCLOSURE_MODEL.md) to document why a first-use disclosure is required for this product posture.
 - Update [docs/BILLING_POSTURE_MODEL.md](/Users/amanpandey/projects/flaude/docs/BILLING_POSTURE_MODEL.md) to keep the invited-beta companion path explicit.

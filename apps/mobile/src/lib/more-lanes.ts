@@ -136,7 +136,7 @@ export function buildMoreLaneOptions(input: BuildMoreLaneOptionsInput): MoreLane
     {
       accessoryLabel: input.unreadCount > 0 ? `${input.unreadCount} new` : "clear",
       accessoryTone: input.unreadCount > 0 ? "primary" : "neutral",
-      detail: "Unread alerts, finished work, and older receipts stay together instead of splitting into separate launchers.",
+      detail: "Unread alerts, finished work, and recent activity stay together instead of splitting into separate entry points.",
       id: "activity",
       title: "Activity",
     },
@@ -145,7 +145,7 @@ export function buildMoreLaneOptions(input: BuildMoreLaneOptionsInput): MoreLane
       detail:
         input.alternateWorkspaceCount > 0
           ? `Switch among ${formatCountLabel(input.alternateWorkspaceCount, "alternate workspace", "alternate workspaces")} and keep access details and account actions together.`
-          : "Access details, owner-only settings, and account actions stay together here.",
+          : "Access details, owner settings, and account actions stay together here.",
       id: "workspace",
       title: "Workspace & access",
     },
@@ -160,7 +160,7 @@ export function buildMoreLaneOptions(input: BuildMoreLaneOptionsInput): MoreLane
     },
     {
       ...deviceAccessory,
-      detail: "Current-device registration, push delivery truth, and reconnect-safe notification state stay together here.",
+      detail: "Device registration, push delivery history, and reconnect-safe notification state stay together here.",
       id: "device",
       title: "Device & notifications",
     },

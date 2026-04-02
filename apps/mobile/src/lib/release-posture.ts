@@ -7,9 +7,9 @@ export function getBillingChannelLabel() {
 }
 
 export function getReleasePostureSummary() {
-  return "Flaude is a mobile workspace companion. Billing changes, credit changes, and entitlement changes stay on web or admin surfaces, not in-app.";
+  return "Flaude is a mobile workspace companion. Billing, credit, and entitlement changes stay on web or admin surfaces, not in-app.";
 }
 
 export function getReleasePostureConstraints() {
-  return "No in-app credit packs, no subscription upsell flow, and no remote-desktop claim.";
+  return "No in-app credit packs, no subscription upsell flow, and no remote-desktop framing.";
 }

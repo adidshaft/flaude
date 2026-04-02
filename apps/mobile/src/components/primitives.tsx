@@ -24,13 +24,11 @@ import { type ThemeMode, type ThemeTokens, useThemeStore } from "../theme/store"
 type CardVariant = "default" | "muted" | "raised" | "subtle";
 type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 
-// The floating tab bar sits `bottom: 32` on iOS and is ~60px tall.
-// Add a little breathing room on top of the tab bar itself.
-const FLOATING_TAB_BAR_BOTTOM = 32;  // matches _layout.tsx
-const FLOATING_TAB_BAR_HEIGHT = 62;  // estimated height of the pill bar
+const FLOATING_TAB_BAR_BOTTOM = 32;
+const FLOATING_TAB_BAR_HEIGHT = 62;
 const FLOATING_TAB_BAR_CLEARANCE = FLOATING_TAB_BAR_BOTTOM + FLOATING_TAB_BAR_HEIGHT + 4;
-const tabBarClearance = FLOATING_TAB_BAR_CLEARANCE;  // used by Screen / ScreenList scroll padding
-const bottomDockPadding = FLOATING_TAB_BAR_CLEARANCE; // used by BottomDock in chat, etc.
+const tabBarClearance = FLOATING_TAB_BAR_CLEARANCE;
+const bottomDockPadding = FLOATING_TAB_BAR_CLEARANCE;
 
 type ThemeBundle = ReturnType<typeof createThemeBundle>;
 
@@ -481,10 +479,6 @@ export function SideBarModal({
     }
   }, [visible, slideAnim]);
 
-  // Optionally keep the modal mounted for the unmount animation duration, but 
-  // keeping it simple by unmounting it seamlessly using state vs visibility might require more code.
-  // Standard Modal will cut out immediately when visible=false, so we just use the default.
-  
   return (
     <Modal animationType="none" onRequestClose={onClose} transparent visible={visible}>
       <View style={[styles.modalScaffold, { flexDirection: "row", justifyContent: "flex-start" }]}>
@@ -494,7 +488,6 @@ export function SideBarModal({
           {
             zIndex: 1,
             transform: [{ translateX: slideAnim }],
-            // sideBarCard already carries glassmorphic bg/border — just override specific geometry
             maxWidth: "82%",
             shadowColor: "#000",
             shadowOffset: { width: 20, height: 0 },
@@ -833,8 +826,6 @@ export function InlineRow({ children }: PropsWithChildren) {
 
 export function BottomDock({ children }: PropsWithChildren) {
   const { styles } = useThemeStyles();
-  // We are inside SafeAreaView, so safe area is already handled.
-  // We only need to clear the floating tab bar: bottom offset + height + breathing room.
   return (
     <View
       style={[

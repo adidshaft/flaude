@@ -10,7 +10,7 @@ Job:
 
 Current state:
 
-- the visible UI is password-first/password-only
+- the visible UI is email/password only
 - legal links are present
 - invite-only framing is present
 
@@ -149,7 +149,8 @@ Current state:
 - support is visible
 - legal links are visible
 - delete-account flow is present
-- provider readiness and operator controls are surfaced
+- account posture is surfaced without social-login affordances
+- operator controls are surfaced
 
 Keep:
 
@@ -181,4 +182,3 @@ Simplify or remove:
 
 - ambiguous route fallback behavior
 - any hidden context swap that makes the wrong surface feel authoritative
-

@@ -51,7 +51,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.planId === "beta_byok") {
     return {
       actionLabel: "Review access",
-      detail: "This invited workspace uses your provider key for live calls. Billing or access changes still happen through operator/admin surfaces.",
+      detail: "This invited workspace uses your provider key for live calls. Billing or access changes still happen through operator and admin surfaces.",
       tone: "primary",
       title: "Invited beta access",
     };
@@ -60,7 +60,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.planId === "pilot_managed" || context.planId === "team_managed") {
     return {
       actionLabel: "Review providers",
-      detail: "This workspace can use managed live access when approved. Billing or access changes still happen through operator/admin surfaces.",
+      detail: "This workspace can use managed live access when approved. Billing or access changes still happen through operator and admin surfaces.",
       tone: "primary",
       title: "Managed beta access",
     };
@@ -69,7 +69,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.planId === "enterprise") {
     return {
       actionLabel: "Review providers",
-      detail: "This workspace is managed centrally and may use BYOK or managed live access when approved. Billing changes stay through operator/admin surfaces.",
+      detail: "This workspace is managed centrally and may use BYOK or managed live access when approved. Billing changes stay through operator and admin surfaces.",
       tone: "success",
       title: "Enterprise access",
     };

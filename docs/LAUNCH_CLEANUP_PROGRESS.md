@@ -35,19 +35,20 @@ Why it improves launch readiness:
 
 - the current UI and the automated evidence now match again
 
-### Phase 117: Auth expansion and legal surface
+### Phase 117: Auth narrowing and legal surface
 
 Status: completed
 
 What changed:
 
-- added Sign in with Apple and Google Sign-In with truthful fallback when backend config is missing
-- added visible Privacy Policy and Terms of Service links on auth
-- persisted auth method so the app can describe the current session honestly
+- narrowed the mobile launch auth posture to email/password only
+- removed Apple and Google sign-in from the mobile auth surface and client config
+- kept visible Privacy Policy and Terms of Service links on auth
+- kept the session state honest for the current password-only launch posture
 
 Why it improves launch readiness:
 
-- the auth surface is now materially closer to Apple- and Google-defensible invited-beta posture
+- the auth surface now matches the narrower mobile launch decision instead of implying a social-login posture we are not shipping
 
 ### Phase 118: AI disclosure and consent flow
 
@@ -83,7 +84,7 @@ Status: completed
 
 What changed:
 
-- simplified auth copy to workspace-first language
+- simplified auth copy to workspace-first, email/password language
 - added account legal and deletion access to `More`
 - renamed admin-heavy sections so operator controls read more explicitly as operator-admin
 
@@ -115,11 +116,10 @@ What changed:
 
 Remaining blockers:
 
-- production Apple and Google audiences still need to be configured
-- published legal pages still need the outside-the-app deletion route expected by Apple and Google
+- published legal pages still need the outside-the-app deletion route expected by store review
 - disclosure persistence is device-local rather than server-audited
 - real-phone validation remains lighter than the rendered harness
 
 ## Current assessment
 
-Flaude is now launch-ready for the invited-beta companion posture in code and repo shape, with explicit operational follow-through still required before store submission.
+Flaude is now launch-ready for the invited-beta companion posture in code and repo shape, with explicit operational follow-through still required before store submission. The mobile launch auth posture is email/password only.

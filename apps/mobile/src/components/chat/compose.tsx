@@ -316,9 +316,9 @@ export function FocusedComposeModal(props: {
                 backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.02)" : "rgba(255,255,255,0.03)",
                 borderColor: tokens.border,
                 borderRadius: 16,
-                fontSize: 15,
+                fontSize: 14,
                 fontFamily: tokens.fontProse,
-                lineHeight: 22,
+                lineHeight: 20,
               }}
               value={props.draft}
             />

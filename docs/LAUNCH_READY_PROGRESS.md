@@ -2,7 +2,7 @@
 
 ## Baseline
 
-Current status: this cycle begins from a launch-shaped invited-beta repo with good core product structure and one major truth gap around auth posture.
+Current status: the repo now presents a launch-shaped invited-beta product with the major auth-truth split resolved in favor of a narrower email/password-only mobile posture.
 
 ## What Is Already Launch-Shaped
 
@@ -13,17 +13,15 @@ Current status: this cycle begins from a launch-shaped invited-beta repo with go
 - focused mobile composer
 - honest CLI constraints and project-root truth
 - usage and billing posture that stays outside consumer checkout
-- support, deletion, and legal access on the `More` surface
+- support, deletion, legal access, and account posture on the `More` surface
 
 ## What Still Needs Cleanup
 
-- sign-in truth drift between current UI and older docs
-- provider-auth remnants in API/client layers that no longer match the visible mobile posture
-- some helper copy that still sounds like scaffold text
-- denser operator-style sections in `More`
-- rendered verification drift against the current UI
+- published legal pages still need the outside-the-app deletion route expected by store review
+- AI disclosure persistence remains device-local rather than server-audited
+- `More` is still denser than the rest of the app and should keep being trimmed before any broader rollout
+- real-phone validation remains lighter than the rendered and helper-based verification already in repo
 
 ## Assessment
 
-The product direction is still right. The repo is close to launch-clean for an invited-beta companion, but it is not ready to be described as fully launch-ready until auth and docs tell one truthful story and the tests are aligned with the current UI.
-
+The product direction is still right. The repo now reads like a truthful invited-beta companion: email/password-only mobile auth, no in-app billing path, explicit CLI constraints, and launch docs that match the current UI. The remaining work is operational follow-through, not another repo-wide redesign.

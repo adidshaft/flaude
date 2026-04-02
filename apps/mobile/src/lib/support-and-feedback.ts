@@ -34,11 +34,11 @@ export function getSupportPostureLabel(input: Pick<SupportBriefInput, "currentWo
     return "Billing restricted";
   }
 
-  return "Beta support";
+  return "Workspace support";
 }
 
 export function getSupportPostureSummary() {
-  return "Use this space to report bugs, blocked states, or confusing behavior with the current workspace context attached.";
+  return "Use this space to report bugs, blocked states, or confusing behavior with the current workspace attached.";
 }
 
 export function getSupportPostureDetail() {
@@ -46,11 +46,11 @@ export function getSupportPostureDetail() {
 }
 
 export function getSupportDeliverySummary() {
-  return "Report issue opens a mail draft when the device can handle mail links. Share note is the fallback if the mail app cannot open.";
+  return "Report issue opens a mail draft when the device can handle mail links. Share note is the fallback when it cannot.";
 }
 
 export function getSupportFallbackDetail() {
-  return "If the device cannot open a mail draft, use Share note or paste the same note into another tracker.";
+  return "If the device cannot open a mail draft, use Share note or paste the note into another tracker.";
 }
 
 export function getSupportShareTitle() {

@@ -20,7 +20,7 @@ export function buildMoreQuickActions(input: {
       detail:
         input.settledCostCents > 0
           ? `Spend and budget truth are available, with ${input.unreadCount} alert${input.unreadCount === 1 ? "" : "s"} nearby.`
-          : "Open settled spend, forecast, and budget posture without implying self-serve billing changes.",
+          : "Review settled spend, forecast, and budget posture.",
       icon: "activity",
       id: "usage",
       title: "Usage",
@@ -29,8 +29,8 @@ export function buildMoreQuickActions(input: {
     {
       detail:
         input.workspaceStatus === "suspended"
-          ? "Report launch blockers or workspace confusion with a prefilled beta support note."
-          : "Report bugs, share beta feedback, or capture confusing states with a prefilled support note.",
+          ? "Report workspace blockers or confusion with a prefilled support note."
+          : "Report bugs, share feedback, or capture confusing states with a prefilled support note.",
       icon: "life-buoy",
       id: "support",
       title: "Support",
@@ -39,7 +39,7 @@ export function buildMoreQuickActions(input: {
     {
       detail:
         input.workspaceStatus === "active"
-          ? "Profile, workspace switching, device state, and sign-out live here."
+          ? "Profile, workspace switching, device registration, and sign-out live here."
           : "Account and workspace controls are available, but the current workspace needs review.",
       icon: "user",
       id: "account",
@@ -53,7 +53,7 @@ export function buildMoreQuickActions(input: {
       detail:
         input.riskEventCount > 0
           ? `${input.riskEventCount} runtime or policy item${input.riskEventCount === 1 ? "" : "s"} need review.`
-          : "Operator-only rollout, runtime, and execution controls stay here.",
+          : "Operator-only rollout, runtime, and execution controls live here.",
       icon: "shield",
       id: "control_center",
       title: "Control Center",

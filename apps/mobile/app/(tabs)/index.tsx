@@ -1,4 +1,4 @@
-import { type PropsWithChildren, useEffect, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { View, Pressable, Text } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
@@ -6,20 +6,18 @@ import { router } from "expo-router";
 import {
   ActionButton,
   Card,
-  Divider,
   Heading,
   InlineRow,
   ListRow,
   MetricCard,
   MetricGrid,
-  Muted,
   NoticeCard,
   Pill,
   Screen,
   SectionTitle,
+  StackableCard,
 } from "../../src/components/primitives";
 import { useThemeStyles } from "../../src/components/primitives";
-import { WorkContextCard } from "../../src/components/work-context";
 import { api } from "../../src/lib/api";
 import {
   formatCompactNumber,
@@ -52,8 +50,6 @@ function toggleHomeSection(collapsedSectionIds: string[], sectionId: HomeSection
     ? collapsedSectionIds.filter((candidate) => candidate !== sectionId)
     : [...collapsedSectionIds, sectionId];
 }
-
-import { StackableCard } from "../../src/components/primitives";
 
 export default function HomeScreen() {
   const { tokens } = useThemeStyles();
@@ -223,7 +219,7 @@ export default function HomeScreen() {
 
       {/* Budget/metrics as collapsible — default collapsed */}
       <StackableCard
-        collapsed={isHomeSectionCollapsed(collapsedSectionIds, "last_24h") !== false ? true : isHomeSectionCollapsed(collapsedSectionIds, "last_24h")}
+        collapsed={isHomeSectionCollapsed(collapsedSectionIds, "last_24h")}
         count={`${formatMoney(Math.max(usage.budgetRemainingCents, 0))} left`}
         detail="Spend, forecast, and run counts"
         icon="dollar-sign"

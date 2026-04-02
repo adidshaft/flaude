@@ -1379,16 +1379,16 @@ function ChatTranscript({
         messageRole: {
           color: tokens.textMuted,
           fontFamily: tokens.fontStrong,
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: "600",
           textTransform: "uppercase",
         },
         messageText: {
           color: tokens.text,
           fontFamily: tokens.fontProse,
-          fontSize: 15,
+          fontSize: 14,
           fontWeight: "400",
-          lineHeight: 22,
+          lineHeight: 20,
         },
         userBubble: {
           alignSelf: "flex-end",

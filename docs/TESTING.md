@@ -32,7 +32,7 @@ Current automated posture:
 - compose summary helpers cover focus/expand thresholds, lane context labels, and draft-length summaries
 - transcript helpers cover file/action extraction, command extraction, diff detection, result highlights, and plain-prose fallback
 - draft-store helpers cover thread-local model/mode persistence, empty-text draft restores, and project draft sanitization
-- auth helpers cover provider availability, legal links, and auth-method labeling
+- auth helpers cover email/password posture, legal links, and auth-method labeling
 - AI disclosure helpers cover first-use provider gating, workspace/provider-scoped persistence, and provider-aware copy
 - project-detail helpers cover project-root, selected-path, and command-focus truth without claiming a persistent shell cwd
 - usage helpers cover settled-versus-pending truth, plan posture, and upgrade-path copy
@@ -40,11 +40,11 @@ Current automated posture:
 - support helpers cover the prefilled support note and mailto/share draft behavior used by the More support surface
 - more-quick-actions helpers cover the support surface alongside usage, account, and control-center visibility
 - onboarding and beta-access helpers cover first-run posture, activation messaging, and access-state truth
-- rendered screen-tree coverage now exists for Home empty/active, access banners, compact/focused compose, first-live-provider disclosure gating, CLI active/resumable, and Usage healthy/warning states
+- rendered screen-tree coverage now exists for sign-in, Home empty/active, access banners, compact/focused compose, first-live-provider disclosure gating, CLI active/resumable, and Usage healthy/warning states
 - rendered route coverage now also exercises dense chat transcript/thread scanning, dense CLI session scanning, and the More support fallback path
 - the mobile test harness now uses a shared Expo vector-icons stub so shared component tests can import the primitives layer without the package-resolution crash
 - current rendered assertions follow the live UI copy: compact compose checks the visible model, mode, and `Full` chip; the CLI workbench checks the selected running tab and empty-output prompt; the sidebar test covers idle and archived counts
-- API coverage now includes provider-auth session exchange and in-app account deletion
+- API coverage now includes login/register, session refresh, and in-app account deletion
 
 ## Current Coverage
 

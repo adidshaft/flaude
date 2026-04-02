@@ -10,9 +10,7 @@
       "expo-router",
       "expo-secure-store",
       "expo-notifications",
-      "expo-font",
-      "expo-apple-authentication",
-      "expo-web-browser"
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true

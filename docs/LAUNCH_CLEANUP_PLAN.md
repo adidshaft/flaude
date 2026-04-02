@@ -12,7 +12,7 @@ Finish Flaude as a truthful invited-beta launch candidate by verifying the integ
 - Keep BYOK-first default posture.
 - Keep billing and entitlement changes outside the app.
 - Do not implement self-serve in-app purchase in this cycle.
-- Keep Google Sign-In paired with Sign in with Apple on iOS.
+- Keep the mobile launch auth posture email/password only.
 - Treat in-app account deletion as required because account creation exists in-app.
 - Treat first-use AI provider disclosure as required for the current product and policy posture.
 
@@ -32,7 +32,7 @@ Finish Flaude as a truthful invited-beta launch candidate by verifying the integ
 
 ### 3. Auth and legal integration follow-through
 
-- verify Apple and Google sign-in with truthful fallback when backend config is missing
+- keep the mobile sign-in surface email/password only and truthful about that posture
 - keep visible Privacy Policy and Terms links on auth and account surfaces
 - keep the in-app deletion flow working and documented
 - call out the remaining external dependency: published legal pages still need the outside-the-app deletion route
@@ -61,8 +61,8 @@ Finish Flaude as a truthful invited-beta launch candidate by verifying the integ
 ### Sign-in
 
 - keep the compact auth card
-- keep Apple, Google, email/password, and legal links in one truthful surface
-- keep provider availability and fallback messaging calm
+- keep email/password and legal links in one truthful surface
+- keep the invited-beta framing calm and compact
 
 ### Home
 
@@ -104,7 +104,7 @@ By the end of this cycle:
 - `pnpm test` passes
 - `pnpm build` passes
 - invited-beta posture remains truthful across docs and UI
-- auth flow is Apple and Google defensible
+- auth flow is email/password only and visibly so
 - privacy, terms, deletion, and AI disclosure surfaces are present
 - no surface implies in-app purchase or unsupported consumer launch
 - remaining ops prerequisites are explicit rather than hidden

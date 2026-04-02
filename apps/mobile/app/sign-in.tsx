@@ -16,7 +16,7 @@ import {
 } from "../src/components/primitives";
 import { api } from "../src/lib/api";
 import { trackActivationCheckpoint } from "../src/lib/activation-events";
-import { getAuthLegalLinks, getAuthMethodLabel, getAuthProviderSummary } from "../src/lib/auth";
+import { getAuthLegalLinks, getAuthPostureSummary } from "../src/lib/auth";
 import {
   getActivationCopy,
   getByokPrimer,
@@ -54,7 +54,6 @@ function isAuthMessage(value: string | null) {
 export default function SignInScreen() {
   const { tokens, mode } = useThemeStyles();
   const deviceId = useSessionStore((state) => state.deviceId);
-  const authMethod = useSessionStore((state) => state.authMethod);
   const availableWorkspaces = useSessionStore((state) => state.availableWorkspaces);
   const currentWorkspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const setApiBaseUrl = useSessionStore((state) => state.setApiBaseUrl);
@@ -74,6 +73,7 @@ export default function SignInScreen() {
 
   const visibleSessionNotice = isAuthMessage(sessionNotice) ? sessionNotice : null;
   const legalLinks = getAuthLegalLinks();
+  const authPostureSummary = getAuthPostureSummary(null);
 
   useEffect(() => {
     if (!sessionNotice) {
@@ -200,9 +200,9 @@ export default function SignInScreen() {
                 <View style={{ alignItems: "center", gap: 8 }}>
                   <InlineRow>
                     <Pill tone="primary">Invite-only beta</Pill>
-                    <Pill tone="neutral">{getAuthMethodLabel(authMethod)}</Pill>
+                    <Pill tone="neutral">Email/password only</Pill>
                   </InlineRow>
-                  <Muted>{getAuthProviderSummary(authMethod)}</Muted>
+                  <Muted>{authPostureSummary}</Muted>
                 </View>
 
                 {visibleSessionNotice ? (
@@ -216,8 +216,8 @@ export default function SignInScreen() {
                   </NoticeCard>
                 ) : null}
 
-                <NoticeCard title="Password sign-in" tone="neutral">
-                  Email and password are the supported local sign-in path for this build.
+                <NoticeCard title="Email access" tone="neutral">
+                  Email and password are the supported invited-beta access path.
                 </NoticeCard>
 
                 <View style={{ gap: 14 }}>
@@ -247,7 +247,7 @@ export default function SignInScreen() {
                 </View>
 
                 <ActionButton disabled={pending} onPress={() => void submitPasswordAuth()}>
-                  {pending ? "Please wait..." : authMode === "login" ? "Sign In" : "Create Account"}
+                  {pending ? "Please wait..." : authMode === "login" ? "Sign In" : "Create Invited Account"}
                 </ActionButton>
 
                 <ActionButton
@@ -255,7 +255,7 @@ export default function SignInScreen() {
                   onPress={() => setAuthMode(authMode === "login" ? "register" : "login")}
                   tone="ghost"
                 >
-                  {authMode === "login" ? "Create Account" : "Sign in instead"}
+                  {authMode === "login" ? "Create invited account" : "Sign in instead"}
                 </ActionButton>
 
                 <View style={{ gap: 8 }}>

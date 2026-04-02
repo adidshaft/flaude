@@ -1,4 +1,4 @@
-export type AuthMethod = "password" | "apple" | "google";
+export type AuthMethod = "password";
 
 export type AuthLink = {
   label: string;
@@ -27,38 +27,11 @@ export function getAuthLegalLinks(): AuthLink[] {
 }
 
 export function getAuthMethodLabel(method: AuthMethod | null | undefined) {
-  switch (method) {
-    case "apple":
-      return "Signed in with Apple";
-    case "google":
-      return "Signed in with Google";
-    case "password":
-      return "Signed in with email";
-    default:
-      return "Not signed in";
-  }
+  return method ? "Signed in with email" : "Not signed in";
 }
 
-export function getAuthProviderButtonLabel(method: Exclude<AuthMethod, "password">) {
-  switch (method) {
-    case "apple":
-      return "Continue with Apple";
-    case "google":
-      return "Continue with Google";
-    default:
-      return method;
-  }
-}
-
-export function getAuthProviderSummary(method: AuthMethod | null | undefined) {
-  switch (method) {
-    case "apple":
-      return "Apple keeps the sign-in handoff tight on iPhone and iPad.";
-    case "google":
-      return "Google handles the identity handoff for invited workspace access.";
-    case "password":
-      return "Email and password remain available for invited workspace access.";
-    default:
-      return "Choose the provider that matches your invited workspace account.";
-  }
+export function getAuthPostureSummary(method: AuthMethod | null | undefined) {
+  return method
+    ? "This workspace session is using email and password."
+    : "Use the invited workspace email and password to sign in.";
 }

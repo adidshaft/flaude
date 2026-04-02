@@ -48,7 +48,7 @@ describe("buildMoreLaneOptions", () => {
       accessoryLabel: "clear",
       title: "Activity",
     });
-    expect(result[0]?.detail).toContain("Unread alerts, finished work, and older receipts");
+    expect(result[0]?.detail).toContain("recent activity");
     expect(result[4]).toMatchObject({
       accessoryLabel: "2 review",
       accessoryTone: "warning",

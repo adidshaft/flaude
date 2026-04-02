@@ -77,7 +77,7 @@ import {
   getReleasePostureConstraints,
   getReleasePostureSummary,
 } from "../../src/lib/release-posture";
-import { getAuthLegalLinks, getAuthMethodLabel, getAuthProviderSummary } from "../../src/lib/auth";
+import { getAuthLegalLinks, getAuthMethodLabel, getAuthPostureSummary } from "../../src/lib/auth";
 import { getWorkspaceAccessBanner } from "../../src/lib/access-states";
 import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import { aiDisclosureStore, isAiDisclosureRequired } from "../../src/lib/ai-disclosure";
@@ -819,7 +819,7 @@ export default function MoreScreen() {
     }
 
     setCurrentWorkspaceId(nextWorkspaceId);
-      setAdminMessage("Switched workspace. Refreshing this device's workspace data.");
+    setAdminMessage("Switched workspace. Refreshing this device's workspace data.");
     setNotificationRegistration({
       message: "Syncing this device with the selected workspace.",
       status: "syncing",
@@ -1028,14 +1028,14 @@ export default function MoreScreen() {
             </ActionButton>
           </InlineRow>
         }
-        detail="Unread alerts, finished work, and older receipts stay together here so activity does not split across separate menu entries."
+        detail="Unread alerts, finished work, and recent activity stay together here so activity does not split across separate menu entries."
         onClose={() => setActivePanel(null)}
         title="Activity"
         visible={activePanel === "activity"}
       >
         {notificationsQuery.isLoading || jobsQuery.isLoading ? (
           <NoticeCard title="Loading activity" tone="primary">
-            Pulling unread alerts, finished work, and older receipts for this workspace.
+            Pulling unread alerts, finished work, and recent activity for this workspace.
           </NoticeCard>
         ) : null}
         {activityErrorSummary ? (
@@ -1425,7 +1425,7 @@ export default function MoreScreen() {
           <InlineRow>
             <Pill tone="neutral">{getAuthMethodLabel(authMethod)}</Pill>
           </InlineRow>
-          <Muted>{getAuthProviderSummary(authMethod)}</Muted>
+          <Muted>{getAuthPostureSummary(authMethod)}</Muted>
           <InlineRow>
             {legalLinks.map((link) => (
               <Pressable key={link.label} onPress={() => void Linking.openURL(link.url)}>
@@ -1467,7 +1467,7 @@ export default function MoreScreen() {
             </Card>
           ) : null}
           <Muted>Sign out clears the local session and revokes this device registration.</Muted>
-          <Muted>Delete account permanently removes this invited-beta account from Flaude.</Muted>
+          <Muted>Delete account permanently removes this account from Flaude.</Muted>
           <ActionButton onPress={() => setShowDeleteAccountConfirm(true)} tone="danger">
             Delete account
           </ActionButton>
@@ -1501,7 +1501,7 @@ export default function MoreScreen() {
             </ActionButton>
           </InlineRow>
         }
-        detail="Type DELETE to permanently remove this invited-beta account. This action signs the device out and clears the stored account from Flaude."
+        detail="Type DELETE to permanently remove this account. This action signs the device out and clears the stored account from Flaude."
         onClose={() => {
           setDeleteAccountConfirmation("");
           setDeleteAccountMessage(null);
@@ -1523,7 +1523,7 @@ export default function MoreScreen() {
           value={deleteAccountConfirmation}
         />
         <Muted>
-          The Privacy Policy should also provide the outside-the-app deletion route required for store review.
+          The Privacy Policy should include the outside-the-app deletion route required for store review.
         </Muted>
       </BottomCardModal>
 

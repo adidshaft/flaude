@@ -384,8 +384,11 @@ describe("rendered mobile verification", () => {
 
     expect(text).toContain("Invite-only beta");
     expect(text).toContain("Email/password only");
-    expect(text).toContain("Email sign-in");
+    expect(text).toContain("Email access");
+    expect(text).not.toContain("Apple");
+    expect(text).not.toContain("Google");
     expect(text).toContain("Sign In");
+    expect(text).toContain("Create invited account");
     expect(text).toContain("Privacy Policy");
     expect(text).toContain("Terms of Service");
     expect(text).toContain("Workspace activation");

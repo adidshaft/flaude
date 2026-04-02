@@ -10,8 +10,8 @@ Implement a blocking first-use disclosure before the first provider-backed AI re
 
 Apple's App Review Guidelines checked on 2026-04-02 state that:
 
-- apps must secure user consent for collected data
-- apps must explain third-party sharing in the privacy policy
+- apps may not use, transmit, or share personal data without first obtaining permission
+- apps must provide access to information about how and where the data will be used
 - apps must clearly disclose sharing with third parties, including third-party AI, and obtain explicit permission before doing so
 
 Google Play's User Data policy checked on 2026-04-02 states that:

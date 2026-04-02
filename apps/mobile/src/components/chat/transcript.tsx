@@ -153,8 +153,8 @@ export function AssistantMessageContent({
                 style={{
                   color: tokens.terminalText,
                   fontFamily: tokens.fontMono,
-                  fontSize: 13,
-                  lineHeight: 19,
+                  fontSize: 12,
+                  lineHeight: 18,
                 }}
               >
                 {block.code}
@@ -182,8 +182,8 @@ export function AssistantMessageContent({
                 style={{
                   color: tokens.text,
                   fontFamily: tokens.fontProse,
-                  fontSize: 15,
-                  lineHeight: 22,
+                  fontSize: 14,
+                  lineHeight: 20,
                 }}
               >
                 {block.text}
@@ -207,8 +207,8 @@ export function AssistantMessageContent({
                         color: tokens.text,
                         flex: 1,
                         fontFamily: tokens.fontProse,
-                        fontSize: 15,
-                        lineHeight: 22,
+                        fontSize: 14,
+                        lineHeight: 20,
                       }}
                     >
                       {item}

@@ -14,13 +14,13 @@ Checked directly on 2026-04-02:
 
 Flaude is still on the right product path: a mobile-first AI workspace with a compact shell, durable context restoration, thread-level AI controls, constrained CLI truth, and project-root honesty.
 
-The Gemini/UI-overhaul cycle improved the product materially, but the repo is not yet fully launch-clean. The biggest remaining issue is truth drift around auth: the visible mobile sign-in screen is currently password-first/password-only, while the API and client still retain Apple and Google auth hooks and older docs still describe social auth as already live.
+The Gemini/UI-overhaul cycle improved the product materially, and this pass narrowed mobile auth to email/password only. The repo now tells one clearer invited-beta story across mobile UI, tests, and launch docs.
 
 ## Surface Audit
 
 | Surface | Intended job | What works | What is irrelevant or noisy | What is missing | What is misleading | What should change |
 | --- | --- | --- | --- | --- | --- | --- |
-| Sign-in | Explain invited-beta access and get a user into the workspace without overstating launch maturity | Compact single-screen flow, invite-only framing, legal links, and a clear password sign-in path | Debug-only connection controls and some auth-method helper text add density | A single repo-level decision on whether provider auth is actually part of launch posture | Docs and helper text still imply Apple/Google auth is live even though the visible UI is password-only | Reconcile docs, tests, config, and UI to one truthful auth posture before claiming launch readiness |
+| Sign-in | Explain invited-beta access and get a user into the workspace without overstating launch maturity | Compact single-screen flow, invite-only framing, legal links, and a clear email/password sign-in path | Debug-only connection controls add density | Very little at the surface level now | The launch risk is no longer product copy drift; it is mostly external legal-page follow-through | Keep the password-only launch posture explicit everywhere and avoid reintroducing provider wording |
 | Home | Summarize workspace state and make the next useful action obvious | Strong current-context, resume actions, and access-state banners | A few cards still carry more state than a first-glance mobile summary needs | Nothing launch-critical | The screen can still feel slightly CLI-forward in mixed states | Keep the current hierarchy, but continue trimming extra context that does not help first-action choice |
 | Chat | Provide the main mobile AI collaboration surface with explicit provider/model/project/thread truth | Thread-level provider and model choice, `Planning / Fast`, focused compose, and linked CLI truth | Environment chrome and helper cards can compete with the transcript if overused | Broader cleanup of older wording that still sounds beta-internal | Nothing major on the send path, but the repo should not imply hidden provider capabilities that are not surfaced | Keep the overhaul gains, simplify noisy chrome, and keep disclosure and linked-context truth visible |
 | CLI | Expose durable command sessions without pretending to be a full shell | Durable tabs, active/resumable session modeling, and explicit non-PTY framing | Session-management chrome can get visually busy | Stronger overflow handling for dense tab sets | Any shell-equivalence wording would be wrong | Preserve session truth, keep line-input constraints explicit, and avoid “full terminal” language |
@@ -40,7 +40,6 @@ The Gemini/UI-overhaul cycle improved the product materially, but the repo is no
 
 ## What Drifted Or Needs Cleanup
 
-- The sign-in story is split across the UI, API client, backend auth endpoints, and docs.
 - Some helper text still sounds like rollout-era scaffolding.
 - `More` still carries more operator density than a launch-clean mobile companion should need.
 - Several screens repeat the same truth in multiple places, which adds weight without adding clarity.
@@ -49,18 +48,12 @@ The Gemini/UI-overhaul cycle improved the product materially, but the repo is no
 
 Is Flaude invited-beta launch-ready right now?
 
-Not yet, at least not as a fully launch-clean repo.
+Yes for the intended invited-beta posture, with explicit external follow-through still required before store submission.
 
-The product shape is right, but the launch story is still drifting in the docs and auth surface. The current build is close enough to feel like a real product, yet not clean enough to ship without either:
-
-1. finishing a consistent social-auth posture, or
-2. explicitly narrowing the launch story to password-only mobile sign-in and removing the stale provider-auth assumptions everywhere else.
+The product shape is right, the auth decision is now narrower and truthful, and the verification bar is green. The remaining risks are now mostly operational and external rather than repo-internal.
 
 ## Remaining Blockers
 
-- auth posture is not yet one truthful repo-wide story
-- rendered mobile verification still needs reconciliation with the current UI
-- older launch docs still overstate social auth
-- some copy still reads as internal beta scaffolding instead of product guidance
-- `More` remains denser than ideal for a launch-clean beta
-
+- published Privacy Policy and Terms pages still need the outside-the-app deletion route expected by store review
+- AI disclosure persistence remains device-local rather than server-audited
+- real-phone validation remains lighter than the rendered harness and helper coverage

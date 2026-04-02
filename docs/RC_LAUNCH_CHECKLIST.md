@@ -15,7 +15,7 @@
 - [x] The fastest first-value action is visible on first open
 - [x] Onboarding cues stay compact, calm, and dismissible
 - [x] First-value routing does not dead-end in empty shells
-- [x] Apple Sign-In and Google Sign-In stay truthful about availability and fallback
+- [x] Email/password sign-in stays truthful about the invited-beta launch posture
 - [x] Privacy Policy and Terms of Service links are visible from the auth surface
 - [x] In-app account deletion is available because account creation exists in-app
 - [x] The first live provider send is blocked behind explicit AI-provider disclosure
@@ -55,7 +55,7 @@
 
 ## Remaining Watch Items
 
-- Production legal pages still need the outside-the-app deletion route and final published privacy wording expected by Apple and Google.
-- Apple and Google provider auth still depend on production audience configuration; the app truthfully falls back when those values are unset.
+- Production legal pages still need the outside-the-app deletion route and final published privacy wording expected by store review.
+- If third-party sign-in is reintroduced later, it should be treated as a fresh launch decision with a new policy review.
 - Dense transcript and heavy-workspace scanning still need more real-phone passes before widening access materially.
 - The rendered harness is stronger than helper-only coverage, but it still is not physical-device certification.

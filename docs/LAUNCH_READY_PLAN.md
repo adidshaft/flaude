@@ -10,7 +10,8 @@ Make Flaude launch-clean for the current invited-beta companion posture without 
 
 - The product path is still correct: mobile-first AI workspace, not a generic remote desktop.
 - The Gemini/UI-overhaul improvements are real and worth keeping.
-- The repo still has launch-truth drift, mainly around auth and older docs.
+- The repo now has one clear mobile auth decision: email/password only.
+- The remaining launch-truth drift is mostly in older docs and leftover helper text.
 - Billing remains outside the app.
 - The app should stay operator-gated and invite-led.
 
@@ -18,9 +19,9 @@ Make Flaude launch-clean for the current invited-beta companion posture without 
 
 ### 1. Auth truth alignment
 
-- Decide one mobile launch posture and align UI, config, tests, and docs to it.
-- Remove any stale social-auth assumptions from docs if the launch posture is password-only.
-- If social auth remains in scope, keep the UI, backend, and docs in lockstep and do not leave provider support half-exposed.
+- Keep the mobile launch posture email/password only and align UI, config, tests, and docs to it.
+- Remove any stale social-auth assumptions from docs, configs, and helper text.
+- Treat provider auth as dormant backend capability unless the launch posture changes again later.
 
 ### 2. Surface cleanup
 
@@ -46,4 +47,3 @@ Flaude is ready to move toward invited-beta launch only when:
 - the surfaced product claims match the backend truth
 - the current UI reads like a real mobile workspace, not an internal beta shell
 - the verification baseline is green again
-
