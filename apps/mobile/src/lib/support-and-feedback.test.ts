@@ -50,7 +50,7 @@ describe("support and feedback helpers", () => {
   });
 
   it("describes support posture truthfully across restricted and suspended states", () => {
-    expect(getSupportPostureLabel(baseInput)).toBe("Beta support");
+    expect(getSupportPostureLabel(baseInput)).toBe("Workspace support");
     expect(
       getSupportPostureLabel({
         ...baseInput,
@@ -63,10 +63,10 @@ describe("support and feedback helpers", () => {
         currentWorkspaceStatus: "suspended",
       }),
     ).toBe("Workspace suspended");
-    expect(getSupportPostureSummary()).toContain("current workspace context");
+    expect(getSupportPostureSummary()).toContain("current workspace attached");
     expect(getSupportPostureDetail()).toContain("workspace, route, plan, billing, runtime, and device details");
     expect(getSupportDeliverySummary()).toContain("Share note is the fallback");
-    expect(getSupportFallbackDetail()).toContain("paste the same note into another tracker");
+    expect(getSupportFallbackDetail()).toContain("paste the note into another tracker");
   });
 
   it("opens a mail draft and only treats device-open failure as unavailable", async () => {

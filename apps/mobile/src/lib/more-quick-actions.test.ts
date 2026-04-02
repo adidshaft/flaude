@@ -12,7 +12,7 @@ describe("more quick actions", () => {
     });
 
     expect(actions.map((action) => action.id)).toEqual(["usage", "support", "account"]);
-    expect(actions[0]?.detail).toContain("self-serve billing changes");
+    expect(actions[0]?.detail).toContain("Review settled spend");
   });
 
   it("only shows control center when the user can access operator controls", () => {

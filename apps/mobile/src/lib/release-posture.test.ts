@@ -13,6 +13,6 @@ describe("release posture helpers", () => {
     expect(getReleasePostureSummary()).toContain("workspace companion");
     expect(getReleasePostureSummary()).toContain("not in-app");
     expect(getReleasePostureConstraints()).toContain("No in-app credit packs");
-    expect(getReleasePostureConstraints()).toContain("no remote-desktop claim");
+    expect(getReleasePostureConstraints()).toContain("no remote-desktop framing");
   });
 });

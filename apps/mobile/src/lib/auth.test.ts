@@ -2,23 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   getAuthLegalLinks,
   getAuthMethodLabel,
-  getAuthProviderButtonLabel,
-  getAuthProviderSummary,
+  getAuthPostureSummary,
 } from "./auth";
 
 describe("auth helpers", () => {
   it("keeps the auth surface labels compact and truthful", () => {
-    expect(getAuthMethodLabel("apple")).toBe("Signed in with Apple");
-    expect(getAuthMethodLabel("google")).toBe("Signed in with Google");
+    expect(getAuthMethodLabel(null)).toBe("Not signed in");
     expect(getAuthMethodLabel("password")).toBe("Signed in with email");
-    expect(getAuthProviderButtonLabel("apple")).toBe("Continue with Apple");
-    expect(getAuthProviderButtonLabel("google")).toBe("Continue with Google");
   });
 
-  it("keeps the provider summary and legal links readable", () => {
-    expect(getAuthProviderSummary("apple")).toContain("Apple");
-    expect(getAuthProviderSummary("google")).toContain("Google");
-    expect(getAuthProviderSummary("password")).toContain("Email and password");
+  it("keeps the posture summary and legal links readable", () => {
+    expect(getAuthPostureSummary(null)).toContain("invited workspace email and password");
+    expect(getAuthPostureSummary("password")).toContain("email and password");
 
     const links = getAuthLegalLinks();
     expect(links).toHaveLength(2);
