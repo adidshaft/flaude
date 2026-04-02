@@ -743,30 +743,48 @@ export default function ChatScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }} keyboardVerticalOffset={0}>
         {/* Compact 1-line header */}
-        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Pressable onPress={() => setShowSidebar(true)} hitSlop={8} style={{ padding: 4 }}>
             <Feather name="menu" size={17} color={tokens.text} />
           </Pressable>
 
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-            <View style={{
-              width: 7, height: 7, borderRadius: 4,
+          {/* Title + status dot */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0,
               backgroundColor: activeChatJobStatuses.size > 0 ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
             }} />
-            <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", flex: 1 }} numberOfLines={1}>
+            <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", flexShrink: 1 }} numberOfLines={1}>
               {selectedChatSession?.title ?? selectedProject?.name ?? "Chat"}
-            </Text>
-            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11 }} numberOfLines={1}>
-              {selectedChatSession ? formatRelativeTime(selectedChatSession.updatedAt) : "new thread"}
             </Text>
           </View>
 
+          {/* Right: timestamp + quick-jump icons (CLI, Project) */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}>
+            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11 }} numberOfLines={1}>
+              {selectedChatSession ? formatRelativeTime(selectedChatSession.updatedAt) : "new thread"}
+            </Text>
+            {linkedTerminalSessions[0] ? (
+              <Pressable onPress={openLinkedTerminal} hitSlop={10} style={{ padding: 3 }}>
+                <Feather name="terminal" size={16} color={tokens.textMuted} />
+              </Pressable>
+            ) : null}
+            {selectedProject ? (
+              <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} hitSlop={10} style={{ padding: 3 }}>
+                <Feather name="folder" size={16} color={tokens.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
 
-        {/* Thread pills — fixed height horizontal scroll */}
+        {/* Thread pills — horizontal scroll, fixed 28px height */}
         {primaryThreads.length ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 4 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexShrink: 0, maxHeight: 32 }}
+            contentContainerStyle={{ gap: 6, paddingHorizontal: 16, alignItems: "center", paddingVertical: 4 }}
+          >
             {primaryThreads.map((entry) => (
               <Pressable
                 key={entry.thread.id}
@@ -777,12 +795,14 @@ export default function ChatScreen() {
                 }}
                 style={({ pressed }) => ({
                   opacity: pressed ? 0.7 : 1,
+                  height: 24,
+                  alignItems: "center",
+                  justifyContent: "center",
                   backgroundColor: entry.thread.id === chatSessionId
                     ? tokens.text
                     : tokens.mode === "light" ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.08)",
-                  borderRadius: 12,
+                  borderRadius: 8,
                   paddingHorizontal: 10,
-                  paddingVertical: 5,
                   borderWidth: 1,
                   borderColor: entry.thread.id === chatSessionId ? tokens.text : tokens.border,
                 })}
@@ -795,30 +815,10 @@ export default function ChatScreen() {
           </ScrollView>
         ) : null}
 
-        {/* Context chips row — fixed height */}
-        {(selectedProject || linkedTerminalSessions.length > 0) ? (
-          <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: "center" }}>
-              {selectedProject ? (
-                <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.06)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: tokens.border }}>
-                  <Feather name="folder" size={11} color={tokens.textMuted} />
-                  <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>{selectedProject.name}</Text>
-                </Pressable>
-              ) : null}
-              {linkedTerminalSessions[0] ? (
-                <Pressable onPress={openLinkedTerminal} style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.06)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: tokens.border }}>
-                  <Feather name="terminal" size={11} color={tokens.textMuted} />
-                  <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>{linkedTerminalSessions[0].title}</Text>
-                </Pressable>
-              ) : null}
-            </ScrollView>
-          </View>
-        ) : null}
-
         {/* Error banner */}
         {accessBanner ? (
           <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
-            <Pressable onPress={() => router.push("/(tabs)/more")} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: tokens.pillWarningBg, borderRadius: 10, borderWidth: 1, borderColor: tokens.pillWarningBorder }}>
+            <Pressable onPress={() => router.push("/(tabs)/more")} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 5, paddingHorizontal: 10, backgroundColor: tokens.pillWarningBg, borderRadius: 10, borderWidth: 1, borderColor: tokens.pillWarningBorder }}>
               <Feather name="alert-triangle" size={11} color={tokens.pillWarningText} />
               <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.pillWarningText, flex: 1 }} numberOfLines={1}>{accessBanner.title} · {accessBanner.actionLabel}</Text>
             </Pressable>

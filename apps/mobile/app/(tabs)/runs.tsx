@@ -988,29 +988,37 @@ export default function RunsScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.mode === "light" ? "#f4f4f5" : "#000" }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         {/* Compact 1-line CLI header */}
-        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Pressable onPress={() => setShowSidebar(true)} hitSlop={8} style={{ padding: 4 }}>
             <Feather name="menu" size={17} color={tokens.text} />
           </Pressable>
 
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-            <View style={{
-              width: 7, height: 7, borderRadius: 4,
+          {/* Session title + status dot */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0,
               backgroundColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : activeJob && !isTerminalJobStatus(activeJob.status) ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
             }} />
-            <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", flex: 1 }} numberOfLines={1}>
+            <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", flexShrink: 1 }} numberOfLines={1}>
               {selectedTerminalSession?.title ?? "CLI"}
             </Text>
+          </View>
+
+          {/* Right: workspace·status + layers icon */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}>
             <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11 }} numberOfLines={1}>
               {sessionProject ? sessionProject.name : "Workspace"} · {sessionStatusLabel}
             </Text>
+            <Pressable onPress={() => setShowSidebar(true)} hitSlop={10} style={{ padding: 3 }}>
+              <Feather name="layers" size={16} color={tokens.textMuted} />
+            </Pressable>
           </View>
         </View>
 
         {/* Terminal fills all space between header and composer */}
-        <View style={{ flex: 1, paddingHorizontal: 12, paddingBottom: 8 }}>
+        <View style={{ flex: 1, paddingHorizontal: 12, paddingBottom: 4 }}>
+          {/* Project chip — compact inline row */}
           {sessionProject ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: "center", paddingBottom: 4 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", paddingBottom: 6, flexShrink: 0 }}>
               <Pressable
                 onPress={() => setShowProjectSelector(true)}
                 style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.06)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: tokens.border }}
@@ -1018,7 +1026,7 @@ export default function RunsScreen() {
                 <Feather name="folder" size={11} color={tokens.textMuted} />
                 <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>{sessionProject.name}</Text>
               </Pressable>
-            </ScrollView>
+            </View>
           ) : null}
           {!workspaceId ? (
             <NoticeCard title="Workspace unavailable" tone="warning">
