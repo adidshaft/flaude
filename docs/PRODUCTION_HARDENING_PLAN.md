@@ -19,11 +19,9 @@ This cycle is not a redesign. The highest-value work is making the existing prod
 
 ## Still Beta-Shaped
 
-- session restore trusted stored tokens before server revalidation
-- realtime auth failures were not handled explicitly on the client
-- first-chat retries could duplicate chat-session creation
-- some auth logging was still noisier than a launch-ready beta needs
 - `More` remains denser than the other core surfaces
+- AI disclosure persistence is still device-local
+- CLI/build/deploy retries still rely on server idempotency more than persisted mobile intent
 - physical-device evidence is lighter than rendered and helper coverage
 
 ## This Cycle's Priority Order
@@ -36,12 +34,12 @@ This cycle is not a redesign. The highest-value work is making the existing prod
 
 ## Implemented In This Pass
 
+- runtime prompt windowing now keeps a small recent lookback and deterministic compact summary instead of a count-only placeholder
+- chat send paths no longer need a separate full-history count query just to describe omitted context
+- realtime auth expiry now prefers refresh-and-reconnect when the device still has a valid refresh path
+- API auth logs are quieter in test and less noisy around successful login bookkeeping
 - startup and foreground session reconciliation via `/v1/me`
-- tabs gating until stored auth has been resolved once
-- realtime handling for structured auth and non-retryable socket errors
 - retry-safe idempotency keys for first-turn chat session creation and message submit
-- faster project build/deploy recovery by invalidating project, overview, and jobs data together
-- quieter mobile auth logging
 
 ## Remaining Priorities After This Pass
 

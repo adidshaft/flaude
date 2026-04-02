@@ -1,6 +1,6 @@
 # End To End Launch Audit
 
-Status: current repo truth pass for the Gemini/UI-overhaul cycle on 2026-04-02.
+Status: current repo truth pass for the Gemini/UI-overhaul and production-hardening cycle on 2026-04-02.
 
 ## Policy sources checked
 
@@ -14,20 +14,20 @@ Checked directly on 2026-04-02:
 
 Flaude is still on the right product path: a mobile-first AI workspace with a compact shell, durable context restoration, thread-level AI controls, constrained CLI truth, and project-root honesty.
 
-The Gemini/UI-overhaul cycle improved the product materially, and this pass narrowed mobile auth to email/password only. The repo now tells one clearer invited-beta story across mobile UI, tests, and launch docs.
+The Gemini/UI-overhaul cycle improved the product materially, and this pass keeps the invited-beta story narrower and more explicit. The repo now lines up on email/password-only mobile auth, BYOK-first provider posture, constrained CLI truth, narrow build/deploy support, and billing outside the app.
 
 ## Surface Audit
 
 | Surface | Intended job | What works | What is irrelevant or noisy | What is missing | What is misleading | What should change |
 | --- | --- | --- | --- | --- | --- | --- |
-| Sign-in | Explain invited-beta access and get a user into the workspace without overstating launch maturity | Compact single-screen flow, invite-only framing, legal links, and a clear email/password sign-in path | Debug-only connection controls add density | Very little at the surface level now | The launch risk is no longer product copy drift; it is mostly external legal-page follow-through | Keep the password-only launch posture explicit everywhere and avoid reintroducing provider wording |
+| Sign-in | Explain invited-beta access and get a user into the workspace without overstating launch maturity | Compact single-screen flow, invite-only framing, legal links, and a clear email/password sign-in path | Extra environment/debug controls still add density | Very little at the surface level now | The launch risk is mostly external legal-page follow-through rather than auth copy drift | Keep the password-only launch posture explicit everywhere and avoid reintroducing provider wording |
 | Home | Summarize workspace state and make the next useful action obvious | Strong current-context, resume actions, and access-state banners | A few cards still carry more state than a first-glance mobile summary needs | Nothing launch-critical | The screen can still feel slightly CLI-forward in mixed states | Keep the current hierarchy, but continue trimming extra context that does not help first-action choice |
-| Chat | Provide the main mobile AI collaboration surface with explicit provider/model/project/thread truth | Thread-level provider and model choice, `Planning / Fast`, focused compose, and linked CLI truth | Environment chrome and helper cards can compete with the transcript if overused | Broader cleanup of older wording that still sounds beta-internal | Nothing major on the send path, but the repo should not imply hidden provider capabilities that are not surfaced | Keep the overhaul gains, simplify noisy chrome, and keep disclosure and linked-context truth visible |
+| Chat | Provide the main mobile AI collaboration surface with explicit provider/model/project/thread truth | Thread-level provider and model choice, `Planning / Fast`, focused compose, linked CLI truth, and compacted prompt-window context | Environment chrome and helper cards can compete with the transcript if overused | Broader cleanup of older wording that still sounds beta-internal | The app should not imply invisible long-memory continuity beyond the compacted window | Keep the overhaul gains, simplify noisy chrome, and keep context compaction truthful and lightweight |
 | CLI | Expose durable command sessions without pretending to be a full shell | Durable tabs, active/resumable session modeling, and explicit non-PTY framing | Session-management chrome can get visually busy | Stronger overflow handling for dense tab sets | Any shell-equivalence wording would be wrong | Preserve session truth, keep line-input constraints explicit, and avoid “full terminal” language |
 | Projects / file directory / project root | Keep project scope, file browsing, preview posture, and build/deploy history anchored to the right project | Clear project-root language, lazy file loading, preview/build/deploy history, and local drafts | Some helper copy repeats the same project-scope idea in multiple places | A lighter way to scan files and recent paths without wading through repeated explanations | Copy must not imply mobile-app build/deploy support or broader deploy-anything capability | Trim repeated helper text and keep build/deploy claims scoped to the actual artifact pipeline |
 | Usage | Show settled versus pending usage and billing posture without implying in-app checkout | Settled/pending separation, threshold status, and operator-managed billing posture | Some reconciliation detail reads more internal than most beta users need | Nothing compliance-critical | The app must not read like a place to buy credits or upgrade plans | Keep the no-IAP posture explicit and reduce internal-looking accounting chatter where it adds little user value |
 | More | Hold support, account, provider readiness, deletion, and release posture without feeling like raw control-plane plumbing | Support, deletion, legal links, release posture, and provider readiness are all surfaced | The panel is dense and can feel operator-heavy | Cleaner grouping and less repetition around admin-style sections | It can still read like internal plumbing if copy is not kept tight | Simplify the operator-facing sections and keep only truth-bearing actions visible |
-| Cross-surface navigation and restoration | Restore the right workspace, project, thread, and terminal context after switching or resuming | Durable restoration exists across the shell, chat, projects, and CLI | Some route-level affordances are more complex than the current user task requires | More deterministic clarity when multiple restore targets compete | The app should not silently swap context or act like the wrong surface is authoritative | Keep restore helpers, but keep the visible current context obvious and deterministic |
+| Cross-surface navigation and restoration | Restore the right workspace, project, thread, and terminal context after switching or resuming | Durable restoration exists across the shell, chat, projects, and CLI, and refreshable sessions now recover cleanly on realtime auth expiry | Some route-level affordances are more complex than the current user task requires | More deterministic clarity when multiple restore targets compete | The app should not silently swap context or act like the wrong surface is authoritative | Keep restore helpers, but keep the visible current context obvious and deterministic |
 
 ## What Stayed Good
 
@@ -50,7 +50,7 @@ Is Flaude invited-beta launch-ready right now?
 
 Yes for the intended invited-beta posture, with explicit external follow-through still required before store submission.
 
-The product shape is right, the auth decision is now narrower and truthful, and the verification bar is green. The remaining risks are now mostly operational and external rather than repo-internal.
+The product shape is right, the auth decision is now narrower and truthful, and the verification bar is green. The remaining risks are now mostly operational and external rather than repo-internal, with `More` density and device evidence still the biggest repo-local gaps.
 
 ## Remaining Blockers
 

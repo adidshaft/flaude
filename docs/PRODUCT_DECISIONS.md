@@ -46,3 +46,10 @@ Flaude ships as a mobile-first AI workspace companion. It does not ship as a rem
 - Keep useful server and operator visibility for auth, jobs, billing, and risk events.
 - Keep mobile logging calmer, especially around auth and sensitive flows.
 - Prefer structured operational logging over ad hoc development chatter.
+
+## Context Strategy
+
+- Chat keeps a recent-message window plus a compact deterministic summary of just-beyond-window turns.
+- Flaude should prefer selected project and linked-workflow context over broad workspace dumps.
+- Thread, project, workspace, and terminal selections persist locally for restoration.
+- The product must not imply hidden full-history recall, PTY continuity, or broad automatic project attachment when those states are not truly preserved.

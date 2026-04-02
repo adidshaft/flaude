@@ -20,8 +20,9 @@ New regression priorities:
 - narrow-device and dense-state behavior
 - focused compose and restore/reconnect continuity
 - startup and foreground session reconciliation
-- realtime auth and non-retryable error handling
+- realtime auth refresh/reconnect and non-retryable error handling
 - duplicate-submit and replay-safe first-turn chat behavior
+- compacted chat-context windowing and token-discipline behavior
 - calmer trust/copy alignment across onboarding, support, usage, and access states
 - support fallback behavior when direct reporting is unavailable on-device
 - noisy-beta cleanup in touched auth and support flows
@@ -45,7 +46,8 @@ Current automated posture:
 - current rendered assertions follow the live UI copy: compact compose checks the visible model, mode, and `Full` chip; the CLI workbench checks the selected running tab and empty-output prompt; the sidebar test covers idle and archived counts
 - API coverage now includes login/register, session refresh, and in-app account deletion
 - session-recovery helpers now cover startup resolve, successful revalidation, auth-clear fallback, and network-degraded fallback
-- realtime helpers now cover structured error envelopes and auth-error detection
+- realtime helpers now cover structured error envelopes, auth-error detection, and refresh-versus-clear recovery decisions
+- runtime helpers now cover compacted-history summaries that preserve recent omitted context without resending the whole thread
 - API coverage now includes duplicate chat-session creation replay on the same idempotency key
 
 ## Current Coverage
@@ -95,6 +97,10 @@ The repository already covers important truth models. The remaining gaps are now
   build artifact lifecycle events
   remote execution journal handling
   output suppression on noisy command streams
+- `packages/runtime/src/index.test.ts`
+  compacted history summaries
+  conversation-mode window sizing
+  runtime prompt assembly
 - `packages/db/src/index.test.ts`
   leased job reclaim
   stale lease protection
@@ -120,6 +126,7 @@ The repository already covers important truth models. The remaining gaps are now
 - the repo should not imply broad device certification from simulator-only passes
 - operator-gated beta posture should stay explicit in every user-facing rollout note
 - docs changes alone do not close the QA gap; they only make the gap harder to misread
+- compacted context should stay truthful about what was summarized versus what remained in the active prompt window
 
 ### Required tests for phases 96 through 105
 

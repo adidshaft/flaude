@@ -14,7 +14,8 @@ Status date: 2026-04-02.
 
 - Realtime streams still use cursor-based event replay and reconnect backoff.
 - Structured websocket error envelopes now matter on the client:
-  - auth-invalid and auth-expired errors clear the session
+  - auth-invalid and auth-expired errors first try refresh-and-reconnect when the device still has a refresh token
+  - only unrecoverable auth failures clear the session
   - non-retryable errors stop reconnect loops instead of blindly retrying forever
 
 ## Retry And Idempotency
@@ -22,6 +23,12 @@ Status date: 2026-04-02.
 - The API remains the source of truth for idempotency and replay.
 - First-turn chat submit now reuses the same session-create and message-send keys across an ambiguous retry, which prevents duplicate threads under lag or partial failure.
 - Terminal, build, and deploy flows still rely on per-attempt mobile keys plus server-side idempotency support; they are safer than before, but not yet fully intent-persistent across every ambiguous retry path.
+
+## Context Windowing
+
+- Chat no longer relies on a bare omitted-message count when compacting history.
+- The send path fetches a slightly wider recent window, keeps only the active prompt budget in full, and summarizes the just-omitted turns deterministically.
+- The hot send path no longer performs a separate full-history count query just to describe omitted context.
 
 ## Project Recovery
 

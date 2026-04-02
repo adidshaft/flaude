@@ -8,19 +8,20 @@ Flaude now reads like a dependable invited-beta mobile workspace, not a broad co
 
 ## Completed In This Pass
 
-- added startup and foreground session reconciliation so stored auth is checked against server truth before the restored workspace becomes authoritative
-- stopped realtime reconnect loops on auth-invalid or non-retryable websocket errors
-- made the first chat turn replay-safe by reusing the same chat-session and message idempotency keys across an ambiguous retry
-- tightened project build/deploy recovery by refreshing project, overview, and jobs state together
-- reduced noisy mobile auth logging
-- added tests for session recovery, realtime error parsing, and duplicate chat-session creation
-- created the production-hardening plan, decision register, reliability model, and operator runbook
+- kept startup and foreground session reconciliation so stored auth is checked against server truth before the restored workspace becomes authoritative
+- upgraded realtime auth recovery so refreshable sessions reconnect instead of dropping immediately to sign-in
+- changed chat prompt assembly to use a wider recent window plus deterministic compact summaries instead of a count-only placeholder
+- removed the extra chat-history count query from the hot send path
+- reduced noisy API auth logging in test and launch-safe environments
+- added tests for richer compacted-history summaries and realtime auth-recovery decisions
+- refreshed the production-hardening plan, decision register, launch audit, context model, reliability model, and operator runbook
 
 ## What This Improved
 
 - stale or revoked sessions are less likely to look healthy after app restart
-- reconnect failures now degrade intentionally instead of looping blindly
+- refreshable realtime failures now recover intentionally instead of logging the user out too early
 - duplicate first-turn chat threads are much less likely under lag or retry pressure
+- chat preserves more nearby thread continuity with less context waste and less backend work
 - operator and product constraints are easier to audit from docs without reverse-engineering the code
 
 ## Still Explicitly Not Done

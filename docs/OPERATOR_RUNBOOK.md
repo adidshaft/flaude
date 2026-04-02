@@ -32,7 +32,8 @@ Status date: 2026-04-02.
 ### Realtime seems stuck
 
 - Confirm whether the socket failure was auth-related or non-retryable.
-- The mobile client now stops reconnect loops on explicit auth-invalid and non-retryable websocket errors.
+- The mobile client now tries refresh-and-reconnect before clearing a refreshable session.
+- Non-retryable websocket errors still stop reconnect loops instead of spinning forever.
 - If the app is still signed in but stale, compare `/v1/me`, job state, and event backlog before assuming data loss.
 
 ### Build or deploy feels missing
@@ -47,3 +48,4 @@ Status date: 2026-04-02.
 - real-device validation before broader rollout
 - operator judgment on managed-provider approvals and rollout gating
 - investigation of retry ambiguity outside the first chat turn when the user reports partial or delayed feedback
+- further cleanup of `More` so normal beta users see less operator density by default
