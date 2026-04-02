@@ -12,6 +12,32 @@ type Tokens = {
   sessionId: string | null;
 };
 
+function isTokenValue(value: unknown): value is string | null {
+  return typeof value === "string" || value === null;
+}
+
+function isStoredTokens(value: unknown): value is Tokens {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const candidate = value as Partial<Tokens>;
+  return isTokenValue(candidate.accessToken) && isTokenValue(candidate.refreshToken) && isTokenValue(candidate.sessionId);
+}
+
+function clearSessionFields() {
+  return {
+    accessToken: null,
+    availableWorkspaces: [] as WorkspaceSummary[],
+    authMethod: null as AuthMethod | null,
+    currentWorkspaceId: null as string | null,
+    refreshToken: null,
+    sessionNotice: null,
+    sessionId: null,
+    user: null as SessionState["user"],
+  };
+}
+
 export type WorkspaceSummary = {
   id: string;
   name: string;
@@ -106,16 +132,26 @@ export const useSessionStore = create<SessionState>()(
       sessionId: null,
       user: null,
       bootstrap: async () => {
-        const tokensJson = await SecureStore.getItemAsync(TOKENS_KEY);
         let restoredTokens: Tokens | null = null;
-        if (tokensJson) {
-          const tokens = JSON.parse(tokensJson) as Tokens;
-          restoredTokens = tokens;
-          set({
-            accessToken: tokens.accessToken,
-            refreshToken: tokens.refreshToken,
-            sessionId: tokens.sessionId,
-          });
+        try {
+          const tokensJson = await SecureStore.getItemAsync(TOKENS_KEY);
+          if (tokensJson) {
+            const parsedTokens = JSON.parse(tokensJson) as unknown;
+            if (isStoredTokens(parsedTokens) && parsedTokens.accessToken) {
+              restoredTokens = parsedTokens;
+              set({
+                accessToken: parsedTokens.accessToken,
+                refreshToken: parsedTokens.refreshToken,
+                sessionId: parsedTokens.sessionId,
+              });
+            } else {
+              await SecureStore.deleteItemAsync(TOKENS_KEY).catch(() => undefined);
+              set(clearSessionFields());
+            }
+          }
+        } catch {
+          await SecureStore.deleteItemAsync(TOKENS_KEY).catch(() => undefined);
+          set(clearSessionFields());
         }
 
         const nextState: Partial<SessionState> = {
@@ -133,9 +169,7 @@ export const useSessionStore = create<SessionState>()(
       clearSession: async (reason = null) => {
         await SecureStore.deleteItemAsync(TOKENS_KEY);
         set({
-          accessToken: null,
-          currentWorkspaceId: null,
-          availableWorkspaces: [],
+          ...clearSessionFields(),
           hasResolvedSession: true,
           notificationRegistration: {
             message: null,
@@ -144,11 +178,7 @@ export const useSessionStore = create<SessionState>()(
             updatedAt: new Date().toISOString(),
           },
           notificationRegistrationSyncNonce: 0,
-          refreshToken: null,
-          authMethod: null,
           sessionNotice: reason,
-          sessionId: null,
-          user: null,
         });
       },
       requestNotificationRegistrationSync: () =>

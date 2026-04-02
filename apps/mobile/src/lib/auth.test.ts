@@ -8,7 +8,7 @@ import {
 describe("auth helpers", () => {
   it("keeps the auth surface labels compact and truthful", () => {
     expect(getAuthMethodLabel(null)).toBe("Not signed in");
-    expect(getAuthMethodLabel("password")).toBe("Signed in with email");
+    expect(getAuthMethodLabel("password")).toBe("Signed in with email and password");
   });
 
   it("keeps the posture summary and legal links readable", () => {

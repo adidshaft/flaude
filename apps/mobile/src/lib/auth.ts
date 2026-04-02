@@ -27,7 +27,7 @@ export function getAuthLegalLinks(): AuthLink[] {
 }
 
 export function getAuthMethodLabel(method: AuthMethod | null | undefined) {
-  return method ? "Signed in with email" : "Not signed in";
+  return method ? "Signed in with email and password" : "Not signed in";
 }
 
 export function getAuthPostureSummary(method: AuthMethod | null | undefined) {
