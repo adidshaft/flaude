@@ -6,6 +6,7 @@ import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
   BottomCardModal,
+  BottomDock,
   Card,
   Field,
   Heading,
@@ -750,17 +751,26 @@ export default function RunsScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.mode === "light" ? "#f4f4f5" : "#000" }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Pressable onPress={() => setShowSidebar(true)} hitSlop={12}>
-              <Feather name="menu" size={16} color={tokens.textMuted} />
-            </Pressable>
-            <View style={{
-              width: 8, height: 8, borderRadius: 4,
-              backgroundColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : tokens.textMuted,
-              shadowColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : "transparent",
-              shadowOffset: { width: 0, height: 0 }, shadowOpacity: sessionRealtime.status === "offline" ? 0.8 : 0, shadowRadius: 4, elevation: sessionRealtime.status === "offline" ? 2 : 0
-            }} />
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, flexDirection: "row", alignItems: "center" }}>
+          <ActionButton onPress={() => setShowSidebar(true)} tone="secondary" size="compact">
+            <Feather name="menu" size={18} color={tokens.text} />
+          </ActionButton>
+          
+          <View style={{ marginLeft: 12, flex: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{
+                width: 10, height: 10, borderRadius: 5,
+                backgroundColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : tokens.pillSuccessBorder,
+                shadowColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : tokens.pillSuccessBorder,
+                shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 4, elevation: 2
+              }} />
+              <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
+                {selectedTerminalSession?.title ?? "CLI"}
+              </Text>
+            </View>
+            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontProse, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>
+              {sessionProject ? sessionProject.name : "Workspace"} · {selectedTerminalSession ? sessionStatusLabel : "start or resume"}
+            </Text>
           </View>
         </View>
 
@@ -806,66 +816,111 @@ export default function RunsScreen() {
           ) : null}
 
           <View style={{ flex: 1 }}>
-            <TerminalPanel>
-              {visibleEvents.map((event) => (
-                <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
-                  {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
-                </TerminalLine>
-              ))}
-              {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
-            </TerminalPanel>
+            <View style={{ flex: 1, paddingHorizontal: 12 }}>
+              <TerminalPanel>
+                {visibleEvents.map((event) => (
+                  <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
+                    {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
+                  </TerminalLine>
+                ))}
+                {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
+              </TerminalPanel>
+            </View>
 
-            <View style={{ paddingHorizontal: 16, paddingBottom: 24, paddingTop: 8 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44 }}>
-                <Text style={{ fontFamily: tokens.fontMono, color: tokens.text, marginRight: 8, fontSize: 13 }}>{">_"}</Text>
+            <BottomDock>
+              <View style={{ paddingHorizontal: 16, gap: 8 }}>
+                {/* Main Command Composer */}
+              <View style={{
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: tokens.cardRaised,
+                borderColor: tokens.border,
+                borderWidth: 1,
+                borderRadius: 24,
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                shadowColor: "#000",
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.1,
+                shadowRadius: 8,
+                elevation: 4,
+                minHeight: 48
+              }}>
+                <Text style={{ fontFamily: tokens.fontMono, color: tokens.textMuted, marginRight: 8, fontSize: 14 }}>{">_"}</Text>
                 <Field 
                   autoCapitalize="none" 
                   onChangeText={setCommand} 
-                  placeholder="" 
+                  placeholder="Enter command..." 
                   value={command} 
-                  style={{ flex: 1, backgroundColor: "transparent", borderBottomWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono }} 
+                  style={{ flex: 1, backgroundColor: "transparent", borderBottomWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono, paddingVertical: 0 }} 
                 />
+                
                 {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
-                  <Pressable disabled={canceling} onPress={() => void cancelActiveJob()} style={{ marginLeft: 16 }} hitSlop={12}>
-                    <Text style={{ fontFamily: tokens.fontMono, color: tokens.pillDangerText, fontSize: 12 }}>
-                      {canceling ? "..." : "kill"}
-                    </Text>
+                  <Pressable disabled={canceling} onPress={() => void cancelActiveJob()} style={{ padding: 6, backgroundColor: "rgba(239,68,68,0.15)", borderRadius: 16, marginLeft: 8 }} hitSlop={8}>
+                    <Feather name="square" size={14} color={tokens.pillDangerText} />
                   </Pressable>
                 ) : null}
-                <Pressable 
-                  disabled={!workspaceId || !composerRestored || submitting || !command.trim()} 
-                  onPress={() => void submitRun()} 
-                  style={{ marginLeft: 16 }} 
-                  hitSlop={12}
+
+                <Pressable
+                  disabled={!workspaceId || !composerRestored || submitting || !command.trim()}
+                  onPress={() => void submitRun()}
+                  style={{
+                    padding: 6,
+                    backgroundColor: (!command.trim() || submitting) ? tokens.background : tokens.text,
+                    borderRadius: 16,
+                    marginLeft: 8,
+                    opacity: (!command.trim() || submitting) ? 0.4 : 1
+                  }}
+                  hitSlop={8}
                 >
-                  <Text style={{ fontFamily: tokens.fontMono, color: !command.trim() ? tokens.textMuted : tokens.text, fontSize: 12 }}>
-                    {submitting ? "..." : "run"}
-                  </Text>
+                  <Feather name="arrow-up" size={16} color={(!command.trim() || submitting) ? tokens.text : tokens.background} />
                 </Pressable>
               </View>
+
+              {/* Stdin Input Composer */}
               {postSpawnInputSupported ? (
-                <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44, marginTop: 4 }}>
-                  <Text style={{ fontFamily: tokens.fontMono, color: tokens.text, marginRight: 8, fontSize: 13 }}>{"~"}</Text>
+                <View style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: tokens.cardRaised,
+                  borderColor: tokens.border,
+                  borderWidth: 1,
+                  borderRadius: 24,
+                  paddingHorizontal: 16,
+                  paddingVertical: 8,
+                  shadowColor: "#000",
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.1,
+                  shadowRadius: 8,
+                  elevation: 4,
+                  minHeight: 48
+                }}>
+                  <Text style={{ fontFamily: tokens.fontMono, color: tokens.textMuted, marginRight: 8, fontSize: 14 }}>{"~"}</Text>
                   <Field
                     autoCapitalize="none"
                     onChangeText={setStdinDraft}
-                    placeholder=""
-                    style={{ flex: 1, backgroundColor: "transparent", borderBottomWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono }}
+                    placeholder="Send input..."
+                    style={{ flex: 1, backgroundColor: "transparent", borderBottomWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono, paddingVertical: 0 }}
                     value={stdinDraft}
                   />
-                  <Pressable 
+                  <Pressable
                     disabled={!stdinDraft.trim() || sendingInput}
-                    onPress={() => void sendActiveJobInput()} 
-                    style={{ marginLeft: 16 }}
-                    hitSlop={12}
+                    onPress={() => void sendActiveJobInput()}
+                    style={{
+                      padding: 6,
+                      backgroundColor: (!stdinDraft.trim() || sendingInput) ? tokens.background : tokens.text,
+                      borderRadius: 16,
+                      marginLeft: 8,
+                      opacity: (!stdinDraft.trim() || sendingInput) ? 0.4 : 1
+                    }}
+                    hitSlop={8}
                   >
-                    <Text style={{ fontFamily: tokens.fontMono, color: !stdinDraft.trim() ? tokens.textMuted : tokens.text, fontSize: 12 }}>
-                      {sendingInput ? "..." : "send"}
-                    </Text>
+                    <Feather name="corner-down-left" size={14} color={(!stdinDraft.trim() || sendingInput) ? tokens.text : tokens.background} />
                   </Pressable>
                 </View>
               ) : null}
-            </View>
+              </View>
+            </BottomDock>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -874,7 +929,7 @@ export default function RunsScreen() {
         onClose={() => setShowSidebar(false)}
         visible={showSidebar}
       >
-        <View style={{ gap: 24 }}>
+        <View style={{ gap: 24, paddingHorizontal: 16, paddingTop: 8 }}>
           <Heading level={2}>Workspace</Heading>
 
           <View style={{ gap: 4 }}>
