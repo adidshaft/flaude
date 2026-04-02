@@ -1,4 +1,4 @@
-import React, { type PropsWithChildren, type ReactNode, useMemo } from "react";
+import React, { type ComponentProps, type PropsWithChildren, type ReactNode, useMemo } from "react";
 import { Feather } from "@expo/vector-icons";
 import {
   type DimensionValue,
@@ -28,7 +28,7 @@ type Tone = "danger" | "neutral" | "primary" | "success" | "warning";
 // Add a little breathing room on top of the tab bar itself.
 const FLOATING_TAB_BAR_BOTTOM = 32;  // matches _layout.tsx
 const FLOATING_TAB_BAR_HEIGHT = 62;  // estimated height of the pill bar
-const FLOATING_TAB_BAR_CLEARANCE = FLOATING_TAB_BAR_BOTTOM + FLOATING_TAB_BAR_HEIGHT + 12;
+const FLOATING_TAB_BAR_CLEARANCE = FLOATING_TAB_BAR_BOTTOM + FLOATING_TAB_BAR_HEIGHT + 4;
 const tabBarClearance = FLOATING_TAB_BAR_CLEARANCE;  // used by Screen / ScreenList scroll padding
 const bottomDockPadding = FLOATING_TAB_BAR_CLEARANCE; // used by BottomDock in chat, etc.
 
@@ -57,18 +57,18 @@ function createThemeBundle(tokens: ThemeTokens) {
     sheetScaffold: { flex: 1, gap: 12, paddingHorizontal: 20, paddingTop: 16 },
     sheetHero: { gap: 12 },
     sheetPanel: {
-      backgroundColor: tokens.cardRaised,
-      borderColor: tokens.border,
-      borderRadius: 24,
+      backgroundColor: mode === "light" ? "rgba(255,255,255,0.85)" : mode === "reader" ? "rgba(245,240,232,0.90)" : "rgba(18,18,26,0.82)",
+      borderColor: mode === "reader" ? "rgba(180,155,120,0.30)" : mode === "light" ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.09)",
+      borderRadius: 28,
       borderWidth: 1,
       gap: 12,
       marginTop: "auto",
       overflow: "hidden",
       shadowColor: "#000000",
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: tokens.mode === "light" ? 0.05 : 0.18,
-      shadowRadius: 24,
-      elevation: 6,
+      shadowOffset: { width: 0, height: -10 },
+      shadowOpacity: mode === "light" ? 0.06 : 0.4,
+      shadowRadius: 32,
+      elevation: 10,
     },
     sheetHandle: {
       alignSelf: "center",
@@ -81,59 +81,71 @@ function createThemeBundle(tokens: ThemeTokens) {
     sheetContent: { gap: 12, paddingHorizontal: 16, paddingTop: 4 },
     modalBackdrop: {
       ...StyleSheet.absoluteFillObject,
-      backgroundColor: mode === "light" ? "rgba(15, 23, 42, 0.18)" : "rgba(0, 0, 0, 0.52)",
+      backgroundColor: mode === "reader" ? "rgba(30,15,5,0.28)" : mode === "light" ? "rgba(10,10,20,0.22)" : "rgba(0,0,0,0.68)",
     },
     modalScaffold: {
       flex: 1,
       justifyContent: "flex-end",
     },
     modalCard: {
-      backgroundColor: tokens.cardRaised,
-      borderColor: tokens.border,
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
-      borderWidth: 1,
-      gap: 12,
-      maxHeight: "82%",
+      backgroundColor: mode === "light" ? "rgba(255,255,255,0.90)" : mode === "reader" ? "rgba(245,240,232,0.93)" : "rgba(16,16,22,0.88)",
+      borderColor: mode === "reader" ? "rgba(180,155,120,0.30)" : mode === "light" ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.09)",
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      borderTopWidth: 1,
+      borderBottomWidth: 0,
+      gap: 0,
+      maxHeight: "90%",
       overflow: "hidden",
       shadowColor: "#000000",
-      shadowOffset: { width: 0, height: -6 },
-      shadowOpacity: tokens.mode === "light" ? 0.05 : 0.18,
-      shadowRadius: 20,
-      elevation: 10,
+      shadowOffset: { width: 0, height: -14 },
+      shadowOpacity: mode === "light" ? 0.08 : 0.55,
+      shadowRadius: 40,
+      elevation: 24,
     },
     modalHeader: { gap: 6, paddingHorizontal: 16 },
     modalActions: {
-      borderTopColor: tokens.border,
+      borderTopColor: mode === "light" ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.07)",
       borderTopWidth: StyleSheet.hairlineWidth,
       gap: 10,
       paddingHorizontal: 16,
       paddingTop: 12,
     },
     sideBarCard: {
-      backgroundColor: tokens.cardRaised,
-      borderColor: tokens.border,
+      backgroundColor: mode === "light" ? "rgba(252,252,255,0.92)" : mode === "reader" ? "rgba(240,232,218,0.94)" : "rgba(14,14,20,0.88)",
+      borderColor: mode === "reader" ? "rgba(180,155,120,0.35)" : mode === "light" ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.09)",
       borderRightWidth: 1,
       height: "100%",
       maxWidth: "85%",
       overflow: "hidden",
       shadowColor: "#000000",
-      shadowOffset: { width: 10, height: 0 },
-      shadowOpacity: tokens.mode === "light" ? 0.08 : 0.24,
-      shadowRadius: 30,
-      elevation: 10,
+      shadowOffset: { width: 16, height: 0 },
+      shadowOpacity: mode === "light" ? 0.10 : 0.55,
+      shadowRadius: 48,
+      elevation: 24,
       width: 320,
     },
-    card: { backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 12, gap: 8, padding: 12 },
+    card: {
+      backgroundColor: mode === "light" ? "rgba(255,255,255,0.75)" : mode === "reader" ? "rgba(250,245,235,0.80)" : "rgba(255,255,255,0.05)",
+      borderColor: mode === "reader" ? "rgba(180,155,120,0.28)" : mode === "light" ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.09)",
+      borderWidth: 1,
+      borderRadius: 16,
+      gap: 8,
+      padding: 12,
+    },
     cardCompact: { gap: 6, padding: 10 },
-    cardSubtle: { backgroundColor: tokens.cardSubtle },
+    cardSubtle: {
+      backgroundColor: mode === "reader" ? "rgba(220,208,190,0.40)" : mode === "light" ? "rgba(0,0,0,0.025)" : "rgba(255,255,255,0.035)",
+    },
     cardRaised: {
-      backgroundColor: tokens.cardRaised,
+      backgroundColor: mode === "light" ? "rgba(255,255,255,0.90)" : mode === "reader" ? "rgba(250,245,235,0.92)" : "rgba(255,255,255,0.07)",
       shadowColor: "#000000",
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: tokens.mode === "light" ? 0.05 : 0.15,
-      shadowRadius: 16,
-      elevation: 4,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: mode === "light" ? 0.06 : 0.30,
+      shadowRadius: 20,
+      elevation: 6,
     },
     section: { gap: 8 },
     eyebrow: { color: tokens.textMuted, fontFamily: tokens.fontMonoStrong, fontWeight: "600", fontSize: 10, letterSpacing: 0.9, textTransform: "uppercase" },
@@ -173,8 +185,19 @@ function createThemeBundle(tokens: ThemeTokens) {
     progressFill: { borderRadius: 999, height: "100%" },
     divider: { backgroundColor: tokens.border, height: 1, width: "100%" },
     inlineRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 6 },
-    listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 12, flexDirection: "row", gap: 8, justifyContent: "space-between", paddingHorizontal: 10, paddingVertical: 10 },
-    listRowAccessory: { alignItems: "flex-end", flexShrink: 1, gap: 4, marginLeft: 8, maxWidth: "45%" },
+    listRow: {
+      alignItems: "center",
+      backgroundColor: mode === "light" ? "rgba(255,255,255,0.75)" : mode === "reader" ? "rgba(250,245,235,0.75)" : "rgba(255,255,255,0.05)",
+      borderColor: mode === "reader" ? "rgba(180,155,120,0.28)" : mode === "light" ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.09)",
+      borderWidth: 1,
+      borderRadius: 14,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "space-between",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    listRowAccessory: { alignItems: "flex-end", flexShrink: 0, gap: 4, marginLeft: 8 },
     listRowCopy: { flex: 1, gap: 2 },
     listRowLeading: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 2 },
     listRowPressable: { width: "100%" },
@@ -183,7 +206,7 @@ function createThemeBundle(tokens: ThemeTokens) {
       backgroundColor: "transparent",
       gap: 6,
       paddingHorizontal: 12,
-      paddingTop: 8,
+      paddingTop: 4,
     },
     terminalPanel: {
       backgroundColor: tokens.terminalBackground,
@@ -395,38 +418,36 @@ export function BottomCardModal({
   const insets = useSafeAreaInsets();
 
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
+    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <View style={styles.modalScaffold}>
         <Pressable onPress={onClose} style={styles.modalBackdrop} />
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
-          <View style={[styles.modalCard, { paddingTop: 12 }]}>
-            <View style={styles.sheetHandle} />
-            <View style={styles.modalHeader}>
-              <Heading level={2}>{title}</Heading>
-              {detail ? <Muted>{detail}</Muted> : null}
-            </View>
-            <ScrollView
-              contentContainerStyle={[
-                styles.sheetContent,
-                { paddingBottom: Math.max(insets.bottom + 12, 24) },
-              ]}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              {children}
-            </ScrollView>
-            {actions ? (
-              <View
-                style={[
-                  styles.modalActions,
-                  { paddingBottom: Math.max(insets.bottom + 16, 20) },
-                ]}
-              >
-                {actions}
-              </View>
-            ) : null}
+        <View style={[styles.modalCard, { paddingTop: 10 }]}>
+          <View style={styles.sheetHandle} />
+          <View style={[styles.modalHeader, { paddingTop: 6 }]}>
+            <Heading level={2}>{title}</Heading>
+            {detail ? <Muted>{detail}</Muted> : null}
           </View>
-        </KeyboardAvoidingView>
+          <ScrollView
+            contentContainerStyle={[
+              styles.sheetContent,
+              { paddingBottom: Math.max(insets.bottom + 16, 28) },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {children}
+          </ScrollView>
+          {actions ? (
+            <View
+              style={[
+                styles.modalActions,
+                { paddingBottom: Math.max(insets.bottom + 20, 24) },
+              ]}
+            >
+              {actions}
+            </View>
+          ) : null}
+        </View>
       </View>
     </Modal>
   );
@@ -469,14 +490,17 @@ export function SideBarModal({
       <View style={[styles.modalScaffold, { flexDirection: "row", justifyContent: "flex-start" }]}>
         <Pressable onPress={onClose} style={[styles.modalBackdrop, { zIndex: 0 }]} />
         <Animated.View style={[
-          styles.sideBarCard, 
-          { 
+          styles.sideBarCard,
+          {
             zIndex: 1,
             transform: [{ translateX: slideAnim }],
-            backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.9)" : "rgba(15,23,42,0.9)",
-            borderRightColor: tokens.border,
-            borderRightWidth: 1,
-            maxWidth: "80%",
+            // sideBarCard already carries glassmorphic bg/border — just override specific geometry
+            maxWidth: "82%",
+            shadowColor: "#000",
+            shadowOffset: { width: 20, height: 0 },
+            shadowOpacity: mode === "light" ? 0.10 : 0.60,
+            shadowRadius: 48,
+            elevation: 24,
           }
         ]}>
           <SafeAreaView style={{ flex: 1 }}>
@@ -494,12 +518,17 @@ export function GlassCard({ children, style, compact }: PropsWithChildren<{ styl
   const { tokens, mode } = useThemeStyles();
   return (
     <View style={[{
-      backgroundColor: mode === 'light' ? 'rgba(255, 255, 255, 0.7)' : 'rgba(30, 41, 59, 0.6)',
-      borderColor: tokens.border,
+      backgroundColor: mode === 'light' ? 'rgba(255, 255, 255, 0.80)' : 'rgba(255, 255, 255, 0.06)',
+      borderColor: mode === 'light' ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.09)',
       borderWidth: 1,
       borderRadius: 24,
       padding: compact ? 16 : 24,
       overflow: 'hidden',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: mode === 'light' ? 0.06 : 0.35,
+      shadowRadius: 24,
+      elevation: 8,
     }, style]}>
       {children}
     </View>
@@ -509,14 +538,18 @@ export function GlassCard({ children, style, compact }: PropsWithChildren<{ styl
 export function StackableCard({
   count,
   detail,
+  icon,
   onToggle,
+  onLongPress,
   title,
   children,
   collapsed
 }: PropsWithChildren<{
   count?: string;
   detail: string;
+  icon?: ComponentProps<typeof Feather>["name"];
   onToggle: () => void;
+  onLongPress?: () => void;
   title: string;
   collapsed: boolean;
 }>) {
@@ -528,55 +561,57 @@ export function StackableCard({
   };
 
   return (
-    <View style={{ marginBottom: 16 }}>
+    <View style={{ marginBottom: 8 }}>
       {/* Background stack layer 2 */}
       {collapsed && <View style={{
-        position: 'absolute', top: 4, left: 16, right: 16, height: 40,
+        position: 'absolute', top: 4, left: 16, right: 16, height: 36,
         backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.02)',
-        borderRadius: 20, borderColor: tokens.border, borderWidth: 1
+        borderRadius: 18, borderColor: tokens.border, borderWidth: 1
       }} />}
       {/* Background stack layer 1 */}
       {collapsed && <View style={{
-        position: 'absolute', top: 8, left: 8, right: 8, height: 40,
+        position: 'absolute', top: 8, left: 8, right: 8, height: 36,
         backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.04)',
-        borderRadius: 20, borderColor: tokens.border, borderWidth: 1
+        borderRadius: 18, borderColor: tokens.border, borderWidth: 1
       }} />}
       
       {/* Main Card */}
-      <Pressable onPress={handleToggle} style={{ marginTop: collapsed ? 12 : 0 }}>
+      <Pressable onPress={handleToggle} style={{ marginTop: collapsed ? 10 : 0 }}>
         <View style={[
           styles.cardRaised,
           {
-            backgroundColor: mode === 'light' ? 'rgba(255, 255, 255, 0.85)' : 'rgba(30, 41, 59, 0.8)',
-            borderColor: tokens.border,
+            backgroundColor: mode === 'light' ? 'rgba(255, 255, 255, 0.90)' : 'rgba(255,255,255,0.07)',
+            borderColor: mode === 'light' ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.09)',
             borderWidth: 1,
             borderRadius: 20,
-            padding: 16,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
           }
         ]}>
-          <InlineRow>
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Text style={{ fontFamily: tokens.fontStrong, fontSize: 18, color: tokens.text, fontWeight: "700" }}>{title}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0 }}>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              {icon ? <Feather name={icon} size={14} color={tokens.textMuted} /> : null}
+              <Text numberOfLines={1} style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", letterSpacing: 0.2, flexShrink: 1 }}>{title}</Text>
               {count && count !== "0" ? (
-                <View style={{ backgroundColor: mode === 'light' ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)", borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2 }}>
-                  <Text style={{ fontSize: 12, color: tokens.text, fontFamily: tokens.fontStrong }}>{count}</Text>
+                <View style={{ backgroundColor: mode === 'light' ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)", borderRadius: 10, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 }}>
+                  <Text numberOfLines={1} style={{ fontSize: 11, color: tokens.text, fontFamily: tokens.fontMonoStrong }}>{count}</Text>
                 </View>
               ) : null}
             </View>
-            <ActionButton onPress={handleToggle} size="compact" tone="ghost">
-              <Feather name={collapsed ? "chevron-down" : "chevron-up"} size={16} color={tokens.textMuted} />
-            </ActionButton>
-          </InlineRow>
+            <Pressable onPress={handleToggle} hitSlop={12} style={{ padding: 4, marginLeft: 8, flexShrink: 0 }}>
+              <Feather name={collapsed ? "chevron-down" : "chevron-up"} size={14} color={tokens.textMuted} />
+            </Pressable>
+          </View>
           
           {collapsed && detail ? (
-            <View style={{ marginTop: 8 }}>
-              <Muted>{detail}</Muted>
+            <View style={{ marginTop: 4 }}>
+              <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11, lineHeight: 15 }}>{detail}</Text>
             </View>
           ) : null}
 
           {!collapsed ? (
-            <View style={{ marginTop: 16, gap: 8 }}>
-              <View style={{ height: 1, backgroundColor: tokens.border, marginBottom: 8 }} />
+            <View style={{ marginTop: 12, gap: 8 }}>
+              <View style={{ height: 1, backgroundColor: tokens.border, marginBottom: 4 }} />
               {children}
             </View>
           ) : null}
@@ -818,14 +853,13 @@ export function InlineRow({ children }: PropsWithChildren) {
 
 export function BottomDock({ children }: PropsWithChildren) {
   const { styles } = useThemeStyles();
-  const insets = useSafeAreaInsets();
-  // paddingBottom must clear: insets.bottom (safe area) + tab bar height + bottom offset
-  const bottomPad = Math.max(insets.bottom + bottomDockPadding, bottomDockPadding + 8);
+  // We are inside SafeAreaView, so safe area is already handled.
+  // We only need to clear the floating tab bar: bottom offset + height + breathing room.
   return (
     <View
       style={[
         styles.bottomDock,
-        { paddingBottom: bottomPad },
+        { paddingBottom: bottomDockPadding },
       ]}
     >
       {children}
@@ -933,5 +967,12 @@ export function TerminalLine({
   muted = false,
 }: PropsWithChildren<{ muted?: boolean }>) {
   const { styles } = useThemeStyles();
-  return <Text style={muted ? styles.terminalMeta : styles.terminalLine}>{children}</Text>;
+  return (
+    <Text
+      style={[muted ? styles.terminalMeta : styles.terminalLine, { flex: 1, flexShrink: 1 }]}
+      numberOfLines={2}
+    >
+      {children}
+    </Text>
+  );
 }

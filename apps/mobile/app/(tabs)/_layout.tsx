@@ -16,7 +16,8 @@ function FloatingTabBar({ state, navigation }: any) {
   const { width } = useWindowDimensions();
   const containerWidth = Math.min(width - 32, 420);
   const isCypherpunk = tokens.mode === "cypherpunk";
-  const shadowOpacity = { light: 0.08, dark: 0.2, cypherpunk: 0 }[tokens.mode];
+  const isReader = tokens.mode === "reader";
+  const shadowOpacity = { light: 0.10, dark: 0.50, cypherpunk: 0, reader: 0.08 }[tokens.mode];
   const visibleRoutes = getVisibleTopLevelRoutes(state.routes);
   const focusedRouteName = normalizeTopLevelRouteName(state.routes[state.index]?.name ?? "");
 
@@ -49,20 +50,32 @@ function FloatingTabBar({ state, navigation }: any) {
         pointerEvents="auto"
         style={{
           alignItems: "center",
-          backgroundColor: tokens.navBackground,
-          borderColor: isCypherpunk ? tokens.navBorder : tokens.border,
+          backgroundColor: isCypherpunk
+            ? tokens.navBackground
+            : isReader
+              ? "rgba(232,219,198,0.96)"
+              : tokens.mode === "dark"
+                ? "rgba(18,18,24,0.85)"
+                : "rgba(248,248,250,0.96)",
+          borderColor: isCypherpunk
+            ? tokens.navBorder
+            : isReader
+              ? "rgba(180,155,120,0.45)"
+              : tokens.mode === "dark"
+                ? "rgba(255,255,255,0.10)"
+                : "rgba(0,0,0,0.12)",
           borderRadius: 99,
           borderWidth: 1,
-          elevation: 12,
+          elevation: 20,
           flexDirection: "row",
-          gap: 4,
+          gap: 2,
           height: 56,
           overflow: "hidden",
           paddingHorizontal: 6,
           shadowColor: isCypherpunk ? tokens.navBorder : "#000",
-          shadowOffset: { width: 0, height: 6 },
-          shadowOpacity: tokens.mode === "light" ? 0.05 : 0.2,
-          shadowRadius: 24,
+          shadowOffset: { width: 0, height: 8 },
+          shadowOpacity: shadowOpacity,
+          shadowRadius: 28,
           width: containerWidth,
         }}
       >
@@ -83,13 +96,22 @@ function FloatingTabBar({ state, navigation }: any) {
               onPress={() => handleTabPress(route, isFocused)}
               style={({ pressed }) => ({
                 alignItems: "center",
-                backgroundColor: isFocused ? tokens.navActiveBg : "transparent",
+                backgroundColor: isFocused
+                  ? (isCypherpunk
+                    ? tokens.navActiveBg
+                    : isReader
+                      ? "rgba(160,130,95,0.22)"
+                      : tokens.mode === "dark"
+                        ? "rgba(255,255,255,0.13)"
+                        : "rgba(0,0,0,0.09)")
+                  : "transparent",
                 borderRadius: 99,
                 flex: isFocused ? 2 : 1,
                 flexDirection: "row",
                 height: 44,
                 justifyContent: "center",
-                opacity: pressed ? 0.65 : 1,
+                gap: 6,
+                opacity: pressed ? 0.6 : 1,
               })}
             >
               <Feather

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
+import { Clipboard, KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
@@ -190,6 +190,7 @@ export default function RunsScreen() {
   const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [commandHelperSessionId, setCommandHelperSessionId] = useState<string | null>(null);
+  const [copiedTerminalKey, setCopiedTerminalKey] = useState<string | null>(null);
   const pendingAiDisclosureRef = useRef<AiDisclosureTarget | null>(null);
   const selectedProjectId = workContext.projectId;
   const selectedTerminalJobId = workContext.terminalJobId;
@@ -1055,11 +1056,31 @@ export default function RunsScreen() {
           {/* Terminal output — fills remaining space */}
           <View style={{ flex: 1 }}>
             <TerminalPanel>
-              {visibleEvents.map((event) => (
-                <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
-                  {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
-                </TerminalLine>
-              ))}
+              {visibleEvents.map((event) => {
+                const eventKey = `${event.entityType}:${event.entityId}:${event.seq}`;
+                const lineText = `${formatRelativeTime(event.createdAt).split(" ")[0]} ${summarizeJobEvent(event)}`;
+                const isCopied = copiedTerminalKey === eventKey;
+                return (
+                  <Pressable
+                    key={eventKey}
+                    onLongPress={() => {
+                      Clipboard.setString(lineText);
+                      setCopiedTerminalKey(eventKey);
+                      setTimeout(() => setCopiedTerminalKey((prev) => (prev === eventKey ? null : prev)), 1600);
+                    }}
+                    delayLongPress={350}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                  >
+                    <TerminalLine>{lineText}</TerminalLine>
+                    <Feather
+                      name={isCopied ? "check" : "copy"}
+                      size={10}
+                      color={isCopied ? tokens.pillSuccessText : tokens.terminalMuted ?? tokens.textMuted}
+                      style={{ opacity: 0.45, flexShrink: 0 }}
+                    />
+                  </Pressable>
+                );
+              })}
               {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
             </TerminalPanel>
           </View>

@@ -219,21 +219,6 @@ export default function HomeScreen() {
             <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>{currentProject.name}</Text>
           </Pressable>
         ) : null}
-
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto" }}>
-          <ActionButton
-            onPress={() => pushRoute(buildRestorableSurfaceHref("chat", currentThread ? { chatSessionId: currentThread.id } : {}, { projectId: currentThread?.projectId ?? currentProject?.id ?? null }))}
-            size="compact" tone="primary"
-          >
-            Chat
-          </ActionButton>
-          <ActionButton
-            onPress={() => pushRoute(currentTerminal ? buildRestorableSurfaceHref("terminal", { terminalSessionId: currentTerminal.id }, { projectId: currentTerminal.projectId ?? currentProject?.id ?? null }) : "/(tabs)/terminal")}
-            size="compact" tone="secondary"
-          >
-            CLI
-          </ActionButton>
-        </View>
       </View>
 
       {/* Budget/metrics as collapsible — default collapsed */}
@@ -241,6 +226,7 @@ export default function HomeScreen() {
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "last_24h") !== false ? true : isHomeSectionCollapsed(collapsedSectionIds, "last_24h")}
         count={`${formatMoney(Math.max(usage.budgetRemainingCents, 0))} left`}
         detail="Spend, forecast, and run counts"
+        icon="dollar-sign"
         onToggle={() => toggleSection("last_24h")}
         title="Budget & metrics"
       >
@@ -278,6 +264,7 @@ export default function HomeScreen() {
           snapshot.counts.alerts + snapshot.counts.failed + snapshot.counts.blocked,
         )}
         detail="Blocked work, failed work, queue pressure, and alerts"
+        icon="alert-triangle"
         onToggle={() => toggleSection("attention")}
         title="Needs attention"
       >
@@ -360,6 +347,7 @@ export default function HomeScreen() {
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "threads")}
         count={formatCompactNumber(snapshot.activeChatSessions.length)}
         detail="Recent active chats and reusable threads"
+        icon="message-square"
         onToggle={() => toggleSection("threads")}
         title="Active chats"
       >
@@ -410,6 +398,7 @@ export default function HomeScreen() {
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "cli")}
         count={formatCompactNumber(snapshot.recentTerminalSessions.length)}
         detail="Active tabs, resumable tabs, and recent builds or deploys"
+        icon="terminal"
         onToggle={() => toggleSection("cli")}
         title="CLI & deployments"
       >
@@ -482,6 +471,7 @@ export default function HomeScreen() {
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "projects")}
         count={formatCompactNumber(snapshot.recentProjects.length)}
         detail="Recently updated projects and their latest delivery posture"
+        icon="folder"
         onToggle={() => toggleSection("projects")}
         title="Projects"
       >
@@ -515,10 +505,11 @@ export default function HomeScreen() {
       </StackableCard>
 
       <StackableCard
-        collapsed={isHomeSectionCollapsed(collapsedSectionIds, "last_24h")}
+        collapsed={isHomeSectionCollapsed(collapsedSectionIds, "completed_24h")}
         count={formatCompactNumber(snapshot.completedLast24h.length)}
         detail="Work completed or settled in the last 24 hours"
-        onToggle={() => toggleSection("last_24h")}
+        icon="check-circle"
+        onToggle={() => toggleSection("completed_24h" as HomeSectionId)}
         title="Completed last 24h"
       >
         {snapshot.completedLast24h.slice(0, 6).map((job) => (

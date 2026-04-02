@@ -7,7 +7,7 @@ import type {
 } from "./api";
 import { buildProjectActivityPosture, getProjectJobs } from "./project";
 
-export type HomeSectionId = "attention" | "cli" | "last_24h" | "projects" | "threads";
+export type HomeSectionId = "attention" | "cli" | "completed_24h" | "last_24h" | "projects" | "threads";
 
 const activeJobStatuses = new Set(["awaiting_input", "canceling", "queued", "running"]);
 const failedJobStatuses = new Set(["blocked_by_policy", "canceled", "failed", "timed_out"]);

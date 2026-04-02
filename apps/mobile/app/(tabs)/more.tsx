@@ -155,7 +155,7 @@ function labelForAttemptOutcome(status: string) {
   return normalized.replaceAll("_", " ");
 }
 
-function labelForThemeMode(mode: "cypherpunk" | "dark" | "light") {
+function labelForThemeMode(mode: "cypherpunk" | "dark" | "light" | "reader") {
   switch (mode) {
     case "light":
       return "Light";
@@ -163,6 +163,8 @@ function labelForThemeMode(mode: "cypherpunk" | "dark" | "light") {
       return "Dark";
     case "cypherpunk":
       return "Cypherpunk";
+    case "reader":
+      return "Reader";
     default:
       return mode;
   }

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type ThemeMode = "light" | "dark" | "cypherpunk";
+export type ThemeMode = "light" | "dark" | "cypherpunk" | "reader";
 
 export interface ThemeTokens {
   mode: ThemeMode;
@@ -88,37 +88,37 @@ const lightTokens: ThemeTokens = {
 
 const darkTokens: ThemeTokens = {
   mode: "dark",
-  background: "#09090B",
-  card: "#18181B",
-  cardSubtle: "#27272A",
-  cardRaised: "#141417",
-  border: "#27272A",
-  text: "#FAFAFA",
-  textMuted: "#A1A1AA",
-  primaryButton: "#FAFAFA",
-  primaryButtonText: "#111111",
-  secondaryButton: "#27272A",
-  secondaryButtonText: "#FAFAFA",
+  background: "#0C0C0F",
+  card: "rgba(255,255,255,0.05)",
+  cardSubtle: "rgba(255,255,255,0.04)",
+  cardRaised: "rgba(255,255,255,0.07)",
+  border: "rgba(255,255,255,0.10)",
+  text: "#F0F0F5",
+  textMuted: "#8E8E9A",
+  primaryButton: "#F0F0F5",
+  primaryButtonText: "#0C0C0F",
+  secondaryButton: "rgba(255,255,255,0.08)",
+  secondaryButtonText: "#F0F0F5",
   dangerButton: "#991B1B",
   dangerButtonText: "#FFFFFF",
   fontProse: "Inter_400Regular",
   fontStrong: "Inter_600SemiBold",
   fontMono: "IBMPlexMono_400Regular",
   fontMonoStrong: "IBMPlexMono_600SemiBold",
-  pillDangerBg: "#7F1D1D", pillDangerBorder: "#991B1B", pillDangerText: "#FECACA",
-  pillNeutralBg: "#27272A", pillNeutralBorder: "#3F3F46", pillNeutralText: "#A1A1AA",
-  pillPrimaryBg: "#1E3A8A", pillPrimaryBorder: "#1D4ED8", pillPrimaryText: "#DBEAFE",
-  pillSuccessBg: "#14532D", pillSuccessBorder: "#15803D", pillSuccessText: "#DCFCE7",
-  pillWarningBg: "#78350F", pillWarningBorder: "#B45309", pillWarningText: "#FEF3C7",
-  navBackground: "#FAFAFA",
-  navBorder: "#D4D4D8",
-  navActiveBg: "#E5E5E8",
-  navActiveText: "#111111",
-  navInactiveText: "#66666D",
-  terminalBackground: "#111214",
-  terminalBorder: "#2F3136",
-  terminalText: "#F4F4F5",
-  terminalMuted: "#A1A1AA",
+  pillDangerBg: "rgba(127,29,29,0.7)", pillDangerBorder: "rgba(153,27,27,0.8)", pillDangerText: "#FECACA",
+  pillNeutralBg: "rgba(255,255,255,0.07)", pillNeutralBorder: "rgba(255,255,255,0.12)", pillNeutralText: "#9B9BAA",
+  pillPrimaryBg: "rgba(30,58,138,0.6)", pillPrimaryBorder: "rgba(59,130,246,0.5)", pillPrimaryText: "#BFDBFE",
+  pillSuccessBg: "rgba(20,83,45,0.6)", pillSuccessBorder: "rgba(22,163,74,0.5)", pillSuccessText: "#BBF7D0",
+  pillWarningBg: "rgba(120,53,15,0.6)", pillWarningBorder: "rgba(217,119,6,0.5)", pillWarningText: "#FDE68A",
+  navBackground: "rgba(22,22,28,0.82)",
+  navBorder: "rgba(255,255,255,0.12)",
+  navActiveBg: "rgba(255,255,255,0.12)",
+  navActiveText: "#FFFFFF",
+  navInactiveText: "rgba(255,255,255,0.38)",
+  terminalBackground: "rgba(8,10,14,0.9)",
+  terminalBorder: "rgba(255,255,255,0.08)",
+  terminalText: "#E8E8F0",
+  terminalMuted: "#6B6B7A",
   focusRing: "#60A5FA",
 };
 
@@ -157,6 +157,41 @@ const cypherpunkTokens: ThemeTokens = {
   terminalMuted: "#008F11",
   focusRing: "#00FF41",
 };
+const readerTokens: ThemeTokens = {
+  mode: "reader",
+  background: "#F5F0E8",
+  card: "rgba(255,252,245,0.85)",
+  cardSubtle: "rgba(240,232,218,0.6)",
+  cardRaised: "rgba(255,252,245,0.92)",
+  border: "rgba(180,155,120,0.30)",
+  text: "#2C1F14",
+  textMuted: "#8B6F4E",
+  primaryButton: "#2C1F14",
+  primaryButtonText: "#FFF8EE",
+  secondaryButton: "rgba(180,155,120,0.18)",
+  secondaryButtonText: "#2C1F14",
+  dangerButton: "#B83232",
+  dangerButtonText: "#FFF8EE",
+  fontProse: "Inter_400Regular",
+  fontStrong: "Inter_600SemiBold",
+  fontMono: "IBMPlexMono_400Regular",
+  fontMonoStrong: "IBMPlexMono_600SemiBold",
+  pillDangerBg: "#F5DADA", pillDangerBorder: "#D9A0A0", pillDangerText: "#8B1A1A",
+  pillNeutralBg: "rgba(180,155,120,0.15)", pillNeutralBorder: "rgba(180,155,120,0.35)", pillNeutralText: "#6B4E32",
+  pillPrimaryBg: "#DDE8F5", pillPrimaryBorder: "#A8C4E0", pillPrimaryText: "#1A4070",
+  pillSuccessBg: "#D8EDD8", pillSuccessBorder: "#95C895", pillSuccessText: "#1E5C1E",
+  pillWarningBg: "#F5E8C8", pillWarningBorder: "#D4B060", pillWarningText: "#7A5000",
+  navBackground: "rgba(235,224,205,0.94)",
+  navBorder: "rgba(180,155,120,0.40)",
+  navActiveBg: "rgba(180,155,120,0.28)",
+  navActiveText: "#2C1F14",
+  navInactiveText: "#8B6F4E",
+  terminalBackground: "rgba(240,232,215,0.95)",
+  terminalBorder: "rgba(180,155,120,0.30)",
+  terminalText: "#2C1F14",
+  terminalMuted: "#9B7F5E",
+  focusRing: "#B87020",
+};
 
 interface ThemeState {
   mode: ThemeMode;
@@ -172,6 +207,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     switch(mode) {
       case "dark": return set({ mode, tokens: darkTokens });
       case "cypherpunk": return set({ mode, tokens: cypherpunkTokens });
+      case "reader": return set({ mode, tokens: readerTokens });
       default: return set({ mode: "light", tokens: lightTokens });
     }
   },
@@ -179,6 +215,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     const current = get().mode;
     if (current === "light") get().setMode("dark");
     else if (current === "dark") get().setMode("cypherpunk");
+    else if (current === "cypherpunk") get().setMode("reader");
     else get().setMode("light");
   }
 }));

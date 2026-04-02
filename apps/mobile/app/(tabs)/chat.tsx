@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Clipboard, KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -777,44 +777,6 @@ export default function ChatScreen() {
         </View>
 
 
-        {/* Thread pills — horizontal scroll, fixed 28px height */}
-        {primaryThreads.length ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexShrink: 0, maxHeight: 32 }}
-            contentContainerStyle={{ gap: 6, paddingHorizontal: 16, alignItems: "center", paddingVertical: 4 }}
-          >
-            {primaryThreads.map((entry) => (
-              <Pressable
-                key={entry.thread.id}
-                onPress={() => {
-                  if (!workspaceId) return;
-                  setChatSessionId(workspaceId, entry.thread.id);
-                  if (entry.thread.projectId) setProjectId(workspaceId, entry.thread.projectId);
-                }}
-                style={({ pressed }) => ({
-                  opacity: pressed ? 0.7 : 1,
-                  height: 24,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: entry.thread.id === chatSessionId
-                    ? tokens.text
-                    : tokens.mode === "light" ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.08)",
-                  borderRadius: 8,
-                  paddingHorizontal: 10,
-                  borderWidth: 1,
-                  borderColor: entry.thread.id === chatSessionId ? tokens.text : tokens.border,
-                })}
-              >
-                <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 11, color: entry.thread.id === chatSessionId ? tokens.background : tokens.text }} numberOfLines={1}>
-                  {entry.thread.title}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        ) : null}
-
         {/* Error banner */}
         {accessBanner ? (
           <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
@@ -825,14 +787,18 @@ export default function ChatScreen() {
           </View>
         ) : null}
 
-        {/* Transcript fills all remaining space */}
+        {/* Content area: conversation transcript OR terminal panel — both fill remaining vertical space */}
         <View style={{ flex: 1 }}>
             {activePanel === "conversation" ? (
-              <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
+          <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} onEditMessage={setDraft} />
             ) : null}
 
             {activePanel === "terminal" ? (
-              <>
+              <ScrollView
+                contentContainerStyle={{ gap: 12, padding: 14 }}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
                 <Card>
                   <InlineRow>
                     <Pill tone={watchedJobStatusTone}>{watchedJobStatusLabel}</Pill>
@@ -925,8 +891,8 @@ export default function ChatScreen() {
                   />
                 ))}
               </Card>
-            </>
-          ) : null}
+              </ScrollView>
+            ) : null}
           </View>
 
         <CompactChatComposer
@@ -987,6 +953,28 @@ export default function ChatScreen() {
         threadTitle={selectedChatSession?.title}
         updatingThreadPreferences={updatingThreadPreferences}
         visible={showComposeModal}
+        overlays={
+          <ContextSelectorModal
+            detail="Add context uses real mobile-safe inputs only. Unsupported inputs stay clearly gated instead of pretending to attach hidden data."
+            onClose={() => setShowAddContextMenu(false)}
+            onSelect={(optionId) => {
+              setShowAddContextMenu(false);
+              if (optionId === "media" || optionId === "mentions" || optionId === "workflows") {
+                addContextToDraft(optionId);
+              }
+            }}
+            options={addContextOptions.map((option) => ({
+              detail: option.detail,
+              disabled: option.disabled,
+              id: option.id,
+              label: option.disabled ? "unavailable" : "ready",
+              labelTone: option.disabled ? "neutral" : "primary",
+              title: option.title,
+            }))}
+            title="Add context"
+            visible={showAddContextMenu}
+          />
+        }
       />
 
       <ContextSelectorModal
@@ -1079,6 +1067,7 @@ export default function ChatScreen() {
         visible={showModelSelector}
       />
 
+      {/* Standalone Add Context modal (compact composer path) */}
       <ContextSelectorModal
         detail="Add context uses real mobile-safe inputs only. Unsupported inputs stay clearly gated instead of pretending to attach hidden data."
         onClose={() => setShowAddContextMenu(false)}
@@ -1097,7 +1086,7 @@ export default function ChatScreen() {
           title: option.title,
         }))}
         title="Add context"
-        visible={showAddContextMenu}
+        visible={showAddContextMenu && !showComposeModal}
       />
 
       <ContextSelectorModal
@@ -1310,11 +1299,14 @@ export default function ChatScreen() {
 
 function ChatTranscript({
   chatSessionId,
+  onEditMessage,
   screenActive,
-}: { chatSessionId: string | null; screenActive: boolean }) {
+}: { chatSessionId: string | null; onEditMessage: (text: string) => void; screenActive: boolean }) {
   const queryClient = useQueryClient();
   const [streamingText, setStreamingText] = useState("");
   const [showFullTranscript, setShowFullTranscript] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const chatSessionQuery = useQuery({
     enabled: screenActive && Boolean(chatSessionId),
     queryFn: () => api.fetchChatSession(chatSessionId!),
@@ -1339,8 +1331,31 @@ function ChatTranscript({
     }
   }, [chatSessionId, queryClient, realtime.latest]);
 
-  const { tokens } = useThemeStyles();
+  // Auto-scroll to bottom whenever messages or streaming text changes
+  const scrollToBottom = useCallback(() => {
+    scrollRef.current?.scrollToEnd({ animated: true });
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(scrollToBottom, 80);
+    return () => clearTimeout(timer);
+  }, [streamingText, scrollToBottom]);
+
   const messages = chatSessionQuery.data?.messages ?? [];
+  useEffect(() => {
+    if (messages.length > 0) {
+      const timer = setTimeout(scrollToBottom, 80);
+      return () => clearTimeout(timer);
+    }
+  }, [messages.length, scrollToBottom]);
+
+  function copyMessage(id: string, content: string) {
+    Clipboard.setString(content);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
+  }
+
+  const { tokens } = useThemeStyles();
   const visibleMessages = showFullTranscript ? messages : messages.slice(-6);
 
   const styles = useMemo(
@@ -1379,16 +1394,27 @@ function ChatTranscript({
           borderColor: tokens.pillPrimaryBorder,
           maxWidth: "88%",
         },
+        bubbleActions: {
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: 10,
+          marginTop: 4,
+          opacity: 0.55,
+        },
       }),
     [tokens],
   );
 
   return (
-    <View style={{ gap: 16 }}>
-      <InlineRow>
-        <Heading>Conversation</Heading>
-        {streamingText ? <Pill tone="primary">{realtime.status}</Pill> : null}
-      </InlineRow>
+    <ScrollView
+      ref={scrollRef}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ gap: 12, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 }}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      {streamingText ? <Pill tone="primary">{realtime.status}</Pill> : null}
       {chatSessionQuery.error instanceof Error ? (
         <NoticeCard
           action={
@@ -1405,8 +1431,8 @@ function ChatTranscript({
       {realtime.status === "reconnecting" || realtime.status === "offline" ? (
         <NoticeCard title={realtime.status === "offline" ? "Stream offline" : "Reconnecting"} tone={realtime.status === "offline" ? "danger" : "warning"}>
           {realtime.status === "offline"
-            ? "The live stream is offline. Reopen the transcript or refresh if the latest assistant turn feels stale."
-            : "The socket dropped. Flaude is reconnecting while the durable transcript stays authoritative."}
+            ? "Live stream offline. Refresh if the latest turn feels stale."
+            : "Reconnecting — durable transcript is authoritative."}
         </NoticeCard>
       ) : null}
       {!messages.length && !streamingText ? (
@@ -1415,36 +1441,77 @@ function ChatTranscript({
         </NoticeCard>
       ) : null}
       {messages.length > visibleMessages.length ? (
-        <Muted>{messages.length - visibleMessages.length} earlier messages are collapsed to keep the composer close.</Muted>
+        <Pressable
+          onPress={() => setShowFullTranscript(true)}
+          style={{ paddingVertical: 6, alignItems: "center" }}
+        >
+          <Muted>{messages.length - visibleMessages.length} earlier messages — tap to show all</Muted>
+        </Pressable>
       ) : null}
-      {visibleMessages.map((message) => (
-        <View key={message.id} style={[styles.messageBubble, message.role === "assistant" ? styles.assistantBubble : styles.userBubble]}>
-          <Text style={styles.messageRole}>{message.role === "assistant" ? "Assistant" : "You"}</Text>
-          {message.role === "assistant" ? (
-            <AssistantMessageContent content={message.content} />
-          ) : (
-            <Text style={styles.messageText}>{message.content}</Text>
-          )}
-        </View>
-      ))}
+      {visibleMessages.map((message) => {
+        const isCopied = copiedId === message.id;
+        const isUser = message.role !== "assistant";
+        return (
+          <Pressable
+            key={message.id}
+            onLongPress={() => copyMessage(message.id, message.content)}
+            delayLongPress={380}
+            style={[styles.messageBubble, isUser ? styles.userBubble : styles.assistantBubble]}
+          >
+            <Text style={styles.messageRole}>{isUser ? "You" : "Assistant"}</Text>
+            {!isUser ? (
+              <AssistantMessageContent content={message.content} />
+            ) : (
+              <Text style={styles.messageText}>{message.content}</Text>
+            )}
+            <View style={styles.bubbleActions}>
+              {isUser ? (
+                <Pressable hitSlop={8} onPress={() => onEditMessage(message.content)} style={{ padding: 2 }}>
+                  <Feather name="edit-2" size={12} color={tokens.textMuted} />
+                </Pressable>
+              ) : null}
+              <Pressable hitSlop={8} onPress={() => copyMessage(message.id, message.content)} style={{ padding: 2 }}>
+                <Feather name={isCopied ? "check" : "copy"} size={12} color={isCopied ? tokens.pillSuccessText : tokens.textMuted} />
+              </Pressable>
+            </View>
+          </Pressable>
+        );
+      })}
       {streamingText ? (
         <View style={[styles.messageBubble, styles.assistantBubble]}>
           <Text style={styles.messageRole}>Assistant</Text>
           <AssistantMessageContent content={streamingText} streaming />
+          <View style={styles.bubbleActions}>
+            <Pressable hitSlop={8} onPress={() => copyMessage("streaming", streamingText)} style={{ padding: 2 }}>
+              <Feather name={copiedId === "streaming" ? "check" : "copy"} size={12} color={copiedId === "streaming" ? tokens.pillSuccessText : tokens.textMuted} />
+            </Pressable>
+          </View>
         </View>
       ) : null}
-      {chatSessionId ? (
-        <ListRow
-          accessory={<Pill tone="neutral">{messages.length + (streamingText ? 1 : 0)} items</Pill>}
-          detail="Reconnects reopen the same transcript without depending on local memory."
-          title="Durable session"
-        />
-      ) : null}
       {messages.length > 6 ? (
-        <ActionButton onPress={() => setShowFullTranscript((current) => !current)} tone="secondary">
-          {showFullTranscript ? "Show recent messages" : `Show all ${messages.length} messages`}
+        <ActionButton onPress={() => setShowFullTranscript((c) => !c)} tone="secondary" size="compact">
+          {showFullTranscript ? "Show recent only" : `Show all ${messages.length} messages`}
         </ActionButton>
       ) : null}
-    </View>
+      {chatSessionId ? (
+        <View style={{
+          flexDirection: "row",
+          alignItems: "center",
+          backgroundColor: tokens.cardSubtle,
+          borderColor: tokens.border,
+          borderWidth: 1,
+          borderRadius: 12,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          gap: 8,
+        }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 12, color: tokens.text, fontWeight: "600" }}>Durable session</Text>
+            <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }} numberOfLines={1}>Reconnects reopen the same transcript.</Text>
+          </View>
+          <Pill tone="neutral">{messages.length + (streamingText ? 1 : 0)} items</Pill>
+        </View>
+      ) : null}
+    </ScrollView>
   );
 }
