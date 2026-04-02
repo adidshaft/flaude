@@ -109,6 +109,12 @@ const defaultChatDraft = "Design a safe mobile-first coding flow for this worksp
 const draftPersistDelayMs = 350;
 
 type ChatPanel = "conversation" | "terminal";
+type PendingChatSubmit = {
+  fingerprint: string;
+  messageKey: string;
+  sessionKey: string;
+};
+
 const activeChatJobStatuses = new Set(["awaiting_input", "canceling", "queued", "running"]);
 
 function getWatchedRunProgress(status: string | null) {
@@ -222,6 +228,7 @@ export default function ChatScreen() {
   const [updatingThreadPreferences, setUpdatingThreadPreferences] = useState(false);
   const [controlMessage, setControlMessage] = useState<string | null>(null);
   const pendingAiDisclosureRef = useRef<AiDisclosureTarget | null>(null);
+  const pendingSubmitRef = useRef<PendingChatSubmit | null>(null);
   const addContextModalDetail =
     "Add context uses real mobile-safe inputs only. Unsupported inputs stay gated instead of pretending to attach hidden data.";
   const chatSessionId = workContext.chatSessionId;
@@ -576,12 +583,38 @@ export default function ChatScreen() {
     [selectedProviderModel, sortedModels],
   );
 
-  async function ensureChatSession() {
+  function getSubmitFingerprint() {
+    return JSON.stringify({
+      conversationMode: selectedConversationMode,
+      draft: draft.trim(),
+      projectId: selectedProject?.id ?? overviewQuery.data?.projects[0]?.id ?? null,
+      providerModel: selectedProviderModel,
+      workspaceId,
+    });
+  }
+
+  function getPendingSubmit() {
+    const fingerprint = getSubmitFingerprint();
+    if (pendingSubmitRef.current?.fingerprint === fingerprint) {
+      return pendingSubmitRef.current;
+    }
+
+    const nextPendingSubmit = {
+      fingerprint,
+      messageKey: createNonce("chat_message"),
+      sessionKey: createNonce("chat_session"),
+    };
+    pendingSubmitRef.current = nextPendingSubmit;
+    return nextPendingSubmit;
+  }
+
+  async function ensureChatSession(idempotencyKey?: string) {
     if (chatSessionId || !workspaceId || !selectedCatalogEntry) {
       return chatSessionId;
     }
     const created = await api.createChatSession(workspaceId, {
       conversationMode: selectedConversationMode,
+      idempotencyKey,
       modelId: selectedCatalogEntry.modelId,
       projectId: selectedProject?.id ?? overviewQuery.data?.projects[0]?.id ?? null,
       providerId: selectedCatalogEntry.providerId,
@@ -659,14 +692,17 @@ export default function ChatScreen() {
       }
     }
 
-    const ensuredChatSessionId = await ensureChatSession();
-    if (!ensuredChatSessionId) {
-      return;
-    }
     setSending(true);
     try {
-      await api.sendChatMessage(ensuredChatSessionId, draft, createNonce("chat"));
+      const pendingSubmit = getPendingSubmit();
+      const ensuredChatSessionId = await ensureChatSession(pendingSubmit.sessionKey);
+      if (!ensuredChatSessionId) {
+        return;
+      }
+
+      await api.sendChatMessage(ensuredChatSessionId, draft, pendingSubmit.messageKey);
       setDraft("");
+      pendingSubmitRef.current = null;
       if (workspaceId) {
         await draftStore.saveChatDraft(workspaceId, {
           selectedConversationMode,

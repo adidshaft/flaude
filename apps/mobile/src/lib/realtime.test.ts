@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildRealtimeSocketUrl, getReconnectDelayMs, mergeRealtimeEvents, parseRealtimeEvent } from "./realtime-core";
+import {
+  buildRealtimeSocketUrl,
+  getReconnectDelayMs,
+  isRealtimeAuthError,
+  mergeRealtimeEvents,
+  parseRealtimeEnvelope,
+  parseRealtimeEvent,
+} from "./realtime-core";
 
 describe("realtime helpers", () => {
   it("builds a websocket url with the access token", () => {
@@ -28,6 +35,53 @@ describe("realtime helpers", () => {
     });
 
     expect(parseRealtimeEvent({ eventType: "job.completed" })).toBeNull();
+  });
+
+  it("parses error envelopes and spots auth failures", () => {
+    expect(
+      parseRealtimeEnvelope({
+        code: "auth_expired",
+        message: "Session expired. Sign in again to keep working.",
+        retryable: false,
+        type: "error",
+      }),
+    ).toEqual({
+      code: "auth_expired",
+      message: "Session expired. Sign in again to keep working.",
+      retryable: false,
+      type: "error",
+    });
+
+    expect(
+      isRealtimeAuthError({
+        code: "auth_expired",
+        message: "Session expired. Sign in again to keep working.",
+        retryable: false,
+      }),
+    ).toBe(true);
+    expect(
+      parseRealtimeEnvelope({
+        event: {
+          createdAt: "2026-03-30T12:00:00.000Z",
+          entityId: "job_123",
+          entityType: "job",
+          eventType: "job.completed",
+          payload: { status: "succeeded" },
+          seq: 9,
+        },
+        type: "event",
+      }),
+    ).toEqual({
+      event: {
+        createdAt: "2026-03-30T12:00:00.000Z",
+        entityId: "job_123",
+        entityType: "job",
+        eventType: "job.completed",
+        payload: { status: "succeeded" },
+        seq: 9,
+      },
+      type: "event",
+    });
   });
 
   it("deduplicates and orders event tails", () => {

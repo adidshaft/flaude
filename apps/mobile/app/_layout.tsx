@@ -5,6 +5,7 @@ import { useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { ActivityIndicator, SafeAreaView, StyleSheet } from "react-native";
 import { useNotificationDeepLinks, useNotificationRegistration } from "../src/lib/notifications";
+import { reconcileStoredSession } from "../src/lib/session-recovery";
 import { useStartupMetricsStore } from "../src/lib/startup-metrics";
 import { useSessionStore } from "../src/state/session";
 import { fontAssets } from "../src/theme/typography";
@@ -68,6 +69,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <SessionLifecycle />
       <NotificationLifecycle />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
@@ -82,6 +84,56 @@ export default function RootLayout() {
 function NotificationLifecycle() {
   useNotificationDeepLinks();
   useNotificationRegistration();
+  return null;
+}
+
+function SessionLifecycle() {
+  const accessToken = useSessionStore((state) => state.accessToken);
+  const hasHydrated = useSessionStore((state) => state.hasHydrated);
+  const hasResolvedSession = useSessionStore((state) => state.hasResolvedSession);
+  const setSessionResolved = useSessionStore((state) => state.setSessionResolved);
+
+  useEffect(() => {
+    if (!hasHydrated) {
+      return;
+    }
+
+    if (!accessToken) {
+      if (!hasResolvedSession) {
+        setSessionResolved(true);
+      }
+      return;
+    }
+
+    if (!hasResolvedSession) {
+      void reconcileStoredSession();
+    }
+  }, [accessToken, hasHydrated, hasResolvedSession, setSessionResolved]);
+
+  useEffect(() => {
+    if (!hasHydrated) {
+      return;
+    }
+
+    let previousState = AppState.currentState;
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      const shouldRefresh =
+        previousState !== "active" &&
+        nextState === "active" &&
+        Boolean(useSessionStore.getState().accessToken);
+
+      previousState = nextState;
+
+      if (shouldRefresh) {
+        void reconcileStoredSession();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [hasHydrated]);
+
   return null;
 }
 

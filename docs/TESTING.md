@@ -10,19 +10,18 @@ pnpm test
 pnpm build
 ```
 
-## Launch Readiness Focus
+## Production Hardening Focus
 
-This cycle shifts the testing emphasis from feature completeness to activation, beta trust, and launch truth.
-
-## RC Closure Focus
-
-This cycle raises the bar from launch-shaped beta to invited-beta RC quality.
+This cycle shifts the testing emphasis from launch-shape to production-minded invited-beta reliability, restore behavior, and operator confidence.
 
 New regression priorities:
 
 - rendered mobile confidence for sign-in, Home, Chat, CLI, Usage, and blocked states
 - narrow-device and dense-state behavior
 - focused compose and restore/reconnect continuity
+- startup and foreground session reconciliation
+- realtime auth and non-retryable error handling
+- duplicate-submit and replay-safe first-turn chat behavior
 - calmer trust/copy alignment across onboarding, support, usage, and access states
 - support fallback behavior when direct reporting is unavailable on-device
 - noisy-beta cleanup in touched auth and support flows
@@ -45,10 +44,13 @@ Current automated posture:
 - the mobile test harness now uses a shared Expo vector-icons stub so shared component tests can import the primitives layer without the package-resolution crash
 - current rendered assertions follow the live UI copy: compact compose checks the visible model, mode, and `Full` chip; the CLI workbench checks the selected running tab and empty-output prompt; the sidebar test covers idle and archived counts
 - API coverage now includes login/register, session refresh, and in-app account deletion
+- session-recovery helpers now cover startup resolve, successful revalidation, auth-clear fallback, and network-degraded fallback
+- realtime helpers now cover structured error envelopes and auth-error detection
+- API coverage now includes duplicate chat-session creation replay on the same idempotency key
 
 ## Current Coverage
 
-The repository already covers important truth models, but launch-readiness still needs more direct evidence around activation and access-state behavior.
+The repository already covers important truth models. The remaining gaps are now more about physical-device evidence and a few deeper retry paths than about basic launch-truth contradictions.
 
 ### Current backend and mobile coverage
 

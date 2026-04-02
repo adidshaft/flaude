@@ -145,6 +145,8 @@ export default function TabsLayout() {
   const markStartup = useStartupMetricsStore((state) => state.mark);
   const accessToken = useSessionStore((state) => state.accessToken);
   const currentWorkspaceId = useSessionStore((state) => state.currentWorkspaceId);
+  const hasResolvedSession = useSessionStore((state) => state.hasResolvedSession);
+  const tokens = useThemeStore((state) => state.tokens);
 
   useEffect(() => {
     markStartup("tabs_layout_mounted");
@@ -152,6 +154,29 @@ export default function TabsLayout() {
 
   if (!accessToken) {
     return <Redirect href="/sign-in" />;
+  }
+
+  if (!hasResolvedSession) {
+    return (
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: tokens.background,
+          flex: 1,
+          justifyContent: "center",
+        }}
+      >
+        <Text
+          style={{
+            color: tokens.textMuted,
+            fontFamily: tokens.fontStrong,
+            fontSize: 14,
+          }}
+        >
+          Restoring workspace session...
+        </Text>
+      </View>
+    );
   }
 
   return (

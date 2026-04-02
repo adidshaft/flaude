@@ -453,7 +453,11 @@ export default function ProjectDetailScreen() {
                     try {
                       const response = await api.build(workspaceId, params.id, createNonce("build"));
                       setStatusMessage("Build queued. Opening terminal so you can follow logs and status.");
-                      await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
+                      await Promise.all([
+                        queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
+                        queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
+                        queryClient.invalidateQueries({ queryKey: ["project", params.id] }),
+                      ]);
                       router.push(
                         buildRestorableSurfaceHref(
                           "terminal",
@@ -483,7 +487,11 @@ export default function ProjectDetailScreen() {
                     try {
                       const response = await api.deploy(workspaceId, params.id, createNonce("deploy"));
                       setStatusMessage("Deploy queued. Opening terminal so you can monitor the artifact flow.");
-                      await queryClient.invalidateQueries({ queryKey: ["project", params.id] });
+                      await Promise.all([
+                        queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
+                        queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
+                        queryClient.invalidateQueries({ queryKey: ["project", params.id] }),
+                      ]);
                       router.push(
                         buildRestorableSurfaceHref(
                           "terminal",

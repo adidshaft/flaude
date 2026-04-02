@@ -9,6 +9,21 @@ export type RealtimeEvent = {
   seq: number;
 };
 
+export type RealtimeError = {
+  code: string;
+  message: string;
+  retryable: boolean;
+};
+
+export type RealtimeEnvelope =
+  | {
+      event: RealtimeEvent;
+      type: "event";
+    }
+  | ({
+      type: "error";
+    } & RealtimeError);
+
 export function buildRealtimeSocketUrl(apiBaseUrl: string, accessToken: string) {
   const url = new URL("/v1/realtime", apiBaseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -56,6 +71,42 @@ export function parseRealtimeEvent(input: unknown): RealtimeEvent | null {
     payload: candidate.payload,
     seq: candidate.seq,
   };
+}
+
+export function parseRealtimeEnvelope(input: unknown): RealtimeEnvelope | null {
+  if (!input || typeof input !== "object") {
+    return null;
+  }
+
+  const candidate = input as { event?: unknown; message?: unknown; retryable?: unknown; code?: unknown; type?: unknown };
+  if (candidate.type === "event") {
+    const event = parseRealtimeEvent(candidate.event);
+    return event
+      ? {
+          event,
+          type: "event",
+        }
+      : null;
+  }
+
+  if (
+    candidate.type === "error" &&
+    typeof candidate.code === "string" &&
+    typeof candidate.message === "string"
+  ) {
+    return {
+      code: candidate.code,
+      message: candidate.message,
+      retryable: candidate.retryable !== false,
+      type: "error",
+    };
+  }
+
+  return null;
+}
+
+export function isRealtimeAuthError(error: RealtimeError) {
+  return error.code === "auth_expired" || error.code === "auth_invalid";
 }
 
 export function mergeRealtimeEvents(current: RealtimeEvent[], incoming: RealtimeEvent, maxEvents = 250) {

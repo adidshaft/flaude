@@ -12,7 +12,7 @@ type Tokens = {
   sessionId: string | null;
 };
 
-type WorkspaceSummary = {
+export type WorkspaceSummary = {
   id: string;
   name: string;
   status: string;
@@ -40,6 +40,7 @@ type SessionState = {
   currentWorkspaceId: string | null;
   deviceId: string;
   hasHydrated: boolean;
+  hasResolvedSession: boolean;
   availableWorkspaces: WorkspaceSummary[];
   notificationRegistration: NotificationRegistrationState;
   notificationRegistrationSyncNonce: number;
@@ -61,6 +62,7 @@ type SessionState = {
   setHydrated: (value: boolean) => void;
   setNotificationRegistration: (value: Partial<NotificationRegistrationState>) => void;
   setAuthMethod: (value: AuthMethod | null) => void;
+  setSessionResolved: (value: boolean) => void;
   setSession: (
     tokens: Tokens,
     extras: {
@@ -89,6 +91,7 @@ export const useSessionStore = create<SessionState>()(
       currentWorkspaceId: null,
       deviceId: createDeviceId(),
       hasHydrated: false,
+      hasResolvedSession: false,
       availableWorkspaces: [],
       notificationRegistration: {
         message: null,
@@ -104,8 +107,10 @@ export const useSessionStore = create<SessionState>()(
       user: null,
       bootstrap: async () => {
         const tokensJson = await SecureStore.getItemAsync(TOKENS_KEY);
+        let restoredTokens: Tokens | null = null;
         if (tokensJson) {
           const tokens = JSON.parse(tokensJson) as Tokens;
+          restoredTokens = tokens;
           set({
             accessToken: tokens.accessToken,
             refreshToken: tokens.refreshToken,
@@ -115,6 +120,7 @@ export const useSessionStore = create<SessionState>()(
 
         const nextState: Partial<SessionState> = {
           hasHydrated: true,
+          hasResolvedSession: !restoredTokens?.accessToken,
           sessionNotice: null,
         };
 
@@ -130,6 +136,7 @@ export const useSessionStore = create<SessionState>()(
           accessToken: null,
           currentWorkspaceId: null,
           availableWorkspaces: [],
+          hasResolvedSession: true,
           notificationRegistration: {
             message: null,
             status: "idle",
@@ -152,6 +159,7 @@ export const useSessionStore = create<SessionState>()(
       setAuthMethod: (value) => set({ authMethod: value }),
       setCurrentWorkspaceId: (value) => set({ currentWorkspaceId: value }),
       setHydrated: (value) => set({ hasHydrated: value }),
+      setSessionResolved: (value) => set({ hasResolvedSession: value }),
       setSessionNotice: (value) => set({ sessionNotice: value }),
       setNotificationRegistration: (value) =>
         set((state) => {
@@ -181,6 +189,7 @@ export const useSessionStore = create<SessionState>()(
           availableWorkspaces: extras.workspaces ?? get().availableWorkspaces,
           authMethod: extras.authMethod ?? get().authMethod,
           currentWorkspaceId: extras.currentWorkspaceId ?? get().currentWorkspaceId,
+          hasResolvedSession: true,
           refreshToken: tokens.refreshToken,
           sessionNotice: null,
           sessionId: tokens.sessionId,

@@ -1,8 +1,6 @@
 import type { ApiJobPayload as ContractApiJobPayload, StreamEvent as ContractStreamEvent } from "@flaude/contracts";
 import { useSessionStore } from "../state/session";
 
-const IS_DEV = typeof __DEV__ !== "undefined" && __DEV__;
-
 type RequestOptions = {
   body?: Record<string, unknown>;
   headers?: Record<string, string>;
@@ -560,9 +558,6 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
       method: options.method ?? "GET",
     });
   } catch (error) {
-    if (IS_DEV && path.startsWith("/v1/auth/")) {
-      console.debug("[api] auth request failed before response", { path });
-    }
     const requestError = error instanceof Error ? error : new Error("Network request failed.");
     (requestError as RequestError).code = "network_unavailable";
     (requestError as RequestError).retryable = true;
@@ -584,9 +579,6 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
   }
 
   if (!response.ok) {
-    if (IS_DEV && path.startsWith("/v1/auth/")) {
-      console.debug("[api] auth request returned non-ok", { path, status: response.status });
-    }
     const error = new Error(errorPayload?.error?.message ?? `Request failed with ${response.status}`) as RequestError;
     error.code = errorPayload?.error?.code;
     error.details = errorPayload?.error?.details ?? null;
@@ -613,6 +605,7 @@ export const api = {
     workspaceId: string,
     input: {
       conversationMode?: "planning" | "fast";
+      idempotencyKey?: string;
       modelId: string;
       projectId?: string | null;
       providerId: string;
@@ -630,6 +623,7 @@ export const api = {
       };
     }>("/v1/chat/sessions", {
       body: { ...input, workspaceId },
+      headers: input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : undefined,
       method: "POST",
     }),
   updateChatSession: (

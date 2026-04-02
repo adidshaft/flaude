@@ -114,21 +114,10 @@ export default function SignInScreen() {
       setPending(true);
       setError(null);
 
-      if (IS_DEV) {
-        console.info("[sign-in] submit", { apiBaseUrl, authMode, deviceId, email });
-      }
-
       const response =
         authMode === "login"
           ? await api.login({ deviceId, email, password })
           : await api.register({ deviceId, email, name, password });
-
-      if (IS_DEV) {
-        console.info("[sign-in] success", {
-          sessionId: response.tokens.sessionId,
-          workspaceId: response.currentWorkspaceId,
-        });
-      }
 
       await finalizeSignIn(
         response,
@@ -137,10 +126,6 @@ export default function SignInScreen() {
           : "Invited beta user created an account with email and password.",
       );
     } catch (submissionError) {
-      if (IS_DEV) {
-        console.error("[sign-in] failed", submissionError);
-      }
-
       setError(submissionError instanceof Error ? submissionError.message : "Sign-in failed.");
     } finally {
       setPending(false);

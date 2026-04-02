@@ -4,8 +4,9 @@ import { useSessionStore } from "../state/session";
 import {
   buildRealtimeSocketUrl,
   getReconnectDelayMs,
+  isRealtimeAuthError,
   mergeRealtimeEvents,
-  parseRealtimeEvent,
+  parseRealtimeEnvelope,
   type RealtimeEntityType,
   type RealtimeEvent,
 } from "./realtime-core";
@@ -55,6 +56,7 @@ export function useRealtimeSubscription(
     }
 
     let cancelled = false;
+    let allowReconnect = true;
 
     const clearReconnectTimer = () => {
       if (reconnectTimerRef.current) {
@@ -76,7 +78,7 @@ export function useRealtimeSubscription(
     };
 
     const scheduleReconnect = () => {
-      if (cancelled || appStateRef.current !== "active") {
+      if (cancelled || !allowReconnect || appStateRef.current !== "active") {
         return;
       }
 
@@ -97,6 +99,7 @@ export function useRealtimeSubscription(
 
       clearReconnectTimer();
       closeSocket();
+      allowReconnect = true;
 
       const nextStatus = attemptRef.current === 0 ? "connecting" : "reconnecting";
       setStatus(nextStatus);
@@ -133,15 +136,32 @@ export function useRealtimeSubscription(
           return;
         }
 
-        if (payload.type === "event") {
-          const event = parseRealtimeEvent(payload.event);
-          if (!event || event.entityId !== entityId || event.entityType !== entityType) {
+        const envelope = parseRealtimeEnvelope(payload);
+        if (!envelope) {
+          return;
+        }
+
+        if (envelope.type === "event") {
+          const event = envelope.event;
+          if (event.entityId !== entityId || event.entityType !== entityType) {
             return;
           }
 
           cursorRef.current = Math.max(cursorRef.current, event.seq);
           setEvents((current) => mergeRealtimeEvents(current, event, maxEvents));
           onEventRef.current?.(event);
+          return;
+        }
+
+        if (!envelope.retryable || isRealtimeAuthError(envelope)) {
+          allowReconnect = false;
+          clearReconnectTimer();
+          setStatus("offline");
+          closeSocket();
+        }
+
+        if (isRealtimeAuthError(envelope)) {
+          void useSessionStore.getState().clearSession(envelope.message);
         }
       };
 
@@ -157,7 +177,7 @@ export function useRealtimeSubscription(
         }
 
         socketRef.current = null;
-        if (appStateRef.current !== "active") {
+        if (appStateRef.current !== "active" || !allowReconnect) {
           setStatus("idle");
           return;
         }

@@ -1310,6 +1310,74 @@ describe("Flaude API", () => {
     expect(usageEntries.find((entry) => entry.category === "chat")?.jobId).toBe(firstBody.job.id);
   });
 
+  it("reuses the original chat session for concurrent duplicate session creation", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_chat_session_idempotency_test",
+        email: "chat-session-idempotency@example.com",
+        name: "Chat Session Idempotency Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const payload = {
+      conversationMode: "planning",
+      modelId: "mock/ship-fast",
+      projectId: registerBody.project.id,
+      providerId: "mock",
+      title: "Retry-safe first chat turn",
+      workspaceId: registerBody.currentWorkspaceId,
+    };
+
+    const [firstResponse, secondResponse] = await Promise.all([
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "chat-session-idempotency-1",
+        },
+        method: "POST",
+        payload,
+        url: "/v1/chat/sessions",
+      }),
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "chat-session-idempotency-1",
+        },
+        method: "POST",
+        payload,
+        url: "/v1/chat/sessions",
+      }),
+    ]);
+
+    expect(firstResponse.statusCode).toBe(200);
+    expect(secondResponse.statusCode).toBe(200);
+
+    const firstBody = firstResponse.json() as { chatSession: { id: string } };
+    const secondBody = secondResponse.json() as { chatSession: { id: string } };
+    expect(secondBody.chatSession.id).toBe(firstBody.chatSession.id);
+
+    const chatSessions = await (
+      app as unknown as {
+        store: {
+          listChatSessions: (workspaceId: string) => Promise<Array<{ id: string }>>;
+        };
+      }
+    ).store.listChatSessions(registerBody.currentWorkspaceId);
+    expect(chatSessions).toHaveLength(1);
+  });
+
   it("rejects idempotency-key reuse when the request body changes", async () => {
     const app = await createTestServer();
 
