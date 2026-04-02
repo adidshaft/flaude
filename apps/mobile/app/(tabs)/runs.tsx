@@ -748,205 +748,118 @@ export default function RunsScreen() {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: tokens.mode === "light" ? "#f4f4f5" : "#000" }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, flexDirection: "row", alignItems: "center" }}>
           <ActionButton onPress={() => setShowSidebar(true)} tone="secondary" size="compact">
             <Feather name="menu" size={18} color={tokens.text} />
           </ActionButton>
+          
           <View style={{ marginLeft: 12, flex: 1 }}>
-            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
-              {selectedTerminalSession?.title ?? "CLI"}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{
+                width: 10, height: 10, borderRadius: 5,
+                backgroundColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : tokens.pillSuccessBorder,
+                shadowColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : tokens.pillSuccessBorder,
+                shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 4, elevation: 2
+              }} />
+              <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
+                {selectedTerminalSession?.title ?? "CLI"}
+              </Text>
+            </View>
             <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontProse, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>
               {sessionProject ? sessionProject.name : "Workspace"} · {selectedTerminalSession ? sessionStatusLabel : "start or resume"}
             </Text>
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
-      {!workspaceId ? (
-        <NoticeCard title="Workspace unavailable" tone="warning">
-          Pick a workspace before opening terminal tabs, submitting commands, or replaying output.
-        </NoticeCard>
-      ) : null}
-      {actionError ? (
-        <NoticeCard
-          action={
-            <ActionButton onPress={() => setActionError(null)} size="compact" tone="secondary">
-              Dismiss
-            </ActionButton>
-          }
-          title="CLI action needs attention"
-          tone="warning"
-        >
-          {actionError}
-        </NoticeCard>
-      ) : null}
-          {terminalSessionsQuery.error instanceof Error ? (
-        <NoticeCard
-          action={
-            <ActionButton onPress={() => void refreshTerminalState()} size="compact" tone="secondary">
-              Retry
-            </ActionButton>
-          }
-          title="CLI sessions unavailable"
-          tone="danger"
-        >
-          {terminalSessionsQuery.error.message}
-        </NoticeCard>
-      ) : null}
-
-      <View style={{ gap: 12 }}>
-        <InlineRow>
-          <ActionButton disabled={creatingSession} onPress={() => void createSession()} size="compact" tone="primary">
-            {creatingSession ? "Creating..." : "+ New Session"}
-          </ActionButton>
-          <ActionButton onPress={() => setShowSidebar(true)} size="compact" tone="secondary">
-            All Sessions
-          </ActionButton>
-          {selectedTerminalSession ? (
-            <ActionButton onPress={() => setShowRenameSession(true)} size="compact" tone="secondary">
-              Rename
-            </ActionButton>
+        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+          {!workspaceId ? (
+            <NoticeCard title="Workspace unavailable" tone="warning">
+              Pick a workspace before opening terminal tabs, submitting commands, or replaying output.
+            </NoticeCard>
           ) : null}
-          {selectedTerminalSession ? (
-            <ActionButton disabled={savingSession} onPress={() => void archiveSelectedSession()} size="compact" tone="secondary">
-              Archive
-            </ActionButton>
-          ) : null}
-        </InlineRow>
-        {openTerminalSessions.length ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-            {visibleOpenTerminalSessions.map((terminalSession) => (
-              <ActionButton
-                key={terminalSession.id}
-                onPress={() => openSession(terminalSession.id)}
-                size="compact"
-                tone={terminalSession.id === selectedTerminalSessionId ? "primary" : "secondary"}
-              >
-                {terminalSession.title}
-              </ActionButton>
-            ))}
-            {hiddenOpenTerminalSessionCount > 0 ? (
-              <ActionButton onPress={() => setShowSidebar(true)} size="compact" tone="secondary">
-                +{hiddenOpenTerminalSessionCount} more
-              </ActionButton>
-            ) : null}
-          </ScrollView>
-        ) : null}
-      </View>
-
-      {!selectedTerminalSession && resumableSessions.length > 0 ? (
-        <View style={{ gap: 8 }}>
-          <Muted>Resumable sessions</Muted>
-          <InlineRow>
-            {resumableSessions.map((terminalSession) => (
-              <ActionButton
-                key={terminalSession.id}
-                onPress={() => openSession(terminalSession.id)}
-                size="compact"
-                tone="secondary"
-              >
-                {terminalSession.title}
-              </ActionButton>
-            ))}
-          </InlineRow>
-        </View>
-      ) : null}
-
-
-      <Card compact variant="subtle">
-        <InlineRow>
-          <ActionButton onPress={() => setShowProjectSelector(true)} size="compact" tone="ghost">
-            <Feather name="folder" size={14} color={tokens.textMuted} /> {sessionProject ? sessionProject.name : "Unscoped"}
-          </ActionButton>
-          <Pill tone={sessionStatusTone}>{sessionStatusLabel}</Pill>
-          <Pill tone={getRealtimeStatusTone(sessionRealtime.status)}>{getRealtimeStatusLabel(sessionRealtime.status)}</Pill>
-        </InlineRow>
-        
-        {sessionRealtime.status === "reconnecting" || sessionRealtime.status === "offline" ? (
-          <NoticeCard title={getRealtimeStatusLabel(sessionRealtime.status)} tone={getRealtimeStatusTone(sessionRealtime.status)}>
-            {getRealtimeStatusDescription(sessionRealtime.status)}
-          </NoticeCard>
-        ) : null}
-        <TerminalPanel>
-          {visibleEvents.map((event) => (
-            <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
-              {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
-            </TerminalLine>
-          ))}
-          {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
-        </TerminalPanel>
-        <View style={{ gap: 8, marginTop: 4 }}>
-          <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Enter command..." value={command} />
-          <InlineRow>
-            <ActionButton
-              disabled={!workspaceId || !composerRestored || submitting || !command.trim()}
-              onPress={() => void submitRun()}
-              size="compact"
-            >
-              {submitting ? "..." : "Run"}
-            </ActionButton>
-            {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
-              <ActionButton disabled={canceling} onPress={() => void cancelActiveJob()} size="compact" tone="danger">
-                {canceling ? "..." : "Interrupt"}
-              </ActionButton>
-            ) : null}
-          </InlineRow>
-          {postSpawnInputSupported ? (
-            <InlineRow>
-              <Field
-                autoCapitalize="none"
-                onChangeText={setStdinDraft}
-                placeholder="Send a line of input"
-                style={{ flex: 1, minHeight: 44 }}
-                value={stdinDraft}
-              />
-              <ActionButton
-                disabled={!stdinDraft.trim() || sendingInput}
-                onPress={() => void sendActiveJobInput()}
-                size="compact"
-              >
-                {sendingInput ? "..." : "Enter"}
-              </ActionButton>
-            </InlineRow>
-          ) : null}
-        </View>
-      </Card>
-
-      <Card compact variant="subtle">
-        <InlineRow>
-          <Muted>Command receipts</Muted>
-          <Pill tone="neutral">{historyJobs.length}</Pill>
-        </InlineRow>
-        {visibleHistory.map((job) => (
-          <ListRow
-            key={job.id}
-            accessory={<Pill tone={getJobStatusTone(job.status)}>{getJobStatusLabel(job.status, job)}</Pill>}
-            detail={[
-              formatRelativeTime(job.createdAt),
-              getJobAttemptSummary(job),
-              getJobRemoteSummary(job),
-            ]
-              .filter((value): value is string => Boolean(value))
-              .join(" · ")}
-            onPress={() => {
-              if (!workspaceId) {
-                return;
+          {actionError ? (
+            <NoticeCard
+              action={
+                <ActionButton onPress={() => setActionError(null)} size="compact" tone="secondary">
+                  Dismiss
+                </ActionButton>
               }
-              setTerminalJobId(workspaceId, job.id);
-            }}
-            title={buildJobSummary(job)}
-          />
-        ))}
-        {historyJobs.length > 8 ? (
-          <ActionButton onPress={() => setShowAllHistory((current) => !current)} tone="secondary">
-            {showAllHistory ? "Show fewer receipts" : `Show all ${historyJobs.length} receipts`}
-          </ActionButton>
-        ) : null}
-      </Card>
+              title="CLI action needs attention"
+              tone="warning"
+            >
+              {actionError}
+            </NoticeCard>
+          ) : null}
+          {terminalSessionsQuery.error instanceof Error ? (
+            <NoticeCard
+              action={
+                <ActionButton onPress={() => void refreshTerminalState()} size="compact" tone="secondary">
+                  Retry
+                </ActionButton>
+              }
+              title="CLI sessions unavailable"
+              tone="danger"
+            >
+              {terminalSessionsQuery.error.message}
+            </NoticeCard>
+          ) : null}
 
+          {sessionRealtime.status === "reconnecting" || sessionRealtime.status === "offline" ? (
+            <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+              <NoticeCard title={getRealtimeStatusLabel(sessionRealtime.status)} tone={getRealtimeStatusTone(sessionRealtime.status)}>
+                {getRealtimeStatusDescription(sessionRealtime.status)}
+              </NoticeCard>
+            </View>
+          ) : null}
+
+          <View style={{ flex: 1 }}>
+            <TerminalPanel>
+              {visibleEvents.map((event) => (
+                <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
+                  {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
+                </TerminalLine>
+              ))}
+              {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
+            </TerminalPanel>
+
+            <View style={{ paddingHorizontal: 12, paddingBottom: 16 }}>
+              <Field autoCapitalize="none" onChangeText={setCommand} placeholder="Enter command..." value={command} style={{ backgroundColor: "transparent", borderTopWidth: 0, borderLeftWidth: 0, borderRightWidth: 0, borderBottomWidth: 1, borderRadius: 0, fontFamily: tokens.fontMono }} />
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+                <ActionButton
+                  disabled={!workspaceId || !composerRestored || submitting || !command.trim()}
+                  onPress={() => void submitRun()}
+                  size="compact"
+                >
+                  {submitting ? "..." : "Run"}
+                </ActionButton>
+                {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
+                  <ActionButton disabled={canceling} onPress={() => void cancelActiveJob()} size="compact" tone="danger">
+                    {canceling ? "..." : "Interrupt"}
+                  </ActionButton>
+                ) : null}
+              </View>
+              {postSpawnInputSupported ? (
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+                  <Field
+                    autoCapitalize="none"
+                    onChangeText={setStdinDraft}
+                    placeholder="Send a line of input"
+                    style={{ flex: 1, minHeight: 44, backgroundColor: "transparent", borderTopWidth: 0, borderLeftWidth: 0, borderRightWidth: 0, borderBottomWidth: 1, borderRadius: 0, fontFamily: tokens.fontMono }}
+                    value={stdinDraft}
+                  />
+                  <ActionButton
+                    disabled={!stdinDraft.trim() || sendingInput}
+                    onPress={() => void sendActiveJobInput()}
+                    size="compact"
+                  >
+                    {sendingInput ? "..." : "Enter"}
+                  </ActionButton>
+                </View>
+              ) : null}
+            </View>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
 

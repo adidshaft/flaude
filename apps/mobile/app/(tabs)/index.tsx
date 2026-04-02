@@ -50,39 +50,7 @@ function toggleHomeSection(collapsedSectionIds: string[], sectionId: HomeSection
     : [...collapsedSectionIds, sectionId];
 }
 
-function HomeSection({
-  collapsed,
-  children,
-  count,
-  detail,
-  onToggle,
-  title,
-}: PropsWithChildren<{
-  collapsed: boolean;
-  count?: string;
-  detail: string;
-  onToggle: () => void;
-  title: string;
-}>) {
-  return (
-    <Card>
-      <InlineRow>
-        <Heading level={3}>{title}</Heading>
-        {count ? <Pill tone="neutral">{count}</Pill> : null}
-        <ActionButton onPress={onToggle} size="compact" tone="ghost">
-          {collapsed ? "show" : "hide"}
-        </ActionButton>
-      </InlineRow>
-      {detail ? <Muted>{detail}</Muted> : null}
-      {!collapsed ? (
-        <>
-          <Divider />
-          {children}
-        </>
-      ) : null}
-    </Card>
-  );
-}
+import { StackableCard } from "../../src/components/primitives";
 
 export default function HomeScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -512,7 +480,7 @@ export default function HomeScreen() {
         </InlineRow>
       </Card>
 
-      <HomeSection
+      <StackableCard
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "attention")}
         count={formatCompactNumber(
           snapshot.counts.alerts + snapshot.counts.failed + snapshot.counts.blocked,
@@ -594,9 +562,9 @@ export default function HomeScreen() {
             No failed, blocked, queued, or unread items need attention right now.
           </NoticeCard>
         ) : null}
-      </HomeSection>
+      </StackableCard>
 
-      <HomeSection
+      <StackableCard
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "threads")}
         count={formatCompactNumber(snapshot.activeChatSessions.length)}
         detail="Recent active chats and reusable threads"
@@ -644,9 +612,9 @@ export default function HomeScreen() {
             Start from Chat when you want a fresh thread or project-scoped conversation.
           </NoticeCard>
         ) : null}
-      </HomeSection>
+      </StackableCard>
 
-      <HomeSection
+      <StackableCard
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "cli")}
         count={formatCompactNumber(snapshot.recentTerminalSessions.length)}
         detail="Active tabs, resumable tabs, and recent builds or deploys"
@@ -716,9 +684,9 @@ export default function HomeScreen() {
             Start a new CLI tab when you need direct command work, or open Chat for intent-first work.
           </NoticeCard>
         ) : null}
-      </HomeSection>
+      </StackableCard>
 
-      <HomeSection
+      <StackableCard
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "projects")}
         count={formatCompactNumber(snapshot.recentProjects.length)}
         detail="Recently updated projects and their latest delivery posture"
@@ -752,9 +720,9 @@ export default function HomeScreen() {
             Projects appear here once files, previews, builds, or deploy jobs start moving.
           </NoticeCard>
         ) : null}
-      </HomeSection>
+      </StackableCard>
 
-      <HomeSection
+      <StackableCard
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "last_24h")}
         count={formatCompactNumber(snapshot.completedLast24h.length)}
         detail="Work completed or settled in the last 24 hours"
@@ -796,7 +764,7 @@ export default function HomeScreen() {
             Completed work will accumulate here after the first chat, CLI, build, or deploy actions settle.
           </NoticeCard>
         ) : null}
-      </HomeSection>
+      </StackableCard>
     </Screen>
   );
 }

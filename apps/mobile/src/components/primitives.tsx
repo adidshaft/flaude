@@ -1,4 +1,5 @@
 import React, { type PropsWithChildren, type ReactNode, useMemo } from "react";
+import { Feather } from "@expo/vector-icons";
 import {
   type DimensionValue,
   Animated,
@@ -14,6 +15,7 @@ import {
   Text,
   TextInput,
   View,
+  LayoutAnimation,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useShallow } from "zustand/react/shallow";
@@ -432,7 +434,7 @@ export function SideBarModal({
   onClose: () => void;
   visible: boolean;
 }>) {
-  const { styles } = useThemeStyles();
+  const { styles, tokens, mode } = useThemeStyles();
   const insets = useSafeAreaInsets();
   const slideAnim = React.useRef(new Animated.Value(-320)).current;
 
@@ -464,22 +466,117 @@ export function SideBarModal({
           styles.sideBarCard, 
           { 
             zIndex: 1,
-            transform: [{ translateX: slideAnim }]
+            transform: [{ translateX: slideAnim }],
+            backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.9)" : "rgba(15,23,42,0.9)",
+            borderRightColor: tokens.border,
+            borderRightWidth: 1,
+            maxWidth: "80%",
           }
         ]}>
-          <ScrollView
-            contentContainerStyle={[
-              styles.sheetContent,
-              { paddingTop: Math.max(insets.top + 16, 24), paddingBottom: Math.max(insets.bottom + 16, 24) },
-            ]}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {children}
-          </ScrollView>
+          <SafeAreaView style={{ flex: 1 }}>
+            <View style={{ flex: 1, paddingTop: 16, paddingBottom: Math.max(insets.bottom + 16, 24) }}>
+              {children}
+            </View>
+          </SafeAreaView>
         </Animated.View>
       </View>
     </Modal>
+  );
+}
+
+export function GlassCard({ children, style, compact }: PropsWithChildren<{ style?: any, compact?: boolean }>) {
+  const { tokens, mode } = useThemeStyles();
+  return (
+    <View style={[{
+      backgroundColor: mode === 'light' ? 'rgba(255, 255, 255, 0.7)' : 'rgba(30, 41, 59, 0.6)',
+      borderColor: tokens.border,
+      borderWidth: 1,
+      borderRadius: 24,
+      padding: compact ? 16 : 24,
+      overflow: 'hidden',
+    }, style]}>
+      {children}
+    </View>
+  );
+}
+
+export function StackableCard({
+  count,
+  detail,
+  onToggle,
+  title,
+  children,
+  collapsed
+}: PropsWithChildren<{
+  count?: string;
+  detail: string;
+  onToggle: () => void;
+  title: string;
+  collapsed: boolean;
+}>) {
+  const { styles, tokens, mode } = useThemeStyles();
+
+  const handleToggle = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    onToggle();
+  };
+
+  return (
+    <View style={{ marginBottom: 16 }}>
+      {/* Background stack layer 2 */}
+      {collapsed && <View style={{
+        position: 'absolute', top: 4, left: 16, right: 16, height: 40,
+        backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.02)',
+        borderRadius: 20, borderColor: tokens.border, borderWidth: 1
+      }} />}
+      {/* Background stack layer 1 */}
+      {collapsed && <View style={{
+        position: 'absolute', top: 8, left: 8, right: 8, height: 40,
+        backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.04)',
+        borderRadius: 20, borderColor: tokens.border, borderWidth: 1
+      }} />}
+      
+      {/* Main Card */}
+      <Pressable onPress={handleToggle} style={{ marginTop: collapsed ? 12 : 0 }}>
+        <View style={[
+          styles.cardRaised,
+          {
+            backgroundColor: mode === 'light' ? 'rgba(255, 255, 255, 0.85)' : 'rgba(30, 41, 59, 0.8)',
+            borderColor: tokens.border,
+            borderWidth: 1,
+            borderRadius: 20,
+            padding: 16,
+          }
+        ]}>
+          <InlineRow>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Text style={{ fontFamily: tokens.fontStrong, fontSize: 18, color: tokens.text, fontWeight: "700" }}>{title}</Text>
+              {count && count !== "0" ? (
+                <View style={{ backgroundColor: mode === 'light' ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)", borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2 }}>
+                  <Text style={{ fontSize: 12, color: tokens.text, fontFamily: tokens.fontStrong }}>{count}</Text>
+                </View>
+              ) : null}
+            </View>
+            <ActionButton onPress={handleToggle} size="compact" tone="ghost">
+              <Feather name={collapsed ? "chevron-down" : "chevron-up"} size={16} color={tokens.textMuted} />
+            </ActionButton>
+          </InlineRow>
+          
+          {collapsed && detail ? (
+            <View style={{ marginTop: 8 }}>
+              <Muted>{detail}</Muted>
+            </View>
+          ) : null}
+
+          {!collapsed ? (
+            <View style={{ marginTop: 16, gap: 8 }}>
+              <View style={{ height: 1, backgroundColor: tokens.border, marginBottom: 8 }} />
+              {children}
+            </View>
+          ) : null}
+        </View>
+      </Pressable>
+    </View>
   );
 }
 
@@ -720,7 +817,7 @@ export function BottomDock({ children }: PropsWithChildren) {
     <View
       style={[
         styles.bottomDock,
-        { paddingBottom: Math.max(insets.bottom + bottomDockPadding, 20) },
+        { paddingBottom: Math.max(insets.bottom + bottomDockPadding - 60, 16) },
       ]}
     >
       {children}

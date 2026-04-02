@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -683,35 +683,43 @@ export default function ChatScreen() {
           <ActionButton onPress={() => setShowSidebar(true)} tone="secondary" size="compact">
             <Feather name="menu" size={18} color={tokens.text} />
           </ActionButton>
+          
           <View style={{ marginLeft: 12, flex: 1 }}>
-            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
-              {selectedChatSession?.title ?? selectedProject?.name ?? "Chat"}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{
+                width: 10, height: 10, borderRadius: 5,
+                backgroundColor: activeChatJobStatuses.size > 0 ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
+                shadowColor: activeChatJobStatuses.size > 0 ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
+                shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 4, elevation: 2
+              }} />
+              <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
+                {selectedChatSession?.title ?? selectedProject?.name ?? "Chat"}
+              </Text>
+            </View>
             <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontProse, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>
               {selectedProject ? selectedProject.name : "Workspace-wide"} · {selectedChatSession ? `updated ${formatRelativeTime(selectedChatSession.updatedAt)}` : "new thread"}
             </Text>
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 16, alignItems: "center", marginLeft: 12 }}>
+            <Pressable onPress={openLinkedTerminal} hitSlop={12}>
+              <Feather name="terminal" size={20} color={tokens.text} />
+            </Pressable>
+            {selectedProject && (
+              <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} hitSlop={12}>
+                <Feather name="upload-cloud" size={20} color={tokens.text} />
+              </Pressable>
+            )}
+            {selectedProject && (
+              <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} hitSlop={12}>
+                <Feather name="folder" size={20} color={tokens.text} />
+              </Pressable>
+            )}
           </View>
         </View>
 
         <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
           <View style={{ gap: 8 }}>
-            <InlineRow>
-              <ActionButton onPress={() => setShowThreadSelector(true)} size="compact" tone="secondary">
-                <Feather name="message-square" size={14} color={tokens.text} /> Threads
-              </ActionButton>
-              <ActionButton onPress={openLinkedTerminal} size="compact" tone="secondary">
-                <Feather name="terminal" size={14} color={tokens.text} /> CLI
-              </ActionButton>
-              {selectedProject && (
-                <ActionButton
-                  onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}`)}
-                  size="compact"
-                  tone="secondary"
-                >
-                  <Feather name="upload-cloud" size={14} color={tokens.text} /> Deploy
-                </ActionButton>
-              )}
-            </InlineRow>
             {primaryThreads.length ? (
               <InlineRow>
                 {primaryThreads.map((entry) => (
@@ -1239,7 +1247,7 @@ export default function ChatScreen() {
         onClose={() => setShowSidebar(false)}
         visible={showSidebar}
       >
-        <View style={{ gap: 24 }}>
+        <View style={{ gap: 24, paddingHorizontal: 16, paddingTop: 8 }}>
           <Heading level={2}>Workspace</Heading>
           
           <ActionButton
@@ -1262,14 +1270,22 @@ export default function ChatScreen() {
               return (
                 <View key={group.groupId} style={{ gap: 8 }}>
                   <InlineRow>
-                    <Heading level={3}>{group.projectName}</Heading>
-                    <ActionButton onPress={() => toggleProjectGroup(group.groupId)} size="compact" tone="secondary">
-                      {collapsed ? "Expand" : "Collapse"}
-                    </ActionButton>
+                    <View style={{ flex: 1 }}>
+                      <Heading level={3}>{group.projectName}</Heading>
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <ActionButton onPress={() => {}} size="compact" tone="ghost">
+                        <Feather name="edit-2" size={14} color={tokens.textMuted} />
+                      </ActionButton>
+                      <ActionButton onPress={() => toggleProjectGroup(group.groupId)} size="compact" tone="ghost">
+                        <Feather name={collapsed ? "chevron-down" : "chevron-up"} size={16} color={tokens.textMuted} />
+                      </ActionButton>
+                    </View>
                   </InlineRow>
                   
                   {!collapsed ? (
                     <View style={{ gap: 6 }}>
+                      {group.threads.length > 0 && <Text style={{ fontFamily: tokens.fontStrong, fontSize: 10, color: tokens.textMuted, marginTop: 4 }}>CHATS</Text>}
                       {group.threads.map((thread) => {
                         const threadJobs = (jobsQuery.data?.jobs ?? []).filter((job) => job.chatSessionId === thread.id);
                         const activeThreadJobs = threadJobs.filter((job) => activeChatJobStatuses.has(job.status));
@@ -1297,13 +1313,19 @@ export default function ChatScreen() {
                           />
                         );
                       })}
+                      {projectRecentDeployments.length > 0 && (
+                        <>
+                          <View style={{ height: 1, backgroundColor: tokens.border, marginVertical: 4 }} />
+                          <Text style={{ fontFamily: tokens.fontStrong, fontSize: 10, color: tokens.textMuted }}>DEPLOYMENTS / TERMINALS</Text>
+                        </>
+                      )}
                       {projectRecentDeployments.map((deployment) => (
                         <ListRow
                           key={deployment.id}
                           accessory={<Pill tone={getJobStatusTone(deployment.status)}>{deployment.status}</Pill>}
                           detail={`deployment · ${formatRelativeTime(deployment.createdAt)}`}
                           onPress={() => {
-                            router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(deployment.id)}`);
+                            router.push(`/(tabs)/terminal?jobId=${encodeURIComponent(deployment.id)}` as any);
                             setShowSidebar(false);
                           }}
                           title={buildJobSummary(deployment)}

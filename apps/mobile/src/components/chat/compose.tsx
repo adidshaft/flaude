@@ -97,54 +97,87 @@ export function CompactChatComposer(props: {
   threadStateLabel: string;
   updatingThreadPreferences: boolean;
 }) {
+  const { tokens } = useThemeStyles();
   const draftSummary = getComposeDraftSummary(props.draft);
 
   return (
     <BottomDock>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <InlineRow>
-          <ComposerControlChip
-            icon="sliders"
-            onPress={props.onOpenConversationMode}
-            text={props.modeLabel}
-          />
-          <ComposerControlChip icon="cpu" onPress={props.onOpenModel} text={props.modelLabel} />
-          <ComposerControlChip icon="plus-circle" onPress={props.onOpenAddContext} text="Add context" />
-          <ComposerControlChip
-            icon="maximize-2"
-            onPress={props.onOpenCompose}
-            text={getComposeActionLabel(props.draft)}
-          />
-        </InlineRow>
-      </ScrollView>
-      <InlineRow>
-        <Pill tone="neutral">{props.modeBiasLabel}</Pill>
-        <Pill tone={props.threadStateLabel === "durable thread" ? "primary" : "neutral"}>
-          {props.threadStateLabel}
-        </Pill>
-        {!props.draftRestored ? <Muted>Restoring draft...</Muted> : null}
-        {props.updatingThreadPreferences ? <Muted>Updating thread controls...</Muted> : null}
-      </InlineRow>
       {props.controlMessage ? <Muted>{props.controlMessage}</Muted> : null}
-      <Muted>{props.runtimeTruth}</Muted>
-      <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 8 }}>
-        <View style={{ flex: 1, gap: 6 }}>
-          <Field
-            multiline
-            numberOfLines={3}
-            onChangeText={props.onChangeDraft}
-            placeholder="Tell Flaude what to inspect, code, or run in natural language..."
-            style={{ maxHeight: 136, minHeight: 84, textAlignVertical: "top" }}
-            value={props.draft}
-          />
-          <InlineRow>
-            <Muted>{draftSummary.lineLabel} in draft</Muted>
-          </InlineRow>
+      
+      {/* Context Chips (Models, Modes) */}
+      <View style={{ flexDirection: "row", paddingBottom: 12, gap: 12, alignItems: "center", justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+          <Pressable onPress={props.onOpenModel} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 13, color: tokens.text, fontWeight: "600" }}>{props.modelLabel}</Text>
+            <Feather name="chevron-down" size={14} color={tokens.textMuted} />
+          </Pressable>
+          <View style={{ width: 1, height: 12, backgroundColor: tokens.border }} />
+          <Pressable onPress={props.onOpenConversationMode} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 13, color: tokens.text, fontWeight: "600" }}>{props.modeLabel}</Text>
+            <Feather name="chevron-down" size={14} color={tokens.textMuted} />
+          </Pressable>
+          <View style={{ width: 1, height: 12, backgroundColor: tokens.border }} />
+          <Pressable style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Feather name="shield" size={12} color={tokens.textMuted} />
+            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 12, color: tokens.textMuted, fontWeight: "600" }}>Full</Text>
+          </Pressable>
         </View>
-        <ActionButton disabled={!props.canSubmit} onPress={props.onSubmit} size="compact">
-          {props.sending ? "..." : "Send"}
-        </ActionButton>
+        <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+          <Pressable onPress={props.onOpenCompose}>
+            <Feather name="maximize-2" size={16} color={tokens.textMuted} />
+          </Pressable>
+        </View>
       </View>
+
+      <View style={{ 
+        flexDirection: "row", 
+        alignItems: "flex-end", 
+        gap: 8, 
+        backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.8)" : "rgba(30,41,59,0.5)",
+        borderColor: tokens.border, 
+        borderWidth: 1, 
+        borderRadius: 24, 
+        paddingLeft: 4, 
+        paddingRight: 4, 
+        paddingBottom: 4, 
+        paddingTop: 4 
+      }}>
+        {/* Attachment Plus Button */}
+        <Pressable 
+          onPress={props.onOpenAddContext} 
+          style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", marginBottom: 2 }}
+        >
+          <Feather name="plus" size={20} color={tokens.textMuted} />
+        </Pressable>
+
+        <Field
+          multiline
+          numberOfLines={3}
+          onChangeText={props.onChangeDraft}
+          placeholder="Ask Flaude..."
+          style={{ flex: 1, maxHeight: 136, minHeight: 40, borderTopWidth: 0, borderBottomWidth: 0, borderLeftWidth: 0, borderRightWidth: 0, paddingHorizontal: 4, paddingVertical: 10, textAlignVertical: "center", backgroundColor: "transparent" }}
+          value={props.draft}
+        />
+
+        {/* Action Buttons Right */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 2 }}>
+          {props.draft.length === 0 ? (
+            <Pressable style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
+              <Feather name="mic" size={18} color={tokens.textMuted} />
+            </Pressable>
+          ) : null}
+          <Pressable 
+            disabled={!props.canSubmit} 
+            onPress={props.onSubmit} 
+            style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: props.canSubmit ? tokens.primaryButton : "transparent", opacity: props.canSubmit ? 1 : 0.5 }}
+          >
+            <Feather name="arrow-up" size={18} color={props.canSubmit ? tokens.primaryButtonText : tokens.textMuted} />
+          </Pressable>
+        </View>
+      </View>
+      
+      {!props.draftRestored ? <Muted>Restoring draft...</Muted> : null}
+      {props.updatingThreadPreferences ? <Muted>Updating controls...</Muted> : null}
     </BottomDock>
   );
 }
