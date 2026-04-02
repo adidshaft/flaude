@@ -27,7 +27,7 @@ The previous cycle already improved onboarding, empty-state guidance, access-sta
 
 ### What still feels beta-shaped
 
-- rendered mobile verification is still too thin
+- rendered mobile verification is improving, but still not equivalent to physical-device certification
 - narrow-device and dense-state behavior is not yet strongly proven
 - support fallback behavior is visible but not fully battle-tested
 - some copy still sounds like rollout or operator language instead of product guidance
@@ -51,7 +51,7 @@ The previous cycle already improved onboarding, empty-state guidance, access-sta
 
 ### Phase 105: RC audit and closure map
 
-Status: in progress
+Status: completed
 
 What changed:
 
@@ -63,6 +63,27 @@ Deferred:
 
 - all product-code changes in this phase
 - final checklist and summary updates until implementation is complete
+
+### Phase 106: Rendered mobile verification pass
+
+Status: completed
+
+What changed:
+
+- added a rendered mobile screen-tree harness in `apps/mobile` for invited-beta-critical routes and compose surfaces
+- covered sign-in, Home empty and active states, access banners, compact and focused compose, CLI active/resumable sessions, and Usage healthy/warning states
+- documented the new rendered evidence in `docs/QA_MATRIX.md`, `docs/RENDERED_QA_MODEL.md`, and `docs/TESTING.md`
+
+Edge cases found:
+
+- the current harness needed explicit node mocks for event/listener-aware React Native Web components
+- focused compose required inline modal rendering in tests to keep route-level assertions stable without introducing a fake device lab
+
+Deferred:
+
+- real-device pixel verification
+- keyboard, gesture, and background/resume timing on physical iOS and Android hardware
+- broader dense-workspace and narrow-device polish beyond the currently covered route states
 
 ## Open Gaps To Keep Gated
 

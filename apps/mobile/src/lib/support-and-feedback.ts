@@ -39,6 +39,14 @@ export function getSupportPostureDetail() {
   return "The report opens with workspace, plan, billing, runtime, and device context already filled in so you can describe the problem quickly.";
 }
 
+export function getSupportDeliverySummary() {
+  return "Report issue opens a mail draft when the device can handle mail links. Share brief is the fallback if the mail app cannot open.";
+}
+
+export function getSupportFallbackDetail() {
+  return "If the device cannot open a mail draft, use Share brief or paste the same brief into another tracker.";
+}
+
 export function buildSupportIssueSubject(input: Pick<SupportBriefInput, "screenLabel" | "currentWorkspaceName">) {
   const workspaceName = input.currentWorkspaceName?.trim();
   return workspaceName
@@ -73,4 +81,3 @@ export function buildSupportIssueMailtoUrl(input: SupportBriefInput) {
   const body = buildSupportIssueBrief(input);
   return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
-

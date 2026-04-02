@@ -3,6 +3,8 @@ import {
   buildSupportIssueBrief,
   buildSupportIssueMailtoUrl,
   buildSupportIssueSubject,
+  getSupportDeliverySummary,
+  getSupportFallbackDetail,
   getSupportPostureDetail,
   getSupportPostureLabel,
   getSupportPostureSummary,
@@ -58,6 +60,7 @@ describe("support and feedback helpers", () => {
     ).toBe("Workspace suspended");
     expect(getSupportPostureSummary()).toContain("current launch posture");
     expect(getSupportPostureDetail()).toContain("workspace, plan, billing, runtime, and device");
+    expect(getSupportDeliverySummary()).toContain("Share brief is the fallback");
+    expect(getSupportFallbackDetail()).toContain("paste the same brief into another tracker");
   });
 });
-

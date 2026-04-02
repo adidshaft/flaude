@@ -553,7 +553,7 @@ async function refreshSession() {
 
 async function request<T>(path: string, options: RequestOptions = {}, allowRefresh = true): Promise<T> {
   if (IS_DEV && path.startsWith("/v1/auth/")) {
-    console.info("[api] request", {
+    console.debug("[api] request", {
       apiBaseUrl: useSessionStore.getState().apiBaseUrl,
       method: options.method ?? "GET",
       path,

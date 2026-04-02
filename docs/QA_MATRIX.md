@@ -1,18 +1,35 @@
 # QA Matrix
 
-This matrix covers the current invited-beta launch posture. It assumes the app remains a mobile workspace companion with operator-gated access, BYOK-first defaults, and no in-app billing.
+## Purpose
 
-| Area | What we need to prove | Automated evidence | Manual pass | Current status |
-| --- | --- | --- | --- | --- |
-| First run | A signed-in user can understand the product, the workspace they are in, and how to continue without a tutorial wall | Session hydration and onboarding helpers in `apps/mobile/src/state/session.ts`, `apps/mobile/src/lib/startup-metrics.ts`, and `apps/mobile/src/lib/screen-state.ts` | Cold start on a phone-sized device, sign in, confirm the landing screen explains the workspace and next action clearly | Helper-covered, manual pass still required |
-| Activation | A new invited workspace can reach first value quickly and see the current launch posture truthfully | Helper coverage for return-to-work and launch posture surfaces across Home, Chat, Usage, and More | Open a fresh workspace, confirm a first thread or first project action is obvious, and verify the launch posture copy is calm and truthful | Helper-covered, manual pass still required |
-| BYOK setup | BYOK-first workspaces understand what BYOK enables, what managed usage means, and what stays blocked | Provider-readiness and billing posture helper coverage in `apps/mobile/src/lib/provider-readiness.ts`, `apps/mobile/src/lib/usage.ts`, and related tests | In More, confirm provider keys, plan posture, and managed-provider eligibility read correctly and do not imply in-app checkout | Helper-covered, manual pass still required |
-| Empty states | Home, Chat, CLI, Projects, Usage, and Inbox guide a first action instead of feeling barren | Existing helper coverage for Home, chat transcript, project detail, usage, inbox, and CLI truth models | Start from an empty or nearly empty workspace and confirm each empty state points at a meaningful next action | Mostly helper-covered, manual pass still required |
-| Gated states | Invited beta, restricted billing, suspended workspace, and managed-plan-only states feel intentional and not broken | Billing, entitlement, and launch-posture helpers plus backend contract coverage | Load a restricted or suspended workspace and confirm the user understands what is blocked and why | Helper-covered, manual pass still required |
-| Support and feedback | Users can report issues without guessing where to go or what context to provide | `apps/mobile/src/lib/support-and-feedback.ts` and `apps/mobile/src/lib/more-quick-actions.ts` tests | Open More, launch the Support lane, and confirm the prefilled issue draft contains workspace, plan, billing, runtime, and device context | Implemented, manual pass still required |
-| Render confidence | We have some screen-level confidence, but we do not overclaim a full RN render harness that this repo does not yet have | Helper-level coverage for state, posture, and support copy; no dedicated React Native render harness yet | Validate critical flows on a narrow phone width, especially More, Home, Chat compose, and the support lane | Gap remains, manual pass required |
-| Restore/reconnect | The app recovers from workspace switches, app resume, and reconnect states without losing the active lane | Restore and replay helpers in mobile tests plus backend replay coverage | Background the app, switch workspaces, return, and ensure the selected context remains coherent | Helper-covered, manual pass still required |
-| QA supportability | Operators can tell what changed, what is risky, and what still needs manual review | Existing startup and risk surfacing in More, usage, inbox, and backend audit flows | Confirm the operator hub shows enough truth to support a beta user without asking for hidden state | Partial coverage, manual pass still required |
+This matrix tracks the strongest practical rendered verification available in the current mobile repo.
 
-The main launch-readiness decision for QA is still honest: the repo has strong helper-level evidence and a new support entry point, but it does not yet have a dedicated rendered mobile screen harness. That makes narrow-device manual passes part of the release bar for this cycle.
+The goal is not to fake a device lab. The goal is to prove the app renders truthful invited-beta screens for the flows most likely to regress.
+
+## Rendered Coverage
+
+| Flow | Coverage shape | Current status | Notes |
+| --- | --- | --- | --- |
+| Sign-in / first-run | Rendered screen tree for the sign-in route | Covered | Verifies landing copy, auth affordance, and advanced connection disclosure |
+| Home empty | Rendered screen tree for the home route with empty workspace data | Covered | Verifies calm empty-state guidance and next actions |
+| Home active | Rendered screen tree for the home route with active threads, CLI, and project context | Covered | Verifies active work prioritization and resume actions |
+| Home blocked | Rendered screen tree for the home route with blocked work | Covered | Verifies blocked-work escalation copy |
+| Invite / restricted / suspended | Rendered access-state banners in the home route | Covered | Verifies beta, restricted, and suspended posture copy |
+| Chat compact compose | Rendered compact composer component | Covered | Verifies current-lane controls and the focus/expand affordance |
+| Chat focused compose | Rendered focused composer modal | Covered | Verifies thread-local context, compact action row, and collapse control |
+| CLI active / resumable | Rendered terminal route with running and idle sessions | Covered | Verifies session-strip counts and resumable tab entry points |
+| Usage healthy | Rendered usage route with settled work and healthy posture | Covered | Verifies settled totals and calm plan/billing copy |
+| Usage warning / restricted | Rendered usage route with pending settlement or restricted billing | Covered | Verifies warning posture and the operator/admin next action |
+
+## Still Infeasible
+
+- real-device pixel certification across small, old, and low-memory phones
+- keyboard animation timing and focus-ring behavior on iOS and Android hardware
+- push-notification deep-link timing under actual OS backgrounding
+- true gesture behavior for swipe, scroll velocity, and modal drag dismissal
+- full browser-like screenshot diffing across device classes
+
+## Gap Statement
+
+The repo now has a truthful rendered tree harness for the critical beta flows, but it is still a test-renderer harness, not a physical device certification suite.
 

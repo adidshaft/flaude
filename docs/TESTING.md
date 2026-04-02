@@ -16,35 +16,6 @@ This cycle shifts the testing emphasis from feature completeness to activation, 
 
 ## RC Closure Focus
 
-The RC-closure pass adds one more constraint: we should only claim readiness where the current repo evidence supports it.
-
-The current testing posture is still conservative:
-
-- helper coverage is strong for launch posture, usage truth, provider readiness, and work-context behavior
-- render-level coverage is still thinner than helper coverage
-- onboarding, beta access, and first-value flows still need more direct evidence
-- support and feedback paths need explicit regression coverage where the UI exposes them
-- docs must stay aligned with the actual beta-companion posture
-
-New regression priorities:
-
-- first-run sign-in, invite, and workspace-selection behavior
-- BYOK setup, managed-live eligibility, and posture truth
-- empty states and first-value routes in Home, Chat, CLI, Projects, and Usage
-- invite-only, restricted, suspended, and revoked access-state handling
-- support and feedback discoverability from the main shell
-- rendered mobile screen evidence for narrow-width and restore-heavy flows
-- activation funnel measurement and launch-readiness truth in docs
-
-Current frontend gap:
-
-- `apps/mobile` still relies on helper coverage for most stateful flows
-- there is not yet a broad rendered screen-test harness protecting route-level open/close/restore behavior across onboarding and access states
-- until that harness exists, any onboarding, support, or access-state change should prefer compact helpers, explicit empty states, and doc updates that match the UI truth
-- the strongest truthful alternative today is helper coverage for launch posture, support briefs, empty states, and restore logic, plus narrow phone-width manual passes for the key surfaces
-
-## RC Closure Focus
-
 This cycle raises the bar from launch-shaped beta to invited-beta RC quality.
 
 New regression priorities:
@@ -65,7 +36,8 @@ Current automated posture:
 - usage helpers cover settled-versus-pending truth, plan posture, and upgrade-path copy
 - support helpers cover the prefilled beta issue brief and mailto/share draft behavior used by the More support lane
 - more-quick-actions helpers cover the support lane alongside usage, account, and control-center visibility
-- onboarding and beta-access helpers should be added or expanded alongside any activation work
+- onboarding and beta-access helpers cover first-run posture, activation messaging, and access-state truth
+- rendered screen-tree coverage now exists for sign-in, Home empty/active, access banners, compact/focused compose, CLI active/resumable, and Usage healthy/warning states
 
 ## Current Coverage
 
@@ -136,7 +108,7 @@ The repository already covers important truth models, but launch-readiness still
 
 ### RC closure gaps to keep visible
 
-- screen-level evidence for first-run and beta-access flows remains incomplete
+- screen-level evidence is materially stronger, but it still comes from a tree-render harness rather than real-device certification
 - access-state labels must stay aligned across More, Usage, Chat, and shell-level empty states
 - the repo should not imply broad device certification from simulator-only passes
 - operator-gated beta posture should stay explicit in every user-facing rollout note
@@ -167,6 +139,7 @@ New assertions added in this pass should keep covering:
 - empty states staying compact while still giving the user a first useful action
 - RC and beta docs staying aligned with the actual product posture
 - rendered mobile routes staying stable enough that helper-only coverage is not the only evidence
+- focused compose and CLI restore-heavy states staying render-safe under the current harness
 
 ## Monetization Coverage
 

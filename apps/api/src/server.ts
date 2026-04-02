@@ -1423,14 +1423,13 @@ export async function buildServer(configInput?: AppConfig) {
       password: "password",
     });
 
-    request.log.info({
-      deviceId: String(body.deviceId),
-      email: String(body.email),
+    request.log.debug({
+      requestId: request.id,
     }, "auth login attempt");
 
     const existing = await store.getUserByEmail(String(body.email));
     if (!existing || !verifyPassword(String(body.password), existing.passwordHash)) {
-      request.log.warn({ email: String(body.email) }, "auth login failed");
+      request.log.warn({ requestId: request.id }, "auth login failed");
       throwApiError(request, 401, "auth_invalid", "Email or password was incorrect.");
     }
 
@@ -1448,7 +1447,8 @@ export async function buildServer(configInput?: AppConfig) {
       request.headers["user-agent"] ?? null,
     );
 
-    request.log.info({
+    request.log.debug({
+      requestId: request.id,
       sessionId: tokens.sessionId,
       userId: existing.user.id,
       workspaceId: starterWorkspace.id,

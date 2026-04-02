@@ -7,7 +7,7 @@ Strengthen invited-beta confidence with evidence that is closer to real mobile s
 ## Current Truth
 
 - `apps/mobile` currently has strong helper coverage for truth models and state derivation.
-- It does not yet have a broad rendered route harness for phone-sized flows.
+- It now has a rendered screen-tree harness for the highest-risk invited-beta routes and compose states.
 - A full device E2E setup is not currently established in this repo.
 
 ## What This Pass Should Prove
@@ -29,7 +29,7 @@ From strongest to weakest:
 2. route-level component render tests with realistic props and state
 3. helper-level tests paired with a documented manual QA script
 
-If this pass cannot land level 1 for every route, it should land the strongest truthful mix available and document the remaining gap explicitly.
+This pass lands level 2 for the key invited-beta routes and compose surfaces, then documents the remaining device-certification gap explicitly.
 
 ## Manual RC Pass Expectations
 
@@ -43,4 +43,4 @@ The manual fallback should always include:
 
 ## Remaining Gap To Track
 
-Until a fuller rendered route harness exists, helper coverage and manual passes still carry more product-risk than ideal for a release candidate. This gap must stay documented in `docs/QA_MATRIX.md` and `docs/TESTING.md`.
+Rendered tree coverage now protects the main invited-beta routes, but helper coverage and manual passes still carry more product-risk than ideal for a release candidate on physical devices. This gap must stay documented in `docs/QA_MATRIX.md` and `docs/TESTING.md`.

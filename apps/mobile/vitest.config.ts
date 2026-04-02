@@ -15,10 +15,11 @@ export default defineConfig({
       "@flaude/runtime": resolve(rootDir, "packages/runtime/src/index.ts"),
       "@flaude/security": resolve(rootDir, "packages/security/src/index.ts"),
       "@flaude/storage": resolve(rootDir, "packages/storage/src/index.ts"),
+      "react-native": "react-native-web",
     },
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
   },
 });

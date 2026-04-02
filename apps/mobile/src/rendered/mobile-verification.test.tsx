@@ -1,0 +1,878 @@
+// @vitest-environment jsdom
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import React from "react";
+import { Text } from "react-native";
+import type { ApiWorkspaceOverview } from "../lib/api";
+import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "../lib/access-states";
+import { CompactChatComposer, FocusedComposeModal } from "../components/chat/compose";
+import HomeScreen from "../../app/(tabs)/index";
+import RunsScreen from "../../app/(tabs)/runs";
+import SignInScreen from "../../app/sign-in";
+import UsageScreen from "../../app/(tabs)/usage";
+import { renderTree } from "../test/render-tree";
+
+type QueryResult<T> = {
+  data: T;
+  dataUpdatedAt: number;
+  error: unknown;
+  isError: boolean;
+  isFetching: boolean;
+  isLoading: boolean;
+  refetch: ReturnType<typeof vi.fn>;
+};
+
+type QueryKey = string;
+
+const queryResults = new Map<QueryKey, QueryResult<unknown>>();
+const queryClient = {
+  invalidateQueries: vi.fn(async () => undefined),
+};
+
+type SessionState = {
+  accessToken: string | null;
+  apiBaseUrl: string;
+  clearSession: ReturnType<typeof vi.fn>;
+  currentWorkspaceId: string | null;
+  deviceId: string;
+  hasHydrated: boolean;
+  refreshToken: string | null;
+  sessionId: string | null;
+  user: { email: string; id: string; name: string; role: string } | null;
+  bootstrap: ReturnType<typeof vi.fn>;
+  requestNotificationRegistrationSync: ReturnType<typeof vi.fn>;
+  setApiBaseUrl: ReturnType<typeof vi.fn>;
+  setCurrentWorkspaceId: ReturnType<typeof vi.fn>;
+  setHydrated: ReturnType<typeof vi.fn>;
+  setNotificationRegistration: ReturnType<typeof vi.fn>;
+  setSession: ReturnType<typeof vi.fn>;
+  setSessionNotice: ReturnType<typeof vi.fn>;
+  setUser: ReturnType<typeof vi.fn>;
+  notificationRegistration: {
+    message: string | null;
+    status: string;
+    tokenHint: string | null;
+    updatedAt: string | null;
+  };
+  notificationRegistrationSyncNonce: number;
+  sessionNotice: string | null;
+};
+
+type WorkspaceSelection = {
+  activeJobId: string | null;
+  chatSessionId: string | null;
+  collapsedChatProjectIds: string[];
+  collapsedHomeSectionIds: string[];
+  homeSectionsCustomized: boolean;
+  projectId: string | null;
+  terminalJobId: string | null;
+  terminalSessionId: string | null;
+  terminalTabSessionIds: string[];
+};
+
+let sessionState = buildSessionState();
+let workContextState = buildWorkContextState();
+let localSearchParams: Record<string, string | undefined> = {};
+let realtimeState = { events: [], latest: null, status: "connected" as const };
+let screenActive = true;
+let draftState = buildDraftStore();
+
+function buildSessionState(overrides: Partial<SessionState> = {}): SessionState {
+  return {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.flaude.test",
+    bootstrap: vi.fn(async () => undefined),
+    clearSession: vi.fn(async () => undefined),
+    currentWorkspaceId: "workspace_1",
+    deviceId: "device_1",
+    hasHydrated: true,
+    notificationRegistration: {
+      message: null,
+      status: "registered",
+      tokenHint: null,
+      updatedAt: null,
+    },
+    notificationRegistrationSyncNonce: 0,
+    refreshToken: "refresh-token",
+    requestNotificationRegistrationSync: vi.fn(),
+    sessionId: "session_1",
+    sessionNotice: null,
+    setApiBaseUrl: vi.fn(),
+    setCurrentWorkspaceId: vi.fn(),
+    setHydrated: vi.fn(),
+    setNotificationRegistration: vi.fn(),
+    setSession: vi.fn(async () => undefined),
+    setSessionNotice: vi.fn(),
+    setUser: vi.fn(),
+    user: {
+      email: "invitee@flaude.test",
+      id: "user_1",
+      name: "Invitee",
+      role: "member",
+    },
+    ...overrides,
+  };
+}
+
+function buildWorkContextState(overrides: Partial<WorkspaceSelection> = {}) {
+  return {
+    activeJobId: null,
+    chatSessionId: null,
+    collapsedChatProjectIds: [],
+    collapsedHomeSectionIds: [],
+    homeSectionsCustomized: false,
+    projectId: "project_1",
+    terminalJobId: null,
+    terminalSessionId: null,
+    terminalTabSessionIds: [],
+    ...overrides,
+  };
+}
+
+function buildDraftStore() {
+  return {
+    readChatDraft: vi.fn(async () => null),
+    readRunDraft: vi.fn(async () => null),
+    saveChatDraft: vi.fn(async () => undefined),
+    saveRunDraft: vi.fn(async () => undefined),
+  };
+}
+
+function useSessionStoreMock<T = SessionState>(selector?: (state: SessionState) => T) {
+  return selector ? selector(sessionState) : (sessionState as T);
+}
+
+useSessionStoreMock.getState = () => sessionState;
+useSessionStoreMock.setState = (next: Partial<SessionState>) => {
+  sessionState = { ...sessionState, ...next };
+};
+
+function useWorkContextStoreMock<T = WorkspaceSelection>(selector?: (state: WorkspaceSelection) => T) {
+  return selector ? selector(workContextState) : (workContextState as T);
+}
+
+useWorkContextStoreMock.getState = () => workContextState;
+useWorkContextStoreMock.setState = (next: Partial<WorkspaceSelection>) => {
+  workContextState = { ...workContextState, ...next };
+};
+
+vi.mock("@expo/vector-icons", () => ({
+  Feather: ({ name }: { name: string }) => React.createElement(Text, null, name),
+}));
+
+vi.mock("react-native", async () => {
+  const ReactModule = await vi.importActual<typeof import("react")>("react");
+  const actual = await vi.importActual<typeof import("react-native")>("react-native");
+
+  return {
+    ...actual,
+    Modal: ({ children, visible }: { children?: React.ReactNode; visible?: boolean }) =>
+      visible ? ReactModule.createElement(ReactModule.Fragment, null, children) : null,
+  };
+});
+
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: { queryKey?: unknown[] }) => {
+    const key = JSON.stringify(options.queryKey ?? []);
+    return (
+      queryResults.get(key) ?? {
+        data: null,
+        dataUpdatedAt: 0,
+        error: null,
+        isError: false,
+        isFetching: false,
+        isLoading: false,
+        refetch: vi.fn(async () => undefined),
+      }
+    );
+  },
+  useQueryClient: () => queryClient,
+}));
+
+vi.mock("expo-router", () => ({
+  Redirect: ({ href }: { href: string }) => React.createElement(Text, null, `Redirect: ${href}`),
+  router: {
+    push: vi.fn(),
+    replace: vi.fn(),
+  },
+  useLocalSearchParams: () => localSearchParams,
+}));
+
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
+}));
+
+vi.mock("../lib/use-screen-active", () => ({
+  useScreenActive: () => screenActive,
+}));
+
+vi.mock("../lib/realtime", () => ({
+  useRealtimeSubscription: () => realtimeState,
+}));
+
+vi.mock("../lib/drafts", () => ({
+  draftStore: {
+    readChatDraft: (...args: Parameters<typeof draftState.readChatDraft>) =>
+      draftState.readChatDraft(...args),
+    readRunDraft: (...args: Parameters<typeof draftState.readRunDraft>) =>
+      draftState.readRunDraft(...args),
+    saveChatDraft: (...args: Parameters<typeof draftState.saveChatDraft>) =>
+      draftState.saveChatDraft(...args),
+    saveRunDraft: (...args: Parameters<typeof draftState.saveRunDraft>) =>
+      draftState.saveRunDraft(...args),
+  },
+}));
+
+vi.mock("../state/session", () => ({
+  useSessionStore: useSessionStoreMock,
+}));
+
+vi.mock("../state/work-context", () => ({
+  getWorkspaceSelection: (_selections: Record<string, WorkspaceSelection>, workspaceId: string | null) =>
+    workspaceId ? workContextState : buildWorkContextState(),
+  useWorkContextStore: useWorkContextStoreMock,
+}));
+
+function setQueryResult(key: unknown[], result: Partial<QueryResult<unknown>>) {
+  queryResults.set(
+    JSON.stringify(key),
+    {
+      data: null,
+      dataUpdatedAt: Date.now(),
+      error: null,
+      isError: false,
+      isFetching: false,
+      isLoading: false,
+      refetch: vi.fn(async () => undefined),
+      ...result,
+    } as QueryResult<unknown>,
+  );
+}
+
+function resetHarness() {
+  queryResults.clear();
+  queryClient.invalidateQueries.mockClear();
+  sessionState = buildSessionState();
+  workContextState = buildWorkContextState();
+  localSearchParams = {};
+  realtimeState = { events: [], latest: null, status: "connected" };
+  screenActive = true;
+  draftState = buildDraftStore();
+}
+
+function buildOverview(overrides: Partial<ApiWorkspaceOverview> = {}): ApiWorkspaceOverview {
+  return {
+    chatSessions: [],
+    jobs: [],
+    notifications: [],
+    projects: [],
+    terminalSessions: [],
+    usageSummary: {
+      billingStatus: "beta",
+      dailyBudgetCents: 2_000,
+      dailyTokenLimit: 20_000,
+      day: "2026-04-02",
+      estimatedCostCents: 0,
+      estimatedTokens: 0,
+      lowCreditWarningCents: 300,
+      managedCreditBalanceCents: 0,
+      managedCreditCommittedCents: 0,
+      planId: "beta_byok",
+      settledCostCents: 0,
+      settledTokens: 0,
+      workspaceId: "workspace_1",
+    },
+    workspace: {
+      id: "workspace_1",
+      name: "Main",
+      planId: "beta_byok",
+      status: "active",
+    },
+    ...overrides,
+  };
+}
+
+describe("rendered mobile verification", () => {
+  beforeEach(() => {
+    resetHarness();
+  });
+
+  it("renders the invited-beta sign-in landing with calm first-run copy", async () => {
+    const { text } = await renderTree(React.createElement(SignInScreen));
+
+    expect(text).toContain("Open the workspace.");
+    expect(text).toContain("Flaude is a mobile workspace companion.");
+    expect(text).toContain("Invite-only beta");
+    expect(text).toContain("Workspace activation");
+    expect(text).toContain("Sign In");
+    expect(text).toContain("Connection settings");
+  });
+
+  it("renders an empty home workspace with clear first actions", async () => {
+    setQueryResult(["overview", "workspace_1"], { data: buildOverview(), dataUpdatedAt: Date.now() });
+
+    const { text } = await renderTree(React.createElement(HomeScreen));
+
+    expect(text).toContain("Current context");
+    expect(text).toContain("Start a new lane");
+    expect(text).toContain("No CLI session has been started yet.");
+    expect(text).toContain("No project selected yet.");
+    expect(text).toContain("Forecast");
+    expect(text).toContain("Continue in chat");
+    expect(text).toContain("Open CLI");
+  });
+
+  it("renders an active home workspace with resume and blocked-work priority", async () => {
+    setQueryResult(
+      ["overview", "workspace_1"],
+      {
+        data: buildOverview({
+          chatSessions: [
+            {
+              conversationMode: "planning",
+              createdAt: "2026-04-01T09:00:00.000Z",
+              id: "chat_1",
+              modelId: "gpt-5.4",
+              projectId: "project_1",
+              providerId: "openai",
+              title: "Refine mobile launch",
+              updatedAt: "2026-04-02T10:00:00.000Z",
+              workspaceId: "workspace_1",
+            },
+          ],
+          jobs: [
+            {
+              approvalState: "not_required",
+              attemptCount: 1,
+              chatSessionId: null,
+              command: "pnpm test",
+              createdAt: "2026-04-02T09:00:00.000Z",
+              errorCode: null,
+              errorMessage: null,
+              finishedAt: null,
+              id: "job_running",
+              lastHeartbeatAt: null,
+              leaseExpiresAt: null,
+              leaseOwner: null,
+              modelId: null,
+              payload: {},
+              projectId: "project_1",
+              providerId: null,
+              requestedBy: "user_1",
+              startedAt: "2026-04-02T09:00:30.000Z",
+              status: "running",
+              terminalSessionId: "terminal_1",
+              type: "sandbox_command",
+              updatedAt: "2026-04-02T09:01:00.000Z",
+              workspaceId: "workspace_1",
+            },
+            {
+              approvalState: "not_required",
+              attemptCount: 1,
+              chatSessionId: null,
+              command: "cat secret",
+              createdAt: "2026-04-02T08:00:00.000Z",
+              errorCode: "policy_blocked",
+              errorMessage: "blocked",
+              finishedAt: "2026-04-02T08:00:01.000Z",
+              id: "job_blocked",
+              lastHeartbeatAt: null,
+              leaseExpiresAt: null,
+              leaseOwner: null,
+              modelId: null,
+              payload: {},
+              projectId: "project_1",
+              providerId: null,
+              requestedBy: "user_1",
+              startedAt: "2026-04-02T08:00:00.500Z",
+              status: "blocked_by_policy",
+              terminalSessionId: "terminal_1",
+              type: "sandbox_command",
+              updatedAt: "2026-04-02T08:00:01.000Z",
+              workspaceId: "workspace_1",
+            },
+          ],
+          projects: [
+            {
+              createdAt: "2026-04-01T08:00:00.000Z",
+              id: "project_1",
+              name: "Landing",
+              previewUrl: "/preview",
+              type: "website",
+              workspaceId: "workspace_1",
+            },
+          ],
+          terminalSessions: [
+            {
+              createdAt: "2026-04-02T08:30:00.000Z",
+              currentJobId: "job_running",
+              id: "terminal_1",
+              lastCommandAt: "2026-04-02T09:00:00.000Z",
+              projectId: "project_1",
+              status: "running",
+              title: "Investigate tests",
+              updatedAt: "2026-04-02T09:01:00.000Z",
+              workspaceId: "workspace_1",
+            },
+          ],
+        }),
+        dataUpdatedAt: Date.now(),
+      },
+    );
+
+    const { text } = await renderTree(React.createElement(HomeScreen));
+
+    expect(text).toContain("Review blocked work");
+    expect(text).toContain("Investigate tests");
+    expect(text).toContain("Refine mobile launch");
+    expect(text).toContain("Landing");
+    expect(text).toContain("1 active");
+    expect(text).toContain("1 blocked");
+  });
+
+  it("renders access banners for restricted and suspended invited workspaces", async () => {
+    setQueryResult(
+      ["overview", "workspace_1"],
+      {
+        data: buildOverview({
+          workspace: {
+            id: "workspace_1",
+            name: "Main",
+            planId: "pilot_managed",
+            status: "active",
+          },
+        }),
+        dataUpdatedAt: Date.now(),
+      },
+    );
+    workContextState = buildWorkContextState();
+
+    const restrictedHome = await renderTree(React.createElement(HomeScreen));
+    expect(restrictedHome.text).toContain("Managed beta access");
+
+    resetHarness();
+    setQueryResult(
+      ["overview", "workspace_1"],
+      {
+        data: buildOverview({
+          workspace: {
+            id: "workspace_1",
+            name: "Main",
+            planId: "beta_byok",
+            status: "suspended",
+          },
+        }),
+        dataUpdatedAt: Date.now(),
+      },
+    );
+
+    const suspendedHome = await renderTree(React.createElement(HomeScreen));
+    expect(suspendedHome.text).toContain("Workspace suspended");
+  });
+
+  it("renders the focused and compact chat compose states with truthful lane copy", async () => {
+    const compact = await renderTree(
+      React.createElement(CompactChatComposer, {
+        canSubmit: true,
+        controlMessage: null,
+        draft: "Design a beta launch check-in flow.",
+        draftRestored: true,
+        modeBiasLabel: "planning bias",
+        modeLabel: "Planning",
+        modelAvailabilityLabel: "Ready",
+        modelAvailabilityTone: "primary",
+        modelCostLabel: "Medium",
+        modelLabel: "GPT-5.4",
+        modelMetadataLine: "OpenAI · 400k in · 128k out",
+        onChangeDraft: vi.fn(),
+        onOpenAddContext: vi.fn(),
+        onOpenCompose: vi.fn(),
+        onOpenConversationMode: vi.fn(),
+        onOpenModel: vi.fn(),
+        onSubmit: vi.fn(),
+        projectName: "Main",
+        runtimeTruth: "Commands stay grounded in the active workspace.",
+        sending: false,
+        threadStateLabel: "durable thread",
+        updatingThreadPreferences: false,
+      }),
+    );
+
+    expect(compact.text).toContain("Expand");
+    expect(compact.text).toContain("Planning");
+    expect(compact.text).toContain("GPT-5.4");
+    expect(compact.text).toContain("durable thread");
+
+    const focused = await renderTree(
+      React.createElement(FocusedComposeModal, {
+        canSubmit: true,
+        controlMessage: null,
+        draft: "Write the onboarding copy.",
+        draftRestored: true,
+        modeLabel: "Planning",
+        modelAvailabilityLabel: "Ready",
+        modelAvailabilityTone: "primary",
+        modelLabel: "GPT-5.4",
+        onChangeDraft: vi.fn(),
+        onClose: vi.fn(),
+        onOpenAddContext: vi.fn(),
+        onOpenConversationMode: vi.fn(),
+        onOpenModel: vi.fn(),
+        onSubmit: vi.fn(),
+        projectName: "Main",
+        providerSummary: "OpenAI is live for this workspace.",
+        runtimeTruth: "Commands stay grounded in the active workspace.",
+        sending: false,
+        threadTitle: "Invite flow",
+        updatingThreadPreferences: false,
+        visible: true,
+      }),
+    );
+
+    expect(focused.text).toContain("Focused compose");
+    expect(focused.text).toContain("Draft stays with this thread");
+    expect(focused.text).toContain("Collapse");
+    expect(focused.text).toContain("Send");
+    expect(focused.text).toContain("Invite flow");
+  });
+
+  it("renders the CLI workbench with active and resumable terminal sessions", async () => {
+    workContextState = buildWorkContextState({
+      terminalSessionId: "terminal_running",
+      terminalTabSessionIds: ["terminal_running", "terminal_idle"],
+    });
+
+    setQueryResult(
+      ["overview", "workspace_1"],
+      {
+        data: buildOverview({
+          projects: [
+            {
+              createdAt: "2026-04-01T08:00:00.000Z",
+              id: "project_1",
+              name: "Landing",
+              previewUrl: null,
+              type: "website",
+              workspaceId: "workspace_1",
+            },
+          ],
+          terminalSessions: [
+            {
+              createdAt: "2026-04-02T08:00:00.000Z",
+              currentJobId: "job_running",
+              id: "terminal_running",
+              lastCommandAt: "2026-04-02T09:00:00.000Z",
+              projectId: "project_1",
+              status: "running",
+              title: "Running tab",
+              updatedAt: "2026-04-02T09:01:00.000Z",
+              workspaceId: "workspace_1",
+            },
+            {
+              createdAt: "2026-04-02T07:30:00.000Z",
+              currentJobId: null,
+              id: "terminal_idle",
+              lastCommandAt: "2026-04-02T08:30:00.000Z",
+              projectId: "project_1",
+              status: "idle",
+              title: "Idle tab",
+              updatedAt: "2026-04-02T08:31:00.000Z",
+              workspaceId: "workspace_1",
+            },
+          ],
+        }),
+        dataUpdatedAt: Date.now(),
+      },
+    );
+    setQueryResult(["jobs", "workspace_1"], {
+      data: {
+        jobs: [
+          {
+            approvalState: "not_required",
+            attemptCount: 1,
+            chatSessionId: null,
+            command: "pnpm test",
+            createdAt: "2026-04-02T09:00:00.000Z",
+            errorCode: null,
+            errorMessage: null,
+            finishedAt: null,
+            id: "job_running",
+            lastHeartbeatAt: null,
+            leaseExpiresAt: null,
+            leaseOwner: null,
+            modelId: null,
+            payload: {},
+            projectId: "project_1",
+            providerId: null,
+            requestedBy: "user_1",
+            startedAt: "2026-04-02T09:00:30.000Z",
+            status: "running",
+            terminalSessionId: "terminal_running",
+            type: "sandbox_command",
+            updatedAt: "2026-04-02T09:01:00.000Z",
+            workspaceId: "workspace_1",
+          },
+          {
+            approvalState: "not_required",
+            attemptCount: 1,
+            chatSessionId: null,
+            command: "git status",
+            createdAt: "2026-04-02T08:00:00.000Z",
+            errorCode: null,
+            errorMessage: null,
+            finishedAt: "2026-04-02T08:01:00.000Z",
+            id: "job_done",
+            lastHeartbeatAt: null,
+            leaseExpiresAt: null,
+            leaseOwner: null,
+            modelId: null,
+            payload: {},
+            projectId: "project_1",
+            providerId: null,
+            requestedBy: "user_1",
+            startedAt: "2026-04-02T08:00:20.000Z",
+            status: "succeeded",
+            terminalSessionId: "terminal_idle",
+            type: "sandbox_command",
+            updatedAt: "2026-04-02T08:01:00.000Z",
+            workspaceId: "workspace_1",
+          },
+        ],
+      },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["terminal-sessions", "workspace_1"], {
+      data: {
+        terminalSessions: [
+          {
+            createdAt: "2026-04-02T08:00:00.000Z",
+            currentJobId: "job_running",
+            id: "terminal_running",
+            lastCommandAt: "2026-04-02T09:00:00.000Z",
+            projectId: "project_1",
+            status: "running",
+            title: "Running tab",
+            updatedAt: "2026-04-02T09:01:00.000Z",
+            workspaceId: "workspace_1",
+          },
+          {
+            createdAt: "2026-04-02T07:30:00.000Z",
+            currentJobId: null,
+            id: "terminal_idle",
+            lastCommandAt: "2026-04-02T08:30:00.000Z",
+            projectId: "project_1",
+            status: "idle",
+            title: "Idle tab",
+            updatedAt: "2026-04-02T08:31:00.000Z",
+            workspaceId: "workspace_1",
+          },
+        ],
+      },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["terminal-session", "terminal_running"], {
+      data: {
+        currentJob: {
+          approvalState: "not_required",
+          attemptCount: 1,
+          chatSessionId: null,
+          command: "pnpm test",
+          createdAt: "2026-04-02T09:00:00.000Z",
+          errorCode: null,
+          errorMessage: null,
+          finishedAt: null,
+          id: "job_running",
+          lastHeartbeatAt: null,
+          leaseExpiresAt: null,
+          leaseOwner: null,
+          modelId: null,
+          payload: {},
+          projectId: "project_1",
+          providerId: null,
+          requestedBy: "user_1",
+          startedAt: "2026-04-02T09:00:30.000Z",
+          status: "running",
+          terminalSessionId: "terminal_running",
+          type: "sandbox_command",
+          updatedAt: "2026-04-02T09:01:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        terminalSession: {
+          createdAt: "2026-04-02T08:00:00.000Z",
+          currentJobId: "job_running",
+          id: "terminal_running",
+          lastCommandAt: "2026-04-02T09:00:00.000Z",
+          projectId: "project_1",
+          status: "running",
+          title: "Running tab",
+          updatedAt: "2026-04-02T09:01:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        jobs: [],
+      },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["terminal-session-events", "terminal_running"], {
+      data: { events: [] },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["health"], {
+      data: {
+        execution: {
+          adapterKind: "local_process",
+          allowlistEgressSupported: false,
+          executorKind: "local_process",
+          postSpawnInputSupported: false,
+          ptySupported: false,
+          remoteServiceConfigured: false,
+        },
+      },
+      dataUpdatedAt: Date.now(),
+    });
+
+    const { text } = await renderTree(React.createElement(RunsScreen));
+
+    expect(text).toContain("Session strip");
+    expect(text).toContain("1 active");
+    expect(text).toContain("1 resumable");
+    expect(text).toContain("New tab");
+    expect(text).toContain("Running tab");
+    expect(text).toContain("Idle tab");
+  });
+
+  it("renders usage in healthy and warning postures without blurring settled versus pending cost", async () => {
+    setQueryResult(
+      ["usage", "workspace_1"],
+      {
+        data: {
+          billing: {
+            billingStatus: "beta",
+            entitlements: {
+              allowBuilds: true,
+              allowByok: true,
+              allowCli: true,
+              allowDeploys: true,
+              allowManagedProviders: false,
+              billingLane: "operator_beta",
+              launchStage: "beta",
+              planId: "beta_byok",
+              planLabel: "Beta BYOK",
+            },
+            lowCreditWarningCents: 300,
+            managedCreditBalanceCents: 0,
+            managedCreditCommittedCents: 0,
+            managedCreditState: "included",
+            managedCreditsRemainingCents: 0,
+            planNotice: "Operator beta lane.",
+            upgradeChannel: "not_available_in_app",
+          },
+          breakdown: [],
+          entries: [],
+          reconciliation: {
+            costDriftCents: 0,
+            pendingEntries: 0,
+            pendingEstimatedCostCents: 0,
+            pendingEstimatedTokens: 0,
+            settledEntries: 1,
+            tokenDrift: 0,
+          },
+          summary: {
+            dailyBudgetCents: 2_000,
+            dailyTokenLimit: 20_000,
+            estimatedCostCents: 500,
+            estimatedTokens: 2_100,
+            lowCreditWarningCents: 300,
+            managedCreditBalanceCents: 0,
+            managedCreditCommittedCents: 0,
+            planId: "beta_byok",
+            settledCostCents: 500,
+            settledTokens: 2_000,
+            workspaceId: "workspace_1",
+            day: "2026-04-02",
+          },
+          thresholds: {
+            budgetRemainingCents: 1_500,
+            budgetState: "healthy",
+            tokenState: "healthy",
+            tokensRemaining: 18_000,
+          },
+        },
+        dataUpdatedAt: Date.now(),
+      },
+    );
+
+    const healthy = await renderTree(React.createElement(UsageScreen));
+    expect(healthy.text).toContain("Settled snapshot");
+    expect(healthy.text).toContain("Budget healthy");
+    expect(healthy.text).toContain("Beta BYOK");
+    expect(healthy.text).toContain("All visible usage is settled");
+
+    resetHarness();
+    setQueryResult(
+      ["usage", "workspace_1"],
+      {
+        data: {
+          billing: {
+            billingStatus: "restricted",
+            entitlements: {
+              allowBuilds: true,
+              allowByok: true,
+              allowCli: true,
+              allowDeploys: true,
+              allowManagedProviders: true,
+              billingLane: "managed_hybrid",
+              launchStage: "beta",
+              planId: "pilot_managed",
+              planLabel: "Pilot Managed",
+            },
+            lowCreditWarningCents: 300,
+            managedCreditBalanceCents: 5_000,
+            managedCreditCommittedCents: 4_600,
+            managedCreditState: "warning",
+            managedCreditsRemainingCents: 400,
+            planNotice: "Managed lane nearing the warning threshold.",
+            upgradeChannel: "operator_admin",
+          },
+          breakdown: [],
+          entries: [],
+          reconciliation: {
+            costDriftCents: 40,
+            pendingEntries: 2,
+            pendingEstimatedCostCents: 175,
+            pendingEstimatedTokens: 600,
+            settledEntries: 3,
+            tokenDrift: 25,
+          },
+          summary: {
+            dailyBudgetCents: 2_000,
+            dailyTokenLimit: 20_000,
+            estimatedCostCents: 950,
+            estimatedTokens: 4_100,
+            lowCreditWarningCents: 300,
+            managedCreditBalanceCents: 5_000,
+            managedCreditCommittedCents: 4_600,
+            planId: "pilot_managed",
+            settledCostCents: 775,
+            settledTokens: 3_500,
+            workspaceId: "workspace_1",
+            day: "2026-04-02",
+          },
+          thresholds: {
+            budgetRemainingCents: 1_225,
+            budgetState: "warning",
+            tokenState: "warning",
+            tokensRemaining: 15_900,
+          },
+        },
+        dataUpdatedAt: Date.now(),
+      },
+    );
+
+    const warning = await renderTree(React.createElement(UsageScreen));
+    expect(warning.text).toContain("Settlement active");
+    expect(warning.text).toContain("Restricted");
+    expect(warning.text).toContain("Budget warning");
+    expect(warning.text).toContain("Pilot Managed");
+    expect(warning.text).toContain("2 pending entries");
+  });
+});
