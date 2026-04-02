@@ -39,6 +39,7 @@ The repo already has automated coverage for the backend portions of the main MVP
 
 - register and login
 - workspace overview loading
+- rendered sign-in, Home, Chat, CLI, More, and Usage mobile surfaces
 - project creation through the API
 - project file edit persistence
 - a successful run with lifecycle events and logs
@@ -54,6 +55,7 @@ Primary coverage lives in:
 - `apps/api/src/server.testing-guide.test.ts`
 - `apps/api/src/server.test.ts`
 - `apps/api/src/server.launch.test.ts`
+- `apps/mobile/src/rendered/mobile-verification.test.tsx`
 
 Treat the rest of this document as the manual and UI-oriented checklist.
 
@@ -545,21 +547,21 @@ Go to `More`.
 
 Verify first:
 
-- `Projects` and `Usage` are not repeated here because they already have dedicated routes elsewhere in the app
+- `Projects` is not repeated here, while `Usage` is intentionally available as a More quick-action sheet
 - grouped lanes are `Activity`, `Workspace & account`, `Providers & models`, `Device & notifications`, and `Security & execution`
 - theme switching appears once under `Appearance`, not both in the launcher area and a nested panel
 
 ### Workspace section
 
-1. Open `Workspace & account`
+1. Open `Workspace & access`, then verify the `Workspace & account` sheet
 
 Verify:
 
 - current workspace is visible
 - health/runtime summary is present
 - artifact store, execution posture, and database posture render
-- the `Startup calm` card shows real `Ready`, `Router`, `Home`, and `Terminal` timings once you have visited Home/Terminal in this session
-- the startup card also shows honest `Fonts` and `Session` timing context when those marks exist
+- the workspace sheet shows startup readiness metrics such as `Ready` and `Router`
+- those startup metrics feel plausible for the current session instead of reading like hard-coded placeholder values
 
 ### Security section
 
@@ -701,10 +703,10 @@ Treat the build as working if all of the following are true:
 - usage dashboard shows meaningful non-zero data
 - inbox shows notifications
 - inbox or push navigation reopens the right related context
-- More groups controls without duplicating Projects, Usage, or theme switching
+- More groups controls cleanly, keeps `Projects` out of the sheet launcher, and keeps theme switching in one place
 - workspace and security panels load truthful runtime posture and allow step-up
 - provider rollout posture is glanceable and honest without implying fake parity
-- startup calm metrics are visible and plausible for the current session
+- startup readiness metrics in More are visible and plausible for the current session
 - theme modes keep readable contrast and the floating tab bar remains usable
 - automated checks pass
 
