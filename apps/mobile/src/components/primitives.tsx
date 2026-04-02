@@ -819,11 +819,13 @@ export function InlineRow({ children }: PropsWithChildren) {
 export function BottomDock({ children }: PropsWithChildren) {
   const { styles } = useThemeStyles();
   const insets = useSafeAreaInsets();
+  // paddingBottom must clear: insets.bottom (safe area) + tab bar height + bottom offset
+  const bottomPad = Math.max(insets.bottom + bottomDockPadding, bottomDockPadding + 8);
   return (
     <View
       style={[
         styles.bottomDock,
-        { paddingBottom: Math.max(insets.bottom + 12, 16) },
+        { paddingBottom: bottomPad },
       ]}
     >
       {children}
@@ -923,7 +925,7 @@ export function ListRow({
 
 export function TerminalPanel({ children }: PropsWithChildren) {
   const { styles } = useThemeStyles();
-  return <View style={styles.terminalPanel}>{children}</View>;
+  return <View style={[styles.terminalPanel, { flexGrow: 1 }]}>{children}</View>;
 }
 
 export function TerminalLine({

@@ -1007,31 +1007,18 @@ export default function RunsScreen() {
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+        {/* Terminal fills all space between header and composer */}
+        <View style={{ flex: 1, paddingHorizontal: 12, paddingBottom: 8 }}>
           {sessionProject ? (
-            <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: "center" }}>
-                <Pressable
-                  onPress={() => setShowProjectSelector(true)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 4,
-                    backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.06)",
-                    borderRadius: 10,
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
-                    borderWidth: 1,
-                    borderColor: tokens.border,
-                  }}
-                >
-                  <Feather name="folder" size={11} color={tokens.textMuted} />
-                  <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>
-                    {sessionProject.name}
-                  </Text>
-                </Pressable>
-              </ScrollView>
-            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: "center", paddingBottom: 4 }}>
+              <Pressable
+                onPress={() => setShowProjectSelector(true)}
+                style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.06)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: tokens.border }}
+              >
+                <Feather name="folder" size={11} color={tokens.textMuted} />
+                <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>{sessionProject.name}</Text>
+              </Pressable>
+            </ScrollView>
           ) : null}
           {!workspaceId ? (
             <NoticeCard title="Workspace unavailable" tone="warning">
@@ -1039,105 +1026,130 @@ export default function RunsScreen() {
             </NoticeCard>
           ) : null}
           {actionError ? (
-            <NoticeCard
-              action={
-                <ActionButton onPress={() => setActionError(null)} size="compact" tone="secondary">
-                  Dismiss
-                </ActionButton>
-              }
-              title="CLI action needs attention"
-              tone="warning"
-            >
-              {actionError}
-            </NoticeCard>
+            <Pressable onPress={() => setActionError(null)} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: tokens.pillWarningBg, borderRadius: 10, borderWidth: 1, borderColor: tokens.pillWarningBorder, marginBottom: 4 }}>
+              <Feather name="alert-triangle" size={11} color={tokens.pillWarningText} />
+              <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.pillWarningText, flex: 1 }} numberOfLines={1}>{actionError}</Text>
+            </Pressable>
           ) : null}
           {terminalSessionsQuery.error instanceof Error ? (
-            <NoticeCard
-              action={
-                <ActionButton onPress={() => void refreshTerminalState()} size="compact" tone="secondary">
-                  Retry
-                </ActionButton>
-              }
-              title="CLI sessions unavailable"
-              tone="danger"
-            >
-              {terminalSessionsQuery.error.message}
-            </NoticeCard>
+            <Pressable onPress={() => void refreshTerminalState()} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: tokens.pillDangerBg, borderRadius: 10, borderWidth: 1, borderColor: tokens.pillDangerBorder, marginBottom: 4 }}>
+              <Feather name="alert-circle" size={11} color={tokens.pillDangerText} />
+              <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.pillDangerText, flex: 1 }} numberOfLines={1}>Sessions unavailable · tap to retry</Text>
+            </Pressable>
           ) : null}
-
           {sessionRealtime.status === "reconnecting" || sessionRealtime.status === "offline" ? (
-            <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-              <NoticeCard title={getRealtimeStatusLabel(sessionRealtime.status)} tone={getRealtimeStatusTone(sessionRealtime.status)}>
-                {getRealtimeStatusDescription(sessionRealtime.status)}
-              </NoticeCard>
-            </View>
+            <Pressable style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: tokens.pillWarningBg, borderRadius: 10, borderWidth: 1, borderColor: tokens.pillWarningBorder, marginBottom: 4 }}>
+              <Feather name="wifi-off" size={11} color={tokens.pillWarningText} />
+              <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.pillWarningText, flex: 1 }} numberOfLines={1}>{getRealtimeStatusLabel(sessionRealtime.status)}</Text>
+            </Pressable>
           ) : null}
 
-          <View style={{ flex: 1, paddingHorizontal: 12 }}>
-              <TerminalPanel>
-                {visibleEvents.map((event) => (
-                  <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
-                    {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
-                  </TerminalLine>
-                ))}
-                {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
-              </TerminalPanel>
+          {/* Terminal output — fills remaining space */}
+          <View style={{ flex: 1 }}>
+            <TerminalPanel>
+              {visibleEvents.map((event) => (
+                <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
+                  {formatRelativeTime(event.createdAt).split(" ")[0]} {summarizeJobEvent(event)}
+                </TerminalLine>
+              ))}
+              {!visibleEvents.length ? <TerminalLine muted>$ Waiting for terminal output...</TerminalLine> : null}
+            </TerminalPanel>
+          </View>
+        </View>
+
+        {/* Composer — always visible above tab bar */}
+        <BottomDock>
+          <View style={{ gap: 8 }}>
+            {/* Mode toggle */}
+            <View style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.7)" : "rgba(20,28,45,0.7)",
+              borderColor: tokens.border,
+              borderWidth: 1,
+              borderRadius: 18,
+              padding: 4,
+            }}>
+              {([
+                ["command", "Command"],
+                ["intent", "Natural language"],
+              ] as const).map(([mode, label]) => {
+                const selected = composerMode === mode;
+                const disabled = mode === "intent" && providerCatalogQuery.isLoading;
+                return (
+                  <Pressable
+                    key={mode}
+                    disabled={disabled}
+                    onPress={() => updateComposerMode(mode)}
+                    style={{ flex: 1, borderRadius: 14, paddingVertical: 7, paddingHorizontal: 10, backgroundColor: selected ? tokens.text : "transparent", opacity: disabled ? 0.5 : 1 }}
+                  >
+                    <Text style={{ color: selected ? tokens.background : tokens.text, fontFamily: selected ? tokens.fontMonoStrong : tokens.fontMono, fontSize: 11, textAlign: "center" }}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
 
-            <BottomDock>
-              <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    backgroundColor: tokens.cardRaised,
-                    borderColor: tokens.border,
-                    borderWidth: 1,
-                    borderRadius: 18,
-                    padding: 4,
-                  }}
-                >
-                  {([
-                    ["command", "Command"],
-                    ["intent", "Natural language"],
-                  ] as const).map(([mode, label]) => {
-                    const selected = composerMode === mode;
-                    const disabled = mode === "intent" && providerCatalogQuery.isLoading;
-                    return (
-                      <Pressable
-                        key={mode}
-                        disabled={disabled}
-                        onPress={() => updateComposerMode(mode)}
-                        style={{
-                          flex: 1,
-                          borderRadius: 14,
-                          paddingVertical: 7,
-                          paddingHorizontal: 10,
-                          backgroundColor: selected ? tokens.text : "transparent",
-                          opacity: disabled ? 0.5 : 1,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            color: selected ? tokens.background : tokens.text,
-                            fontFamily: selected ? tokens.fontMonoStrong : tokens.fontMono,
-                            fontSize: 11,
-                            textAlign: "center",
-                          }}
-                        >
-                          {label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+            {/* Main composer input */}
+            <View style={{
+              flexDirection: "row",
+              alignItems: "center",
+              backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.9)" : "rgba(30,41,59,0.9)",
+              borderColor: tokens.border,
+              borderWidth: 1,
+              borderRadius: 24,
+              paddingHorizontal: 16,
+              paddingVertical: 8,
+              shadowColor: "#000",
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: tokens.mode === "light" ? 0.06 : 0.22,
+              shadowRadius: 12,
+              elevation: 4,
+              minHeight: 48,
+            }}>
+              <Text style={{ fontFamily: tokens.fontMono, color: tokens.textMuted, marginRight: 8, fontSize: 13 }}>
+                {getCliComposerPrefix(composerMode)}
+              </Text>
+              <Field
+                autoCapitalize={composerMode === "intent" ? "sentences" : "none"}
+                onChangeText={composerMode === "intent" ? setIntentDraft : setCommand}
+                placeholder={getCliComposerPlaceholder(composerMode)}
+                value={composerValue}
+                style={{ flex: 1, backgroundColor: "transparent", borderWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono, paddingVertical: 0 }}
+              />
+              {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
+                <Pressable disabled={canceling} onPress={() => void cancelActiveJob()} style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(239,68,68,0.15)", borderRadius: 15, marginLeft: 8 }} hitSlop={8}>
+                  <Feather name="square" size={13} color={tokens.pillDangerText} />
+                </Pressable>
+              ) : null}
+              <Pressable
+                disabled={composerDisabled}
+                onPress={() => void (composerMode === "intent" ? requestCommandSuggestion() : submitRun())}
+                style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center", backgroundColor: composerDisabled ? "transparent" : tokens.text, borderRadius: 15, marginLeft: 8, borderWidth: composerDisabled ? 1 : 0, borderColor: tokens.border, opacity: composerDisabled ? 0.4 : 1 }}
+                hitSlop={8}
+              >
+                <Feather name={suggestingCommand ? "cpu" : "arrow-up"} size={15} color={composerDisabled ? tokens.textMuted : tokens.background} />
+              </Pressable>
+            </View>
 
-                {/* Main Command Composer */}
+            {composerHelperText ? (
+              <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11, paddingHorizontal: 4 }}>{composerHelperText}</Text>
+            ) : null}
+            {suggestionMessage ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
+                <Feather name="check-circle" size={11} color={tokens.pillSuccessText} />
+                <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted, flex: 1 }}>{suggestionMessage}</Text>
+              </View>
+            ) : null}
+
+            {/* Stdin Input */}
+            {postSpawnInputSupported ? (
               <View style={{
                 flexDirection: "row",
                 alignItems: "center",
-                backgroundColor: tokens.cardRaised,
+                backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.85)" : "rgba(30,41,59,0.85)",
                 borderColor: tokens.border,
                 borderWidth: 1,
                 borderRadius: 24,
@@ -1145,102 +1157,31 @@ export default function RunsScreen() {
                 paddingVertical: 8,
                 shadowColor: "#000",
                 shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.1,
+                shadowOpacity: 0.08,
                 shadowRadius: 8,
-                elevation: 4,
-                minHeight: 48
+                elevation: 2,
+                minHeight: 44,
               }}>
-                <Text style={{ fontFamily: tokens.fontMono, color: tokens.textMuted, marginRight: 8, fontSize: 14 }}>
-                  {getCliComposerPrefix(composerMode)}
-                </Text>
+                <Text style={{ fontFamily: tokens.fontMono, color: tokens.textMuted, marginRight: 8, fontSize: 13 }}>~</Text>
                 <Field
-                  autoCapitalize={composerMode === "intent" ? "sentences" : "none"}
-                  onChangeText={composerMode === "intent" ? setIntentDraft : setCommand}
-                  placeholder={getCliComposerPlaceholder(composerMode)}
-                  value={composerValue}
-                  style={{ flex: 1, backgroundColor: "transparent", borderBottomWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono, paddingVertical: 0 }}
+                  autoCapitalize="none"
+                  onChangeText={setStdinDraft}
+                  placeholder="Send stdin input..."
+                  style={{ flex: 1, backgroundColor: "transparent", borderWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono, paddingVertical: 0 }}
+                  value={stdinDraft}
                 />
-
-                {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
-                  <Pressable disabled={canceling} onPress={() => void cancelActiveJob()} style={{ padding: 6, backgroundColor: "rgba(239,68,68,0.15)", borderRadius: 16, marginLeft: 8 }} hitSlop={8}>
-                    <Feather name="square" size={14} color={tokens.pillDangerText} />
-                  </Pressable>
-                ) : null}
-
                 <Pressable
-                  disabled={composerDisabled}
-                  onPress={() => void (composerMode === "intent" ? requestCommandSuggestion() : submitRun())}
-                  style={{
-                    padding: 6,
-                    backgroundColor: composerDisabled ? tokens.background : tokens.text,
-                    borderRadius: 16,
-                    marginLeft: 8,
-                    opacity: composerDisabled ? 0.4 : 1
-                  }}
+                  disabled={!stdinDraft.trim() || sendingInput}
+                  onPress={() => void sendActiveJobInput()}
+                  style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center", backgroundColor: (!stdinDraft.trim() || sendingInput) ? "transparent" : tokens.text, borderRadius: 15, marginLeft: 8, borderWidth: (!stdinDraft.trim() || sendingInput) ? 1 : 0, borderColor: tokens.border, opacity: (!stdinDraft.trim() || sendingInput) ? 0.4 : 1 }}
                   hitSlop={8}
                 >
-                  <Feather
-                    name={suggestingCommand ? "cpu" : "arrow-up"}
-                    size={16}
-                    color={composerDisabled ? tokens.text : tokens.background}
-                  />
+                  <Feather name="corner-down-left" size={13} color={(!stdinDraft.trim() || sendingInput) ? tokens.textMuted : tokens.background} />
                 </Pressable>
               </View>
-
-              <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11, paddingHorizontal: 4 }}>
-                {composerHelperText}
-              </Text>
-              {suggestionMessage ? (
-                <Card compact variant="subtle">
-                  <Muted>{suggestionMessage}</Muted>
-                </Card>
-              ) : null}
-
-              {/* Stdin Input Composer */}
-              {postSpawnInputSupported ? (
-                <View style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  backgroundColor: tokens.cardRaised,
-                  borderColor: tokens.border,
-                  borderWidth: 1,
-                  borderRadius: 24,
-                  paddingHorizontal: 16,
-                  paddingVertical: 8,
-                  shadowColor: "#000",
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.1,
-                  shadowRadius: 8,
-                  elevation: 4,
-                  minHeight: 48
-                }}>
-                  <Text style={{ fontFamily: tokens.fontMono, color: tokens.textMuted, marginRight: 8, fontSize: 14 }}>{"~"}</Text>
-                  <Field
-                    autoCapitalize="none"
-                    onChangeText={setStdinDraft}
-                    placeholder="Send input..."
-                    style={{ flex: 1, backgroundColor: "transparent", borderBottomWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono, paddingVertical: 0 }}
-                    value={stdinDraft}
-                  />
-                  <Pressable
-                    disabled={!stdinDraft.trim() || sendingInput}
-                    onPress={() => void sendActiveJobInput()}
-                    style={{
-                      padding: 6,
-                      backgroundColor: (!stdinDraft.trim() || sendingInput) ? tokens.background : tokens.text,
-                      borderRadius: 16,
-                      marginLeft: 8,
-                      opacity: (!stdinDraft.trim() || sendingInput) ? 0.4 : 1
-                    }}
-                    hitSlop={8}
-                  >
-                    <Feather name="corner-down-left" size={14} color={(!stdinDraft.trim() || sendingInput) ? tokens.text : tokens.background} />
-                  </Pressable>
-                </View>
-              ) : null}
-              </View>
-            </BottomDock>
-        </ScrollView>
+            ) : null}
+          </View>
+        </BottomDock>
       </KeyboardAvoidingView>
 
       <BottomCardModal
