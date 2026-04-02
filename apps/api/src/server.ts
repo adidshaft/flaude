@@ -24,7 +24,9 @@ import {
   estimateChatRequestUsage,
   estimateDeployUsage,
   estimateTerminalCommandUsage,
+  buildConversationHistorySummary,
   getModelCatalog,
+  getConversationModeHistoryLimit,
   getProviderReadiness,
   getRuntimeMode,
 } from "@flaude/runtime";
@@ -2102,13 +2104,16 @@ export async function buildServer(configInput?: AppConfig) {
       body,
       async () => {
         const correlationId = createCorrelationId();
-        const history = await store.listChatMessages(chatSession.id);
+        const historyLimit = getConversationModeHistoryLimit(chatSession.conversationMode);
+        const history = await store.listRecentChatMessages(chatSession.id, historyLimit);
+        const totalHistoryCount = await store.countChatMessages(chatSession.id);
         const estimate = estimateChatRequestUsage({
           conversationMode: chatSession.conversationMode,
           history: history.map((message) => ({
             content: message.content,
             role: message.role,
           })),
+          historySummary: buildConversationHistorySummary(Math.max(totalHistoryCount - history.length, 0)),
           modelId: chatSession.modelId,
           projectName: chatSession.projectId ? (await store.getProject(chatSession.projectId))?.name ?? null : null,
           prompt: content,
@@ -2238,6 +2243,16 @@ export async function buildServer(configInput?: AppConfig) {
         }
         await store.attachUsageEntryToJob(usageEntry.id, job.id);
 
+        // Commit the replay-safe turn result before post-commit audit logging runs.
+        // A retry should reuse the same job and message rather than enqueueing again.
+        const response = { estimate, job, message, usageSummary };
+        await store.completeIdempotency(
+          `chat-message:${chatSession.id}`,
+          getIdempotencyKey(request),
+          createHash("sha256").update(JSON.stringify(body ?? {})).digest("hex"),
+          response,
+        );
+
         await appendAuditEvent({
           workspaceId: workspace.id,
           entityId: job.id,
@@ -2249,7 +2264,7 @@ export async function buildServer(configInput?: AppConfig) {
           },
         });
 
-        return { estimate, job, message, usageSummary };
+        return response;
       },
     );
 
@@ -2309,6 +2324,14 @@ export async function buildServer(configInput?: AppConfig) {
           workspaceId,
         });
 
+        const response = { terminalSession };
+        await store.completeIdempotency(
+          `terminal-session:${workspaceId}`,
+          getIdempotencyKey(request),
+          createHash("sha256").update(JSON.stringify(body ?? {})).digest("hex"),
+          response,
+        );
+
         await appendAuditEvent({
           workspaceId,
           entityId: terminalSession.id,
@@ -2328,7 +2351,7 @@ export async function buildServer(configInput?: AppConfig) {
           },
         });
 
-        return { terminalSession };
+        return response;
       },
     );
 
@@ -2582,6 +2605,25 @@ export async function buildServer(configInput?: AppConfig) {
           throw error;
         }
 
+        const response = {
+          ...jobResponse,
+          job: toApiJob(jobResponse.job),
+          terminalSession: reservedSession,
+        };
+        await store.completeIdempotency(
+          `terminal-command:${terminalSession.id}`,
+          getIdempotencyKey(request),
+          createHash(
+            "sha256",
+          ).update(
+            JSON.stringify({
+              command,
+              projectId: requestedProjectId ?? null,
+            }),
+          ).digest("hex"),
+          response,
+        );
+
         await appendAuditEvent({
           workspaceId: terminalSession.workspaceId,
           entityId: terminalSession.id,
@@ -2599,11 +2641,7 @@ export async function buildServer(configInput?: AppConfig) {
           },
         });
 
-        return {
-          ...jobResponse,
-          job: toApiJob(jobResponse.job),
-          terminalSession: reservedSession,
-        };
+        return response;
       },
     );
   });
@@ -4050,6 +4088,17 @@ export async function buildServer(configInput?: AppConfig) {
         }
         await store.attachUsageEntryToJob(usageEntry.id, job.id);
 
+        // Commit the replay-safe response before any non-critical audit logging runs.
+        // If logging fails after this point, a retry should still reuse the durable
+        // job response instead of creating a duplicate job or usage entry.
+        const response = { job, usageSummary };
+        await store.completeIdempotency(
+          `job:${input.workspaceId}:${input.type}`,
+          getIdempotencyKey(input.request),
+          createHash("sha256").update(JSON.stringify(input.body ?? {})).digest("hex"),
+          response,
+        );
+
         await appendAuditEvent({
           workspaceId: input.workspaceId,
           entityId: job.id,
@@ -4061,7 +4110,7 @@ export async function buildServer(configInput?: AppConfig) {
           },
         });
 
-        return { job, usageSummary };
+        return response;
       },
     );
   }

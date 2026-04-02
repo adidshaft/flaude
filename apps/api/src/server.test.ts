@@ -1310,6 +1310,97 @@ describe("Flaude API", () => {
     expect(usageEntries.find((entry) => entry.category === "chat")?.jobId).toBe(firstBody.job.id);
   });
 
+  it("replays a completed chat job response when audit logging fails after the durable commit", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_chat_replay_test",
+        email: "chat-replay@example.com",
+        name: "Chat Replay Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createChatSessionResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        modelId: "mock/ship-fast",
+        projectId: registerBody.project.id,
+        providerId: "mock",
+        title: "Replay-safe commit",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/chat/sessions",
+    });
+    expect(createChatSessionResponse.statusCode).toBe(200);
+    const chatSessionBody = createChatSessionResponse.json() as {
+      chatSession: { id: string };
+    };
+
+    const apiStore = (app as unknown as {
+      store: {
+        appendEvent: (event: { entityId: string; eventType: string; payload: Record<string, unknown> }) => Promise<unknown>;
+        listJobs: (workspaceId: string) => Promise<Array<{ id: string; type: string }>>;
+      };
+    }).store;
+    const originalAppendEvent = apiStore.appendEvent.bind(apiStore);
+    let failOnce = true;
+    apiStore.appendEvent = async (event) => {
+      if (failOnce && event.eventType === "job.queued") {
+        failOnce = false;
+        throw new Error("simulated audit failure");
+      }
+
+      return originalAppendEvent(event);
+    };
+
+    const payload = {
+      content: "Recover this replay safely.",
+    };
+
+    const firstResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-replay-safe-1",
+      },
+      method: "POST",
+      payload,
+      url: `/v1/chat/sessions/${chatSessionBody.chatSession.id}/messages`,
+    });
+    expect(firstResponse.statusCode).toBe(500);
+
+    const secondResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-replay-safe-1",
+      },
+      method: "POST",
+      payload,
+      url: `/v1/chat/sessions/${chatSessionBody.chatSession.id}/messages`,
+    });
+    expect(secondResponse.statusCode).toBe(200);
+    const secondBody = secondResponse.json() as {
+      job: { id: string };
+      message: { id: string };
+    };
+
+    const jobs = await apiStore.listJobs(registerBody.currentWorkspaceId);
+    expect(jobs.filter((job) => job.type === "chat_turn")).toHaveLength(1);
+    expect(jobs[0]?.id).toBe(secondBody.job.id);
+    expect(secondBody.message.id).toBeTruthy();
+  });
+
   it("reuses the original chat session for concurrent duplicate session creation", async () => {
     const app = await createTestServer();
 
