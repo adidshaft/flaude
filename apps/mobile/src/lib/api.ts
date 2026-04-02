@@ -246,6 +246,22 @@ export type ApiProviderKey = {
   workspaceId: string;
 };
 
+export type ApiAiDisclosureAcknowledgement = {
+  acknowledgedAt: string;
+  credentialSource: "environment_managed" | "workspace_byok" | "mock" | "unavailable";
+  firstAcknowledgedAt: string;
+  id: string;
+  lastDeviceId: string | null;
+  modelId: string;
+  modelLabel: string;
+  providerId: string;
+  providerLabel: string;
+  requestPath: "disabled" | "live" | "mock";
+  threadLabel: string;
+  userId: string;
+  workspaceId: string;
+};
+
 export type ApiAdminRuntimePosture = {
   activation: {
     blockers: Array<{
@@ -939,6 +955,24 @@ export const api = {
     input: { checkpoint: ApiActivationCheckpoint; detail?: string; surface?: string },
   ) =>
     request<{ ok: boolean }>(`/v1/workspaces/${workspaceId}/activation-events`, {
+      body: input,
+      method: "POST",
+    }),
+  fetchAiDisclosureAcknowledgements: (workspaceId: string) =>
+    request<{ acknowledgements: ApiAiDisclosureAcknowledgement[] }>(`/v1/workspaces/${workspaceId}/ai-disclosures`),
+  acknowledgeAiDisclosure: (
+    workspaceId: string,
+    input: {
+      credentialSource: "environment_managed" | "workspace_byok" | "mock" | "unavailable";
+      modelId: string;
+      modelLabel: string;
+      providerId: string;
+      providerLabel: string;
+      requestPath: "disabled" | "live" | "mock";
+      threadLabel: string;
+    },
+  ) =>
+    request<{ acknowledgement: ApiAiDisclosureAcknowledgement }>(`/v1/workspaces/${workspaceId}/ai-disclosures`, {
       body: input,
       method: "POST",
     }),

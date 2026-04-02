@@ -224,6 +224,7 @@ function describeDeliveryStatus(status: string) {
 
 export default function MoreScreen() {
   const queryClient = useQueryClient();
+  const apiBaseUrl = useSessionStore((state) => state.apiBaseUrl);
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("more");
   const clearSession = useSessionStore((state) => state.clearSession);
@@ -266,7 +267,7 @@ export default function MoreScreen() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [showDeleteAccountConfirm, setShowDeleteAccountConfirm] = useState(false);
   const [providerDisclosureStatus, setProviderDisclosureStatus] = useState<Record<string, boolean>>({});
-  const legalLinks = getAuthLegalLinks();
+  const legalLinks = getAuthLegalLinks(apiBaseUrl);
 
   const meQuery = useQuery({
     enabled: screenActive,

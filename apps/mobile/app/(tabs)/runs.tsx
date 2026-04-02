@@ -26,7 +26,7 @@ import {
   useThemeStyles,
 } from "../../src/components/primitives";
 import { ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
-import { api, createNonce, type ApiTerminalSession } from "../../src/lib/api";
+import { api, type ApiTerminalSession } from "../../src/lib/api";
 import {
   aiDisclosureStore,
   getAiDisclosureDetail,
@@ -73,6 +73,7 @@ import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
 import { getProviderDisplayName } from "../../src/lib/provider-readiness";
 import { getActiveJobRefetchInterval, getJobsListRefetchInterval } from "../../src/lib/query-policy";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
+import { retryIntentStore } from "../../src/lib/retry-intents";
 import { useScreenActive } from "../../src/lib/use-screen-active";
 import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import {
@@ -691,10 +692,16 @@ export default function RunsScreen() {
       naturalLanguageDisclosureTarget &&
       isAiDisclosureRequired(naturalLanguageDisclosureTarget)
     ) {
-      const disclosureAccepted = await aiDisclosureStore.hasAcknowledged(
-        naturalLanguageDisclosureTarget.workspaceId,
-        naturalLanguageDisclosureTarget.providerId,
-      );
+      let disclosureAccepted = false;
+      try {
+        disclosureAccepted = await aiDisclosureStore.hasAcknowledged(
+          naturalLanguageDisclosureTarget.workspaceId,
+          naturalLanguageDisclosureTarget.providerId,
+        );
+      } catch (error) {
+        setActionError(error instanceof Error ? error.message : "Provider disclosure status could not be confirmed.");
+        return;
+      }
 
       if (!disclosureAccepted) {
         pendingAiDisclosureRef.current = naturalLanguageDisclosureTarget;
@@ -707,6 +714,15 @@ export default function RunsScreen() {
     setActionError(null);
     setSuggestionMessage("Preparing a command suggestion for review...");
     try {
+      const suggestionIntent = await retryIntentStore.getOrCreate(
+        `cli_intent:${workspaceId}:${selectedProjectId ?? "none"}:${naturalLanguageProvider?.providerId ?? "none"}`,
+        JSON.stringify({
+          intentDraft: intentDraft.trim(),
+          projectId: selectedProjectId,
+          providerId: naturalLanguageProvider?.providerId ?? null,
+        }),
+        "cli_intent",
+      );
       const helperSessionId = await ensureCommandHelperSession();
       if (!helperSessionId) {
         throw new Error("A helper thread could not be prepared for this workspace.");
@@ -715,7 +731,7 @@ export default function RunsScreen() {
       const response = await api.sendChatMessage(
         helperSessionId,
         buildCliCommandSuggestionPrompt(intentDraft.trim()),
-        createNonce("cli_intent"),
+        suggestionIntent.key,
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
@@ -751,6 +767,9 @@ export default function RunsScreen() {
       setSuggestionMessage(
         suggestion.rationale ?? "Suggested command ready. Review it before you run it.",
       );
+      await retryIntentStore.clear(
+        `cli_intent:${workspaceId}:${selectedProjectId ?? "none"}:${naturalLanguageProvider?.providerId ?? "none"}`,
+      );
     } catch (error) {
       setSuggestionMessage(null);
       setActionError(getActionErrorMessage(error, "Command suggestion could not be prepared."));
@@ -784,13 +803,21 @@ export default function RunsScreen() {
     setCreatingSession(true);
     setActionError(null);
     try {
+      const sessionIntent = await retryIntentStore.getOrCreate(
+        `terminal_session:${workspaceId}:${options?.projectId ?? selectedProjectId ?? "none"}:${options?.title?.trim() ?? ""}`,
+        JSON.stringify({
+          projectId: options?.projectId ?? selectedProjectId ?? null,
+          title: options?.title?.trim() ?? null,
+        }),
+        "terminal_session",
+      );
       const response = await api.createTerminalSession(
         workspaceId,
         {
           projectId: options?.projectId ?? selectedProjectId,
           title: options?.title ?? null,
         },
-        createNonce("terminal_session"),
+        sessionIntent.key,
       );
       const nextSessionId = response.terminalSession.id;
       const nextOpenIds = [...new Set([...openTerminalSessionIds, nextSessionId])];
@@ -805,6 +832,9 @@ export default function RunsScreen() {
         surface: "CLI",
         workspaceId,
       });
+      await retryIntentStore.clear(
+        `terminal_session:${workspaceId}:${options?.projectId ?? selectedProjectId ?? "none"}:${options?.title?.trim() ?? ""}`,
+      );
       return response.terminalSession;
     } catch (error) {
       setActionError(getActionErrorMessage(error, "Terminal tab could not be created."));
@@ -836,19 +866,29 @@ export default function RunsScreen() {
         return;
       }
 
+      const commandIntent = await retryIntentStore.getOrCreate(
+        `terminal_command:${workspaceId}:${terminalSession.id}`,
+        JSON.stringify({
+          command: command.trim(),
+          projectId: terminalSession.projectId ?? selectedProjectId ?? null,
+          terminalSessionId: terminalSession.id,
+        }),
+        "terminal_command",
+      );
       const response = await api.sendTerminalCommand(
         terminalSession.id,
         {
           command: command.trim(),
           projectId: terminalSession.projectId ?? selectedProjectId,
         },
-        createNonce("terminal_command"),
+        commandIntent.key,
       );
       setTerminalJobId(workspaceId, response.job.id);
       setTerminalSessionId(workspaceId, response.terminalSession.id);
       const nextOpenIds = [...new Set([...openTerminalSessionIds, response.terminalSession.id])];
       setOpenTerminalSessionIds(workspaceId, nextOpenIds);
       await refreshTerminalState();
+      await retryIntentStore.clear(`terminal_command:${workspaceId}:${terminalSession.id}`);
     } catch (error) {
       setActionError(getActionErrorMessage(error, "Command could not be submitted."));
     } finally {
@@ -889,14 +929,25 @@ export default function RunsScreen() {
     setSendingInput(true);
     setActionError(null);
     try {
+      const inputScope = `terminal_input:${workspaceId ?? "none"}:${activeJob.id}`;
+      const inputIntent = await retryIntentStore.getOrCreate(
+        inputScope,
+        JSON.stringify({
+          appendNewline: true,
+          input: stdinDraft.trim(),
+          jobId: activeJob.id,
+        }),
+        "terminal_input",
+      );
       await api.sendJobInput(
         activeJob.id,
         {
           appendNewline: true,
           input: stdinDraft.trim(),
         },
-        createNonce("terminal_input"),
+        inputIntent.key,
       );
+      await retryIntentStore.clear(inputScope);
       setStdinDraft("");
       await refreshTerminalState();
     } catch (error) {

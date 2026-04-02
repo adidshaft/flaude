@@ -164,6 +164,104 @@ describe("mobile api delivery history", () => {
     expect(result.providers[0]?.readiness.reasonCode).toBe("workspace_key_configured_but_mock_mode");
   });
 
+  it("fetches AI disclosure acknowledgements for a workspace", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        acknowledgements: [
+          {
+            acknowledgedAt: "2026-04-02T00:00:10.000Z",
+            credentialSource: "workspace_byok",
+            firstAcknowledgedAt: "2026-04-02T00:00:10.000Z",
+            id: "ack_openai",
+            lastDeviceId: "device_1",
+            modelId: "openai/gpt-5.4",
+            modelLabel: "OpenAI GPT-5.4",
+            providerId: "openai",
+            providerLabel: "OpenAI",
+            requestPath: "live",
+            threadLabel: "Launch planning",
+            userId: "user_1",
+            workspaceId: "workspace_1",
+          },
+        ],
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.fetchAiDisclosureAcknowledgements("workspace_1");
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/workspaces/workspace_1/ai-disclosures",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+      }),
+    );
+    expect(result.acknowledgements[0]?.providerId).toBe("openai");
+  });
+
+  it("acknowledges AI disclosure server-side for the active workspace", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        acknowledgement: {
+          acknowledgedAt: "2026-04-02T00:00:10.000Z",
+          credentialSource: "workspace_byok",
+          firstAcknowledgedAt: "2026-04-02T00:00:10.000Z",
+          id: "ack_openai",
+          lastDeviceId: "device_1",
+          modelId: "openai/gpt-5.4",
+          modelLabel: "OpenAI GPT-5.4",
+          providerId: "openai",
+          providerLabel: "OpenAI",
+          requestPath: "live",
+          threadLabel: "Launch planning",
+          userId: "user_1",
+          workspaceId: "workspace_1",
+        },
+      }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.acknowledgeAiDisclosure("workspace_1", {
+      credentialSource: "workspace_byok",
+      modelId: "openai/gpt-5.4",
+      modelLabel: "OpenAI GPT-5.4",
+      providerId: "openai",
+      providerLabel: "OpenAI",
+      requestPath: "live",
+      threadLabel: "Launch planning",
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/workspaces/workspace_1/ai-disclosures",
+      expect.objectContaining({
+        body: JSON.stringify({
+          credentialSource: "workspace_byok",
+          modelId: "openai/gpt-5.4",
+          modelLabel: "OpenAI GPT-5.4",
+          providerId: "openai",
+          providerLabel: "OpenAI",
+          requestPath: "live",
+          threadLabel: "Launch planning",
+        }),
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token",
+        }),
+        method: "POST",
+      }),
+    );
+    expect(result.acknowledgement.lastDeviceId).toBe("device_1");
+  });
+
   it("fetches admin runtime posture for the active workspace", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: async () => ({

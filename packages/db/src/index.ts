@@ -185,6 +185,22 @@ type IdempotencyRecord = {
   createdAt: string;
 };
 
+type AiDisclosureAcknowledgementRecord = {
+  id: string;
+  userId: string;
+  workspaceId: string;
+  providerId: ProviderId;
+  providerLabel: string;
+  modelId: string;
+  modelLabel: string;
+  credentialSource: "environment_managed" | "workspace_byok" | "mock" | "unavailable";
+  requestPath: "disabled" | "live" | "mock";
+  threadLabel: string;
+  firstAcknowledgedAt: string;
+  acknowledgedAt: string;
+  lastDeviceId: string | null;
+};
+
 export type BeginIdempotencyResult =
   | { state: "claimed" }
   | { state: "completed"; responseJson: JsonRecord }
@@ -994,6 +1010,27 @@ export class FlaudeStore {
         created_at text not null,
         unique(scope, key_hash)
       );
+
+      create table if not exists ai_disclosure_acknowledgements (
+        id text primary key,
+        user_id text not null references users(id) on delete cascade,
+        workspace_id text not null references workspaces(id) on delete cascade,
+        provider_id text not null,
+        provider_label text not null,
+        model_id text not null,
+        model_label text not null,
+        credential_source text not null,
+        request_path text not null,
+        thread_label text not null,
+        first_acknowledged_at text not null,
+        acknowledged_at text not null,
+        last_device_id text,
+        unique(user_id, workspace_id, provider_id)
+      );
+    `);
+    await this.db.exec(`
+      create index if not exists idx_ai_disclosure_workspace_user
+      on ai_disclosure_acknowledgements(workspace_id, user_id, acknowledged_at desc);
     `);
 
     await this.db.exec(`
@@ -4145,6 +4182,149 @@ export class FlaudeStore {
       userId: row.user_id,
       workspaceId: row.workspace_id,
     };
+  }
+
+  private mapAiDisclosureAcknowledgement(row: {
+    id: string;
+    user_id: string;
+    workspace_id: string;
+    provider_id: ProviderId;
+    provider_label: string;
+    model_id: string;
+    model_label: string;
+    credential_source: AiDisclosureAcknowledgementRecord["credentialSource"];
+    request_path: AiDisclosureAcknowledgementRecord["requestPath"];
+    thread_label: string;
+    first_acknowledged_at: string;
+    acknowledged_at: string;
+    last_device_id: string | null;
+  }): AiDisclosureAcknowledgementRecord {
+    return {
+      acknowledgedAt: row.acknowledged_at,
+      credentialSource: row.credential_source,
+      firstAcknowledgedAt: row.first_acknowledged_at,
+      id: row.id,
+      lastDeviceId: row.last_device_id,
+      modelId: row.model_id,
+      modelLabel: row.model_label,
+      providerId: row.provider_id,
+      providerLabel: row.provider_label,
+      requestPath: row.request_path,
+      threadLabel: row.thread_label,
+      userId: row.user_id,
+      workspaceId: row.workspace_id,
+    };
+  }
+
+  async acknowledgeAiDisclosure(record: Omit<AiDisclosureAcknowledgementRecord, "acknowledgedAt" | "firstAcknowledgedAt" | "id">) {
+    const timestamp = nowIso();
+    const acknowledgement = await this.db.query<{
+      id: string;
+      user_id: string;
+      workspace_id: string;
+      provider_id: ProviderId;
+      provider_label: string;
+      model_id: string;
+      model_label: string;
+      credential_source: AiDisclosureAcknowledgementRecord["credentialSource"];
+      request_path: AiDisclosureAcknowledgementRecord["requestPath"];
+      thread_label: string;
+      first_acknowledged_at: string;
+      acknowledged_at: string;
+      last_device_id: string | null;
+    }>(
+      `insert into ai_disclosure_acknowledgements (
+         id, user_id, workspace_id, provider_id, provider_label, model_id, model_label,
+         credential_source, request_path, thread_label, first_acknowledged_at, acknowledged_at, last_device_id
+       ) values (
+         $1, $2, $3, $4, $5, $6, $7,
+         $8, $9, $10, $11, $12, $13
+       )
+       on conflict (user_id, workspace_id, provider_id) do update
+         set provider_label = excluded.provider_label,
+             model_id = excluded.model_id,
+             model_label = excluded.model_label,
+             credential_source = excluded.credential_source,
+             request_path = excluded.request_path,
+             thread_label = excluded.thread_label,
+             acknowledged_at = excluded.acknowledged_at,
+             last_device_id = excluded.last_device_id
+       returning *`,
+      [
+        `ai_disclosure_${randomUUID()}`,
+        record.userId,
+        record.workspaceId,
+        record.providerId,
+        record.providerLabel,
+        record.modelId,
+        record.modelLabel,
+        record.credentialSource,
+        record.requestPath,
+        record.threadLabel,
+        timestamp,
+        timestamp,
+        record.lastDeviceId,
+      ],
+    );
+
+    const row = acknowledgement.rows[0];
+    if (!row) {
+      throw new Error("AI_DISCLOSURE_ACKNOWLEDGEMENT_MISSING");
+    }
+    return this.mapAiDisclosureAcknowledgement(row);
+  }
+
+  async getAiDisclosureAcknowledgement(userId: string, workspaceId: string, providerId: ProviderId) {
+    const result = await this.db.query<{
+      id: string;
+      user_id: string;
+      workspace_id: string;
+      provider_id: ProviderId;
+      provider_label: string;
+      model_id: string;
+      model_label: string;
+      credential_source: AiDisclosureAcknowledgementRecord["credentialSource"];
+      request_path: AiDisclosureAcknowledgementRecord["requestPath"];
+      thread_label: string;
+      first_acknowledged_at: string;
+      acknowledged_at: string;
+      last_device_id: string | null;
+    }>(
+      `select *
+         from ai_disclosure_acknowledgements
+        where user_id = $1 and workspace_id = $2 and provider_id = $3
+        limit 1`,
+      [userId, workspaceId, providerId],
+    );
+
+    const row = result.rows[0];
+    return row ? this.mapAiDisclosureAcknowledgement(row) : null;
+  }
+
+  async listAiDisclosureAcknowledgements(userId: string, workspaceId: string) {
+    const result = await this.db.query<{
+      id: string;
+      user_id: string;
+      workspace_id: string;
+      provider_id: ProviderId;
+      provider_label: string;
+      model_id: string;
+      model_label: string;
+      credential_source: AiDisclosureAcknowledgementRecord["credentialSource"];
+      request_path: AiDisclosureAcknowledgementRecord["requestPath"];
+      thread_label: string;
+      first_acknowledged_at: string;
+      acknowledged_at: string;
+      last_device_id: string | null;
+    }>(
+      `select *
+         from ai_disclosure_acknowledgements
+        where user_id = $1 and workspace_id = $2
+        order by acknowledged_at desc`,
+      [userId, workspaceId],
+    );
+
+    return result.rows.map((row) => this.mapAiDisclosureAcknowledgement(row));
   }
 
   async saveProviderKey(record: Omit<ProviderKeyRecord, "id" | "createdAt" | "updatedAt">) {

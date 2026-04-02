@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { ApiAiDisclosureAcknowledgement } from "./api";
+import { api } from "./api";
 import { getProviderDisplayName } from "./provider-readiness";
 
 const DISCLOSURE_STORAGE_KEY = "flaude.ai-disclosure.v1";
@@ -32,6 +34,11 @@ type DisclosureStorage = {
   setItem: (key: string, value: string) => Promise<void>;
 };
 
+type DisclosureApiClient = {
+  acknowledge: (target: AiDisclosureTarget) => Promise<ApiAiDisclosureAcknowledgement>;
+  list: (workspaceId: string) => Promise<ApiAiDisclosureAcknowledgement[]>;
+};
+
 function normalizeValue(value: string | null | undefined) {
   const trimmed = value?.trim() ?? "";
   return trimmed.length > 0 ? trimmed : null;
@@ -61,6 +68,48 @@ async function writeDisclosureMap(
   value: Record<string, PersistedAiDisclosureEntry>,
 ) {
   await storage.setItem(DISCLOSURE_STORAGE_KEY, JSON.stringify(value));
+}
+
+function toPersistedEntry(
+  value:
+    | PersistedAiDisclosureEntry
+    | ApiAiDisclosureAcknowledgement
+    | (Pick<AiDisclosureTarget, "credentialSource" | "modelId" | "modelLabel" | "providerId" | "requestPath" | "workspaceId"> &
+        Partial<Pick<AiDisclosureTarget, "providerLabel" | "threadLabel">> & {
+          acknowledgedAt?: string;
+        }),
+): PersistedAiDisclosureEntry {
+  return {
+    acknowledgedAt: value.acknowledgedAt ?? new Date().toISOString(),
+    credentialSource: value.credentialSource,
+    modelId: value.modelId,
+    modelLabel: value.modelLabel,
+    providerId: value.providerId,
+    providerLabel:
+      normalizeValue("providerLabel" in value ? value.providerLabel : null) ??
+      getProviderDisplayName(value.providerId as Parameters<typeof getProviderDisplayName>[0]),
+    requestPath: value.requestPath,
+    threadLabel: normalizeValue("threadLabel" in value ? value.threadLabel : null) ?? "this thread",
+    workspaceId: value.workspaceId,
+  };
+}
+
+function createDefaultApiClient(): DisclosureApiClient {
+  return {
+    acknowledge: async (target) =>
+      (
+        await api.acknowledgeAiDisclosure(target.workspaceId, {
+          credentialSource: target.credentialSource,
+          modelId: target.modelId,
+          modelLabel: target.modelLabel,
+          providerId: target.providerId,
+          providerLabel: getAiDisclosureProviderLabel(target),
+          requestPath: target.requestPath,
+          threadLabel: getAiDisclosureThreadLabel(target),
+        })
+      ).acknowledgement,
+    list: async (workspaceId) => (await api.fetchAiDisclosureAcknowledgements(workspaceId)).acknowledgements,
+  };
 }
 
 export function isAiDisclosureRequired(target: Pick<AiDisclosureTarget, "providerId" | "requestPath">) {
@@ -107,30 +156,89 @@ export function getAiDisclosurePills(target: AiDisclosureTarget) {
   ];
 }
 
-export function createAiDisclosureStore(storage: DisclosureStorage = AsyncStorage) {
+export function createAiDisclosureStore(
+  storage: DisclosureStorage = AsyncStorage,
+  client: DisclosureApiClient | null = createDefaultApiClient(),
+) {
+  const syncedWorkspaces = new Map<string, Promise<void>>();
+  const hydratedWorkspaces = new Set<string>();
+
+  async function mergeWorkspaceAcknowledgements(workspaceId: string) {
+    if (!client) {
+      return;
+    }
+    const map = await readDisclosureMap(storage);
+    const acknowledgements = await client.list(workspaceId);
+    for (const acknowledgement of acknowledgements) {
+      map[buildDisclosureKey(acknowledgement.workspaceId, acknowledgement.providerId)] = toPersistedEntry(acknowledgement);
+    }
+    await writeDisclosureMap(storage, map);
+  }
+
+  async function syncWorkspace(workspaceId: string) {
+    if (hydratedWorkspaces.has(workspaceId)) {
+      return;
+    }
+
+    const inFlight = syncedWorkspaces.get(workspaceId);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const syncPromise = mergeWorkspaceAcknowledgements(workspaceId)
+      .then(() => {
+        hydratedWorkspaces.add(workspaceId);
+      })
+      .finally(() => {
+        syncedWorkspaces.delete(workspaceId);
+      });
+    syncedWorkspaces.set(workspaceId, syncPromise);
+    return syncPromise;
+  }
+
   return {
     async acknowledge(target: AiDisclosureTarget) {
       const map = await readDisclosureMap(storage);
-      map[buildDisclosureKey(target.workspaceId, target.providerId)] = {
-        acknowledgedAt: new Date().toISOString(),
-        credentialSource: target.credentialSource,
-        modelId: target.modelId,
-        modelLabel: target.modelLabel,
-        providerId: target.providerId,
-        providerLabel: getAiDisclosureProviderLabel(target),
-        requestPath: target.requestPath,
-        threadLabel: getAiDisclosureThreadLabel(target),
-        workspaceId: target.workspaceId,
-      };
+      map[buildDisclosureKey(target.workspaceId, target.providerId)] = client
+        ? toPersistedEntry(await client.acknowledge(target))
+        : toPersistedEntry({
+            ...target,
+            acknowledgedAt: new Date().toISOString(),
+            providerLabel: getAiDisclosureProviderLabel(target),
+            threadLabel: getAiDisclosureThreadLabel(target),
+          });
       await writeDisclosureMap(storage, map);
+      hydratedWorkspaces.add(target.workspaceId);
     },
     async hasAcknowledged(workspaceId: string, providerId: string) {
       const map = await readDisclosureMap(storage);
-      return Boolean(map[buildDisclosureKey(workspaceId, providerId)]);
+      const cached = map[buildDisclosureKey(workspaceId, providerId)];
+      if (cached) {
+        return true;
+      }
+
+      try {
+        await syncWorkspace(workspaceId);
+        const syncedMap = await readDisclosureMap(storage);
+        return Boolean(syncedMap[buildDisclosureKey(workspaceId, providerId)]);
+      } catch {
+        return false;
+      }
     },
     async read(workspaceId: string, providerId: string) {
       const map = await readDisclosureMap(storage);
-      return map[buildDisclosureKey(workspaceId, providerId)] ?? null;
+      const cached = map[buildDisclosureKey(workspaceId, providerId)];
+      if (cached) {
+        return cached;
+      }
+
+      try {
+        await syncWorkspace(workspaceId);
+        const syncedMap = await readDisclosureMap(storage);
+        return syncedMap[buildDisclosureKey(workspaceId, providerId)] ?? null;
+      } catch {
+        return null;
+      }
     },
   };
 }

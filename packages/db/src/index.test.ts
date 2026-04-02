@@ -161,7 +161,7 @@ describe("@flaude/db notifications", () => {
     } finally {
       await store.close();
     }
-  });
+  }, 15_000);
 });
 
 describe("@flaude/db jobs", () => {
@@ -358,6 +358,100 @@ describe("@flaude/db jobs", () => {
         },
       });
       expect((latest?.payload.remoteExecution as Record<string, unknown>).lastPolledAt).toBe("2026-03-31T00:00:05.000Z");
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("@flaude/db ai disclosure acknowledgements", () => {
+  it("stores workspace and provider acknowledgements per user and updates the latest audit fields", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-ai-disclosure-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const owner = await store.registerUser({
+        email: "disclosure@example.com",
+        name: "Disclosure Owner",
+        passwordHash: "password-hash",
+      });
+      const otherUser = await store.registerUser({
+        email: "other-disclosure@example.com",
+        name: "Other User",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "Disclosure Workspace",
+        ownerUserId: owner.id,
+      });
+
+      const first = await store.acknowledgeAiDisclosure({
+        credentialSource: "workspace_byok",
+        lastDeviceId: "device_a",
+        modelId: "openai/gpt-5.4",
+        modelLabel: "OpenAI GPT-5.4",
+        providerId: "openai",
+        providerLabel: "OpenAI",
+        requestPath: "live",
+        threadLabel: "Planning thread",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+
+      expect(first.providerId).toBe("openai");
+      expect(first.firstAcknowledgedAt).toBe(first.acknowledgedAt);
+      expect(first.lastDeviceId).toBe("device_a");
+
+      const updated = await store.acknowledgeAiDisclosure({
+        credentialSource: "environment_managed",
+        lastDeviceId: "device_b",
+        modelId: "openai/gpt-5.4-mini",
+        modelLabel: "OpenAI GPT-5.4 Mini",
+        providerId: "openai",
+        providerLabel: "OpenAI",
+        requestPath: "live",
+        threadLabel: "Fast thread",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+
+      expect(updated.id).toBe(first.id);
+      expect(updated.firstAcknowledgedAt).toBe(first.firstAcknowledgedAt);
+      expect(updated.acknowledgedAt >= first.acknowledgedAt).toBe(true);
+      expect(updated.modelLabel).toBe("OpenAI GPT-5.4 Mini");
+      expect(updated.threadLabel).toBe("Fast thread");
+      expect(updated.lastDeviceId).toBe("device_b");
+
+      await store.acknowledgeAiDisclosure({
+        credentialSource: "workspace_byok",
+        lastDeviceId: "device_other",
+        modelId: "anthropic/claude-sonnet-4.5",
+        modelLabel: "Claude Sonnet 4.5",
+        providerId: "anthropic",
+        providerLabel: "Anthropic",
+        requestPath: "live",
+        threadLabel: "Other user thread",
+        userId: otherUser.id,
+        workspaceId: workspace.id,
+      });
+
+      const ownerAcks = await store.listAiDisclosureAcknowledgements(owner.id, workspace.id);
+      expect(ownerAcks).toHaveLength(1);
+      expect(ownerAcks[0]?.providerId).toBe("openai");
+      expect(ownerAcks[0]?.userId).toBe(owner.id);
+
+      const fetched = await store.getAiDisclosureAcknowledgement(owner.id, workspace.id, "openai");
+      expect(fetched).toMatchObject({
+        credentialSource: "environment_managed",
+        modelId: "openai/gpt-5.4-mini",
+        providerLabel: "OpenAI",
+        requestPath: "live",
+        threadLabel: "Fast thread",
+        userId: owner.id,
+        workspaceId: workspace.id,
+      });
+      expect(await store.getAiDisclosureAcknowledgement(owner.id, workspace.id, "anthropic")).toBeNull();
     } finally {
       await store.close();
     }

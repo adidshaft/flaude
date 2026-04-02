@@ -688,10 +688,16 @@ export default function ChatScreen() {
     }
 
     if (aiDisclosureTarget && isAiDisclosureRequired(aiDisclosureTarget)) {
-      const disclosureAccepted = await aiDisclosureStore.hasAcknowledged(
-        aiDisclosureTarget.workspaceId,
-        aiDisclosureTarget.providerId,
-      );
+      let disclosureAccepted = false;
+      try {
+        disclosureAccepted = await aiDisclosureStore.hasAcknowledged(
+          aiDisclosureTarget.workspaceId,
+          aiDisclosureTarget.providerId,
+        );
+      } catch (error) {
+        setControlMessage(error instanceof Error ? error.message : "Provider disclosure status could not be confirmed.");
+        return;
+      }
 
       if (!disclosureAccepted) {
         pendingAiDisclosureRef.current = aiDisclosureTarget;

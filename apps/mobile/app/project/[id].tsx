@@ -20,21 +20,22 @@ import {
 } from "../../src/components/primitives";
 import { ProjectScopeCard } from "../../src/components/project-scope-card";
 import { WorkContextCard } from "../../src/components/work-context";
-import { api, createNonce, type RequestError } from "../../src/lib/api";
+import { api, type RequestError } from "../../src/lib/api";
 import { formatRelativeTime } from "../../src/lib/dashboard";
 import { draftStore } from "../../src/lib/drafts";
 import { getProjectArtifactSupport, getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
+import { retryIntentStore } from "../../src/lib/retry-intents";
 import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import {
   addRecentProjectPath,
   buildProjectLocationModel,
+  buildProjectTreeRows,
   filterProjectFiles,
   getProjectActionLabel,
-  buildProjectTreeRows,
+  getProjectFileVisual,
   getProjectPreviewState,
   getProjectQuickAccessPaths,
   getProjectRelatedJobs,
-  getProjectFileVisual,
   normalizeProjectRecentPaths,
   pruneProjectFileDrafts,
   resolveProjectEditorContent,
@@ -459,9 +460,20 @@ export default function ProjectDetailScreen() {
             onPress={() =>
               workspaceId && params.id && artifactSupport.buildSupported
                 ? void (async () => {
+                    const retryScope = `build:${workspaceId}:${params.id}`;
                     setBusyAction("build");
                     try {
-                      const response = await api.build(workspaceId, params.id, createNonce("build"));
+                      const pendingBuild = await retryIntentStore.getOrCreate(
+                        retryScope,
+                        JSON.stringify({
+                          action: "build",
+                          projectId: params.id,
+                          workspaceId,
+                        }),
+                        "build",
+                      );
+                      const response = await api.build(workspaceId, params.id, pendingBuild.key);
+                      await retryIntentStore.clear(retryScope);
                       setStatusMessage("Build queued. Opening terminal so you can follow logs and status.");
                       await Promise.all([
                         queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
@@ -493,9 +505,20 @@ export default function ProjectDetailScreen() {
             onPress={() =>
               workspaceId && params.id && artifactSupport.deploySupported
                 ? void (async () => {
+                    const retryScope = `deploy:${workspaceId}:${params.id}`;
                     setBusyAction("deploy");
                     try {
-                      const response = await api.deploy(workspaceId, params.id, createNonce("deploy"));
+                      const pendingDeploy = await retryIntentStore.getOrCreate(
+                        retryScope,
+                        JSON.stringify({
+                          action: "deploy",
+                          projectId: params.id,
+                          workspaceId,
+                        }),
+                        "deploy",
+                      );
+                      const response = await api.deploy(workspaceId, params.id, pendingDeploy.key);
+                      await retryIntentStore.clear(retryScope);
                       setStatusMessage("Deploy queued. Opening terminal so you can monitor the artifact flow.");
                       await Promise.all([
                         queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),

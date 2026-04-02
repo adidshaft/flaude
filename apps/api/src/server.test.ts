@@ -110,6 +110,274 @@ describe("Flaude API", () => {
     expect(reregisterResponse.statusCode).toBe(200);
   });
 
+  it("serves privacy, terms, and outside-the-app deletion pages from the API host", async () => {
+    const app = await createTestServer();
+
+    const privacyResponse = await app.inject({
+      method: "GET",
+      url: "/privacy",
+    });
+    expect(privacyResponse.statusCode).toBe(200);
+    expect(privacyResponse.headers["content-type"]).toContain("text/html");
+    expect(privacyResponse.body).toContain("Flaude Privacy Policy");
+    expect(privacyResponse.body).toContain("Account Deletion page");
+
+    const termsResponse = await app.inject({
+      method: "GET",
+      url: "/terms",
+    });
+    expect(termsResponse.statusCode).toBe(200);
+    expect(termsResponse.body).toContain("Flaude Terms of Service");
+    expect(termsResponse.body).toContain("outside-the-app route");
+
+    const deletionResponse = await app.inject({
+      method: "GET",
+      url: "/account-deletion",
+    });
+    expect(deletionResponse.statusCode).toBe(200);
+    expect(deletionResponse.body).toContain("You can delete your account in the app from More &gt; Delete account.");
+    expect(deletionResponse.body).toContain("support@flaude.app");
+  });
+
+  it("stores AI disclosure acknowledgements server-side so they restore across devices", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_disclosure_primary",
+        email: "disclosure@example.com",
+        name: "Disclosure Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const initialListResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url: `/v1/workspaces/${registerBody.currentWorkspaceId}/ai-disclosures`,
+    });
+    expect(initialListResponse.statusCode).toBe(200);
+    expect(initialListResponse.json()).toMatchObject({
+      acknowledgements: [],
+    });
+
+    const acknowledgeResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        credentialSource: "workspace_byok",
+        modelId: "openai/gpt-5.4",
+        modelLabel: "OpenAI GPT-5.4",
+        providerId: "openai",
+        providerLabel: "OpenAI",
+        requestPath: "live",
+        threadLabel: "Launch planning",
+      },
+      url: `/v1/workspaces/${registerBody.currentWorkspaceId}/ai-disclosures`,
+    });
+    expect(acknowledgeResponse.statusCode).toBe(200);
+    expect(acknowledgeResponse.json()).toMatchObject({
+      acknowledgement: {
+        credentialSource: "workspace_byok",
+        lastDeviceId: "device_disclosure_primary",
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+        requestPath: "live",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+    });
+
+    const secondDeviceLoginResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_disclosure_secondary",
+        email: "disclosure@example.com",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/login",
+    });
+    expect(secondDeviceLoginResponse.statusCode).toBe(200);
+    const secondDeviceBody = secondDeviceLoginResponse.json() as {
+      tokens: { accessToken: string };
+    };
+
+    const secondDeviceListResponse = await app.inject({
+      headers: authHeader(secondDeviceBody.tokens.accessToken),
+      method: "GET",
+      url: `/v1/workspaces/${registerBody.currentWorkspaceId}/ai-disclosures`,
+    });
+    expect(secondDeviceListResponse.statusCode).toBe(200);
+    expect(secondDeviceListResponse.json()).toMatchObject({
+      acknowledgements: [
+        {
+          credentialSource: "workspace_byok",
+          lastDeviceId: "device_disclosure_primary",
+          modelLabel: "OpenAI GPT-5.4",
+          providerId: "openai",
+          providerLabel: "OpenAI",
+          threadLabel: "Launch planning",
+          workspaceId: registerBody.currentWorkspaceId,
+        },
+      ],
+    });
+
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const auditEventsResponse = await app.inject({
+      headers: authHeaders,
+      method: "GET",
+      url:
+        `/v1/admin/workspaces/${registerBody.currentWorkspaceId}/audit-events` +
+        `?eventType=workspace.ai_disclosure_acknowledged&limit=5`,
+    });
+    expect(auditEventsResponse.statusCode).toBe(200);
+    expect(auditEventsResponse.json()).toMatchObject({
+      auditEvents: [
+        expect.objectContaining({
+          details: expect.objectContaining({
+            credentialSource: "workspace_byok",
+            modelId: "openai/gpt-5.4",
+            providerId: "openai",
+            requestPath: "live",
+          }),
+          entityId: registerBody.currentWorkspaceId,
+          entityType: "workspace",
+          eventType: "workspace.ai_disclosure_acknowledged",
+        }),
+      ],
+    });
+  });
+
+  it("blocks live chat sends until the server-backed AI disclosure is acknowledged", async () => {
+    const app = await createTestServer({
+      providerConfig: {
+        anthropicApiKey: undefined,
+        forceMock: false,
+        googleApiKey: undefined,
+        liveProviderAllowlist: ["openai"],
+        openaiApiKey: undefined,
+      },
+    });
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_live_disclosure_gate",
+        email: "live-disclosure@example.com",
+        name: "Live Disclosure Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+      user: { id: string };
+    };
+
+    const store = (
+      app as unknown as {
+        store: {
+          saveProviderKey: (input: {
+            label: string;
+            providerId: "openai";
+            secretCiphertext: string;
+            secretHint: string;
+            userId: string;
+            workspaceId: string;
+          }) => Promise<void>;
+        };
+      }
+    ).store;
+    await store.saveProviderKey({
+      label: "Workspace OpenAI",
+      providerId: "openai",
+      secretCiphertext: encryptSecret("workspace-openai-key", TEST_JWT_SECRET),
+      secretHint: "***-key",
+      userId: registerBody.user.id,
+      workspaceId: registerBody.currentWorkspaceId,
+    });
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createSessionResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        modelId: "openai/gpt-5.4",
+        providerId: "openai",
+        title: "Disclosure gate",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/chat/sessions",
+    });
+    expect(createSessionResponse.statusCode).toBe(200);
+    const chatSessionId = (createSessionResponse.json() as { chatSession: { id: string } }).chatSession.id;
+
+    const blockedMessageResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-message-disclosure-gate-1",
+      },
+      method: "POST",
+      payload: {
+        content: "Review this launch plan.",
+      },
+      url: `/v1/chat/sessions/${chatSessionId}/messages`,
+    });
+    expect(blockedMessageResponse.statusCode).toBe(409);
+    expect(blockedMessageResponse.json()).toMatchObject({
+      error: {
+        code: "ai_disclosure_required",
+      },
+    });
+
+    const acknowledgeResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        credentialSource: "workspace_byok",
+        modelId: "openai/gpt-5.4",
+        modelLabel: "OpenAI GPT-5.4",
+        providerId: "openai",
+        providerLabel: "OpenAI",
+        requestPath: "live",
+        threadLabel: "Disclosure gate",
+      },
+      url: `/v1/workspaces/${registerBody.currentWorkspaceId}/ai-disclosures`,
+    });
+    expect(acknowledgeResponse.statusCode).toBe(200);
+
+    const allowedMessageResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "chat-message-disclosure-gate-2",
+      },
+      method: "POST",
+      payload: {
+        content: "Review this launch plan.",
+      },
+      url: `/v1/chat/sessions/${chatSessionId}/messages`,
+    });
+    expect(allowedMessageResponse.statusCode).toBe(200);
+  });
+
   it("supports durable terminal session tabs with replayable command state", async () => {
     const app = await createTestServer();
 
@@ -533,6 +801,22 @@ describe("Flaude API", () => {
     expect(createSessionResponse.statusCode).toBe(200);
     const chatSessionId = (createSessionResponse.json() as { chatSession: { id: string } }).chatSession.id;
 
+    const acknowledgeResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        credentialSource: "workspace_byok",
+        modelId: "openai/gpt-5.4",
+        modelLabel: "OpenAI GPT-5.4",
+        providerId: "openai",
+        providerLabel: "OpenAI",
+        requestPath: "live",
+        threadLabel: "BYOK thread",
+      },
+      url: `/v1/workspaces/${registerBody.currentWorkspaceId}/ai-disclosures`,
+    });
+    expect(acknowledgeResponse.statusCode).toBe(200);
+
     const messageResponse = await app.inject({
       headers: {
         ...authHeaders,
@@ -611,6 +895,22 @@ describe("Flaude API", () => {
     });
     expect(createSessionResponse.statusCode).toBe(200);
     const chatSessionId = (createSessionResponse.json() as { chatSession: { id: string } }).chatSession.id;
+
+    const acknowledgeResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        credentialSource: "environment_managed",
+        modelId: "openai/gpt-5.4",
+        modelLabel: "OpenAI GPT-5.4",
+        providerId: "openai",
+        providerLabel: "OpenAI",
+        requestPath: "live",
+        threadLabel: "Managed thread",
+      },
+      url: `/v1/workspaces/${registerBody.currentWorkspaceId}/ai-disclosures`,
+    });
+    expect(acknowledgeResponse.statusCode).toBe(200);
 
     const messageResponse = await app.inject({
       headers: {

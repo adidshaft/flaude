@@ -1379,6 +1379,79 @@ export async function buildServer(configInput?: AppConfig) {
     });
   });
 
+  function escapeHtml(value: string) {
+    return value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  }
+
+  function renderLegalPage(input: {
+    title: string;
+    description: string;
+    body: string[];
+    callout?: { label: string; href: string };
+  }) {
+    const bodyHtml = input.body.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("\n");
+    const calloutHtml = input.callout
+      ? `<p><a href="${escapeHtml(input.callout.href)}">${escapeHtml(input.callout.label)}</a></p>`
+      : "";
+
+    return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(input.title)}</title>
+    <meta name="description" content="${escapeHtml(input.description)}" />
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      body {
+        margin: 0;
+        background: #f5f2eb;
+        color: #201a14;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 40px 20px 56px;
+      }
+      h1 {
+        font-size: 2rem;
+        margin-bottom: 0.5rem;
+      }
+      p {
+        line-height: 1.6;
+      }
+      .card {
+        margin-top: 24px;
+        padding: 20px;
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid rgba(32, 26, 20, 0.1);
+      }
+      a {
+        color: #7b311c;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>${escapeHtml(input.title)}</h1>
+      <p>${escapeHtml(input.description)}</p>
+      <section class="card">
+        ${bodyHtml}
+        ${calloutHtml}
+      </section>
+    </main>
+  </body>
+</html>`;
+  }
+
   app.get("/health", async () => ({
     artifactStore: config.artifactStoreConfig.mode,
     database: getDatabaseHealth(),
@@ -1390,6 +1463,60 @@ export async function buildServer(configInput?: AppConfig) {
     runtimeMode: getRuntimeMode(config.providerConfig),
     worker: config.enableEmbeddedWorker ? "embedded" : "external",
   }));
+
+  app.get("/privacy", async (_request, reply) => {
+    reply.type("text/html; charset=utf-8").send(
+      renderLegalPage({
+        body: [
+          "Flaude is an invited-beta mobile workspace companion. We store account, workspace, session, usage, and execution records needed to operate the product, support invited teams, and investigate failures or policy events.",
+          "Live AI requests send the message and the context needed to answer it to the selected provider. Provider disclosure acknowledgement is recorded per user, workspace, and provider so support and operators can verify what the user accepted.",
+          "Account creation and in-app deletion both exist inside the app. If you need an outside-the-app deletion route for store policy or support reasons, use the Account Deletion page linked below and email support from the address tied to your Flaude account.",
+        ],
+        callout: {
+          href: "/account-deletion",
+          label: "Open the Account Deletion page",
+        },
+        description: "Privacy posture for the Flaude invited beta.",
+        title: "Flaude Privacy Policy",
+      }),
+    );
+  });
+
+  app.get("/terms", async (_request, reply) => {
+    reply.type("text/html; charset=utf-8").send(
+      renderLegalPage({
+        body: [
+          "Flaude is shipping as an invited beta. The mobile app is a workspace companion for chat, constrained CLI work, project files, and narrow build or deploy flows. It is not a general remote desktop or an unrestricted shell.",
+          "Certain capabilities remain gated or operator-assisted, including managed-provider access for approved workspaces, some build or deploy paths, and beta support follow-up. Billing remains outside the app in the current invited-beta posture unless your workspace has been explicitly approved for managed credits.",
+          "If you need to request account deletion without using the app, the Account Deletion page provides the outside-the-app route expected for store review and support handling.",
+        ],
+        callout: {
+          href: "/account-deletion",
+          label: "Read the Account Deletion route",
+        },
+        description: "Terms for the Flaude invited beta.",
+        title: "Flaude Terms of Service",
+      }),
+    );
+  });
+
+  app.get("/account-deletion", async (_request, reply) => {
+    reply.type("text/html; charset=utf-8").send(
+      renderLegalPage({
+        body: [
+          "You can delete your account in the app from More > Delete account. That path permanently removes the account and signs the current device out.",
+          "If you need to initiate deletion outside the app, email support@flaude.app from the address tied to your Flaude account with the subject line 'Flaude account deletion request'. Operators will verify the request and complete deletion manually for the invited-beta workspace.",
+          "This outside-the-app route exists for invited-beta support and store-review posture. Workspace records needed for security, fraud prevention, or legal obligations may be retained only as long as required by those obligations.",
+        ],
+        callout: {
+          href: "mailto:support@flaude.app?subject=Flaude%20account%20deletion%20request",
+          label: "Email support to request deletion",
+        },
+        description: "Outside-the-app account deletion route for Flaude.",
+        title: "Flaude Account Deletion",
+      }),
+    );
+  });
 
   app.get("/v1/admin/workspaces/:id/runtime-posture", async (request) => {
     const workspaceId = String((request.params as { id: string }).id);
@@ -1834,6 +1961,83 @@ export async function buildServer(configInput?: AppConfig) {
     return { ok: true };
   });
 
+  app.get("/v1/workspaces/:id/ai-disclosures", async (request) => {
+    const auth = await authenticate(request);
+    const workspaceId = getRouteParam(request, "id");
+    await requireWorkspace(request, workspaceId);
+
+    return {
+      acknowledgements: await store.listAiDisclosureAcknowledgements(auth.user.id, workspaceId),
+    };
+  });
+
+  app.post("/v1/workspaces/:id/ai-disclosures", async (request) => {
+    const auth = await authenticate(request);
+    const workspaceId = getRouteParam(request, "id");
+    await requireWorkspace(request, workspaceId);
+    const body = parseBody(request.body, {
+      credentialSource: "credentialSource",
+      modelId: "modelId",
+      modelLabel: "modelLabel",
+      providerId: "providerId",
+      providerLabel: "providerLabel",
+      requestPath: "requestPath",
+      threadLabel: "threadLabel",
+    });
+
+    if (!["environment_managed", "workspace_byok", "mock", "unavailable"].includes(String(body.credentialSource))) {
+      throwApiError(
+        request,
+        400,
+        "ai_disclosure_credential_source_invalid",
+        "Disclosure credential source is invalid.",
+      );
+    }
+
+    if (!["disabled", "live", "mock"].includes(String(body.requestPath))) {
+      throwApiError(request, 400, "ai_disclosure_request_path_invalid", "Disclosure request path is invalid.");
+    }
+
+    const acknowledgement = await store.acknowledgeAiDisclosure({
+      credentialSource: String(body.credentialSource) as
+        | "environment_managed"
+        | "workspace_byok"
+        | "mock"
+        | "unavailable",
+      lastDeviceId: auth.session.deviceId,
+      modelId: String(body.modelId),
+      modelLabel: String(body.modelLabel),
+      providerId: String(body.providerId) as ProviderId,
+      providerLabel: String(body.providerLabel),
+      requestPath: String(body.requestPath) as "disabled" | "live" | "mock",
+      threadLabel: String(body.threadLabel),
+      userId: auth.user.id,
+      workspaceId,
+    });
+
+    await appendAuditEvent({
+      auditContext: {
+        requestId: request.id,
+        userId: auth.user.id,
+      },
+      entityId: workspaceId,
+      entityType: "workspace",
+      eventType: "workspace.ai_disclosure_acknowledged",
+      payload: {
+        acknowledgedAt: acknowledgement.acknowledgedAt,
+        credentialSource: acknowledgement.credentialSource,
+        modelId: acknowledgement.modelId,
+        providerId: acknowledgement.providerId,
+        requestPath: acknowledgement.requestPath,
+      },
+      workspaceId,
+    });
+
+    return {
+      acknowledgement,
+    };
+  });
+
   app.get("/v1/jobs", async (request) => {
     await authenticate(request);
     const workspaceId = getQueryParam(request, "workspaceId");
@@ -2094,6 +2298,26 @@ export async function buildServer(configInput?: AppConfig) {
       chatSession.providerId,
       chatSession.modelId,
     );
+    if (chatSession.providerId !== "mock" && readiness.requestPath === "live") {
+      const acknowledgement = await store.getAiDisclosureAcknowledgement(
+        auth.user.id,
+        workspace.id,
+        chatSession.providerId,
+      );
+      if (!acknowledgement) {
+        throwApiError(
+          request,
+          409,
+          "ai_disclosure_required",
+          "Accept the AI provider disclosure before sending live prompts to this provider.",
+          {
+            providerId: chatSession.providerId,
+            requestPath: readiness.requestPath,
+            workspaceId: workspace.id,
+          },
+        );
+      }
+    }
     const body = parseBody(request.body, { content: "content" });
     const content = String(body.content);
 

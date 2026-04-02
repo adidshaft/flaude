@@ -1,4 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("./api", () => ({
+  api: {
+    acknowledgeAiDisclosure: vi.fn(),
+    fetchAiDisclosureAcknowledgements: vi.fn(),
+  },
+}));
+
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: {
+    getItem: vi.fn(),
+    removeItem: vi.fn(),
+    setItem: vi.fn(),
+  },
+}));
+
 import {
   createAiDisclosureStore,
   getAiDisclosureDetail,
@@ -6,6 +22,22 @@ import {
   getAiDisclosureTitle,
   isAiDisclosureRequired,
 } from "./ai-disclosure";
+
+type MockAcknowledgement = {
+  acknowledgedAt: string;
+  credentialSource: "environment_managed" | "workspace_byok" | "mock" | "unavailable";
+  firstAcknowledgedAt: string;
+  id: string;
+  lastDeviceId: string | null;
+  modelId: string;
+  modelLabel: string;
+  providerId: string;
+  providerLabel: string;
+  requestPath: "disabled" | "live" | "mock";
+  threadLabel: string;
+  userId: string;
+  workspaceId: string;
+};
 
 function createMemoryStorage() {
   const values = new Map<string, string>();
@@ -20,6 +52,44 @@ function createMemoryStorage() {
     async setItem(key: string, value: string) {
       values.set(key, value);
     },
+  };
+}
+
+function createApiClient() {
+  const acknowledgements = new Map<string, MockAcknowledgement>();
+
+  return {
+    acknowledge: async (target: {
+      credentialSource: "environment_managed" | "workspace_byok" | "mock" | "unavailable";
+      modelId: string;
+      modelLabel: string;
+      providerId: string;
+      providerLabel: string;
+      requestPath: "disabled" | "live" | "mock";
+      threadLabel: string;
+      workspaceId: string;
+    }) => {
+      const key = `${target.workspaceId}::${target.providerId}`;
+      const next = {
+        acknowledgedAt: "2026-04-02T00:00:00.000Z",
+        credentialSource: target.credentialSource,
+        firstAcknowledgedAt: acknowledgements.get(key)?.firstAcknowledgedAt ?? "2026-04-02T00:00:00.000Z",
+        id: acknowledgements.get(key)?.id ?? `ack_${target.providerId}`,
+        lastDeviceId: "device_1",
+        modelId: target.modelId,
+        modelLabel: target.modelLabel,
+        providerId: target.providerId,
+        providerLabel: target.providerLabel,
+        requestPath: target.requestPath,
+        threadLabel: target.threadLabel,
+        userId: "user_1",
+        workspaceId: target.workspaceId,
+      };
+      acknowledgements.set(key, next);
+      return next;
+    },
+    list: async (workspaceId: string): Promise<MockAcknowledgement[]> =>
+      [...acknowledgements.values()].filter((entry) => entry.workspaceId === workspaceId),
   };
 }
 
@@ -59,7 +129,7 @@ describe("AI disclosure helpers", () => {
   });
 
   it("persists provider acknowledgements by workspace and provider", async () => {
-    const store = createAiDisclosureStore(createMemoryStorage());
+    const store = createAiDisclosureStore(createMemoryStorage(), createApiClient());
     const target = {
       credentialSource: "environment_managed" as const,
       modelId: "anthropic/claude-sonnet-4.5",
@@ -82,6 +152,31 @@ describe("AI disclosure helpers", () => {
       providerLabel: "Anthropic",
       requestPath: "live",
       threadLabel: "Dense QA",
+      workspaceId: "workspace_1",
+    });
+  });
+
+  it("restores server-backed acknowledgements on a fresh local store", async () => {
+    const apiClient = createApiClient();
+    const target = {
+      credentialSource: "workspace_byok" as const,
+      modelId: "openai/gpt-5.4",
+      modelLabel: "OpenAI GPT-5.4",
+      providerId: "openai",
+      providerLabel: "OpenAI",
+      requestPath: "live" as const,
+      threadLabel: "Launch planning",
+      workspaceId: "workspace_1",
+    };
+    const warmStore = createAiDisclosureStore(createMemoryStorage(), apiClient);
+    await warmStore.acknowledge(target);
+
+    const coldStore = createAiDisclosureStore(createMemoryStorage(), apiClient);
+    await expect(coldStore.hasAcknowledged("workspace_1", "openai")).resolves.toBe(true);
+    await expect(coldStore.read("workspace_1", "openai")).resolves.toMatchObject({
+      modelLabel: "OpenAI GPT-5.4",
+      providerLabel: "OpenAI",
+      threadLabel: "Launch planning",
       workspaceId: "workspace_1",
     });
   });

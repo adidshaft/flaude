@@ -392,6 +392,7 @@ describe("rendered mobile verification", () => {
     expect(text).toContain("Create invited account");
     expect(text).toContain("Privacy Policy");
     expect(text).toContain("Terms of Service");
+    expect(text).toContain("Account Deletion");
     expect(text).toContain("Workspace activation");
   });
 

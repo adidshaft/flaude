@@ -72,7 +72,7 @@ export default function SignInScreen() {
   const [pending, setPending] = useState(false);
 
   const visibleSessionNotice = isAuthMessage(sessionNotice) ? sessionNotice : null;
-  const legalLinks = getAuthLegalLinks();
+  const legalLinks = getAuthLegalLinks(apiBaseUrl);
   const authPostureSummary = getAuthPostureSummary(null);
 
   useEffect(() => {
