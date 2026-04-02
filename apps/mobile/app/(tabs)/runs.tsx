@@ -219,7 +219,7 @@ export default function RunsScreen() {
     staleTime: 45_000,
   });
   const healthQuery = useQuery({
-    enabled: screenActive,
+    enabled: screenActive && Boolean(selectedTerminalSessionId || selectedTerminalJobId),
     queryFn: () => api.fetchHealth(),
     queryKey: ["health"],
     retry: false,

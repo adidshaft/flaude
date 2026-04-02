@@ -12,6 +12,24 @@ type MockState = {
   setSessionResolved: ReturnType<typeof vi.fn>;
 };
 
+type RecoveryResponse = {
+  currentWorkspaceId: string | null;
+  session: {
+    sessionId: string;
+  };
+  user: {
+    email: string;
+    id: string;
+    name: string;
+    role: string;
+  };
+  workspaces: Array<{
+    id: string;
+    name: string;
+    status: string;
+  }>;
+};
+
 function createState(overrides: Partial<MockState> = {}) {
   return {
     ...createMockState(),
@@ -102,7 +120,7 @@ describe("reconcileStoredSession", () => {
     expect(state.setSessionResolved).toHaveBeenCalledWith(true);
   });
 
-  it("treats a fetch that cleared auth as a cleared session", async () => {
+  it("skips recovery when a fetch clears auth mid-flight", async () => {
     const state = createState();
 
     await expect(
@@ -116,7 +134,7 @@ describe("reconcileStoredSession", () => {
         getState: () => state,
       }),
     ).resolves.toEqual({
-      status: "cleared",
+      status: "skipped",
     });
 
     expect(state.setSession).not.toHaveBeenCalled();
@@ -140,5 +158,94 @@ describe("reconcileStoredSession", () => {
 
     expect(state.setSession).not.toHaveBeenCalled();
     expect(state.setSessionResolved).toHaveBeenCalledWith(true);
+  });
+
+  it("does not let a stale restore overwrite a newer auth session", async () => {
+    const state = createState();
+    let resolveFirstFetch: ((value: RecoveryResponse) => void) | null = null;
+    const firstFetch = vi.fn(
+      () =>
+        new Promise<RecoveryResponse>((resolve) => {
+          resolveFirstFetch = resolve;
+        }),
+    );
+
+    const firstRestore = reconcileStoredSession({
+      fetchMe: firstFetch,
+      getState: () => state,
+    });
+
+    state.accessToken = "access_new";
+    state.refreshToken = "refresh_new";
+    state.sessionId = "session_new";
+
+    await expect(
+      reconcileStoredSession({
+        fetchMe: async () => ({
+          currentWorkspaceId: "workspace_new",
+          session: {
+            sessionId: "session_new_live",
+          },
+          user: {
+            email: "new@flaude.app",
+            id: "user_new",
+            name: "New User",
+            role: "member",
+          },
+          workspaces: [
+            {
+              id: "workspace_new",
+              name: "New Workspace",
+              status: "active",
+            },
+          ],
+        }),
+        getState: () => state,
+      }),
+    ).resolves.toEqual({
+      status: "ready",
+      workspaceId: "workspace_new",
+    });
+
+    if (!resolveFirstFetch) {
+      throw new Error("Expected the first refresh request to stay in flight.");
+    }
+
+    const completeFirstFetch: (value: RecoveryResponse) => void = resolveFirstFetch;
+    completeFirstFetch({
+      currentWorkspaceId: "workspace_old",
+      session: {
+        sessionId: "session_old",
+      },
+      user: {
+        email: "old@flaude.app",
+        id: "user_old",
+        name: "Old User",
+        role: "member",
+      },
+      workspaces: [
+        {
+          id: "workspace_old",
+          name: "Old Workspace",
+          status: "active",
+        },
+      ],
+    });
+
+    await expect(firstRestore).resolves.toEqual({
+      status: "skipped",
+    });
+
+    expect(state.setSession).toHaveBeenCalledTimes(1);
+    expect(state.setSession).toHaveBeenCalledWith(
+      {
+        accessToken: "access_new",
+        refreshToken: "refresh_new",
+        sessionId: "session_new_live",
+      },
+      expect.objectContaining({
+        currentWorkspaceId: "workspace_new",
+      }),
+    );
   });
 });

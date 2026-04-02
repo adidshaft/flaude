@@ -83,29 +83,43 @@ export default function HomeScreen() {
     () => new Map((overviewQuery.data?.projects ?? []).map((project) => [project.id, project])),
     [overviewQuery.data?.projects],
   );
-  const currentThread =
-    overviewQuery.data?.chatSessions.find(
-      (chatSession) => chatSession.id === workContext.chatSessionId,
-    ) ??
-    snapshot.activeChatSessions[0] ??
-    null;
-  const currentProject =
-    overviewQuery.data?.projects.find((project) => project.id === workContext.projectId) ??
-    (currentThread?.projectId ? (projectsById.get(currentThread.projectId) ?? null) : null) ??
-    snapshot.recentProjects[0]?.project ??
-    null;
+  const currentThread = useMemo(
+    () =>
+      overviewQuery.data?.chatSessions.find(
+        (chatSession) => chatSession.id === workContext.chatSessionId,
+      ) ??
+      snapshot.activeChatSessions[0] ??
+      null,
+    [overviewQuery.data?.chatSessions, snapshot.activeChatSessions, workContext.chatSessionId],
+  );
+  const currentProject = useMemo(
+    () =>
+      overviewQuery.data?.projects.find((project) => project.id === workContext.projectId) ??
+      (currentThread?.projectId ? (projectsById.get(currentThread.projectId) ?? null) : null) ??
+      snapshot.recentProjects[0]?.project ??
+      null,
+    [
+      currentThread?.projectId,
+      overviewQuery.data?.projects,
+      projectsById,
+      snapshot.recentProjects,
+      workContext.projectId,
+    ],
+  );
   const workspaceStatus = overviewQuery.data?.workspace.status ?? "active";
   const workspaceName = overviewQuery.data?.workspace.name ?? "Flaude";
   const accessBanner = getWorkspaceAccessBanner({
     planId: overviewQuery.data?.workspace.planId ?? null,
     status: overviewQuery.data?.workspace.status ?? null,
   });
-  const activeTerminal =
-    snapshot.activeTerminalSessions[0] ?? snapshot.recentTerminalSessions[0] ?? null;
-  const currentTerminal =
-    overviewQuery.data?.terminalSessions.find(
-      (terminalSession) => terminalSession.id === workContext.terminalSessionId,
-    ) ?? activeTerminal;
+  const activeTerminal = snapshot.activeTerminalSessions[0] ?? snapshot.recentTerminalSessions[0] ?? null;
+  const currentTerminal = useMemo(
+    () =>
+      overviewQuery.data?.terminalSessions.find(
+        (terminalSession) => terminalSession.id === workContext.terminalSessionId,
+      ) ?? activeTerminal,
+    [activeTerminal, overviewQuery.data?.terminalSessions, workContext.terminalSessionId],
+  );
   const loadingState = describeCollectionState({
     emptyDetail:
       "Once this workspace has chats, terminal sessions, projects, or alerts, Home will summarize them here.",

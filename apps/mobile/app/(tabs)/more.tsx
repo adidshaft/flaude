@@ -274,13 +274,6 @@ export default function MoreScreen() {
     queryKey: ["me"],
     staleTime: 30_000,
   });
-  const healthQuery = useQuery({
-    enabled: screenActive,
-    queryFn: () => api.fetchHealth(),
-    queryKey: ["health"],
-    retry: false,
-    staleTime: 30_000,
-  });
   const overviewQuery = useQuery({
     enabled: screenActive && Boolean(workspaceId),
     queryFn: () => api.fetchOverview(workspaceId!),
@@ -401,7 +394,6 @@ export default function MoreScreen() {
     () => (meQuery.data?.workspaces ?? []).filter((workspace) => workspace.id !== workspaceId),
     [meQuery.data?.workspaces, workspaceId],
   );
-  const health = healthQuery.data ?? null;
   const providerCatalog = providerCatalogQuery.data?.providers ?? [];
   const providerRolloutSummary = summarizeProviderCatalog(providerCatalog);
   const providerKeys = providerKeysQuery.data?.providerKeys ?? [];
@@ -410,7 +402,7 @@ export default function MoreScreen() {
   const notificationDeliveries = notificationDeliveriesQuery.data ?? null;
   const workspaceDeliveries = notificationDeliveries?.workspaceDeliveries ?? [];
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
-  const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? health?.runtimeMode ?? "mock";
+  const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? runtimePostureQuery.data?.runtimeMode ?? "mock";
   const usageSummary = overviewQuery.data?.usageSummary ?? null;
   const detailedUsage = usageQuery.data ?? null;
   const usageProgress = calculateUsageProgress(detailedUsage?.summary ?? null);
@@ -539,8 +531,8 @@ export default function MoreScreen() {
         currentDeviceDeliveryCount: currentDeviceDeliveries.length,
         currentWorkspaceStatus: currentWorkspace?.status ?? null,
         deviceStatus: effectiveNotificationRegistration.status,
-        executionPostureLabel: getExecutionPostureLabel(health?.execution),
-        executionPostureTone: getExecutionPostureTone(health?.execution),
+        executionPostureLabel: getExecutionPostureLabel(runtimePosture?.execution),
+        executionPostureTone: getExecutionPostureTone(runtimePosture?.execution),
         providerCallableNowCount: providerRolloutSummary.callableNow,
         providerSavedKeyCount: providerKeys.length,
         riskEventCount: riskEvents.length,
@@ -551,7 +543,7 @@ export default function MoreScreen() {
       currentDeviceDeliveries.length,
       currentWorkspace?.status,
       effectiveNotificationRegistration.status,
-      health?.execution,
+      runtimePosture?.execution,
       launcherUnreadCount,
       otherWorkspaces.length,
       providerKeys.length,
@@ -872,7 +864,6 @@ export default function MoreScreen() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["me"] }),
       queryClient.invalidateQueries({ queryKey: ["notificationDevices"] }),
-      queryClient.invalidateQueries({ queryKey: ["health"] }),
     ]);
     router.replace("/(tabs)");
   }
@@ -1924,16 +1915,16 @@ export default function MoreScreen() {
         <Card>
           <Heading level={3}>Runtime posture</Heading>
           <InlineRow>
-            <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
-            <Pill tone={health?.worker === "external" ? "success" : "warning"}>{getWorkerModeLabel(health?.worker)}</Pill>
-            <Pill tone={health?.artifactStore === "gcs" ? "success" : "warning"}>{getArtifactStoreLabel(health?.artifactStore)}</Pill>
+            <Pill tone={getExecutionPostureTone(runtimePosture?.execution)}>{getExecutionPostureLabel(runtimePosture?.execution)}</Pill>
+            <Pill tone={runtimePosture?.worker === "external" ? "success" : "warning"}>{getWorkerModeLabel(runtimePosture?.worker)}</Pill>
+            <Pill tone={runtimePosture?.artifactStore === "gcs" ? "success" : "warning"}>{getArtifactStoreLabel(runtimePosture?.artifactStore)}</Pill>
           </InlineRow>
           <MetricGrid>
-            <MetricCard label="Adapter" tone="primary" value={getExecutionAdapterLabel(health?.execution.adapterKind)} />
-            <MetricCard label="Executor" tone="neutral" value={getExecutionExecutorLabel(health?.execution.executorKind)} />
-            <MetricCard label="Database" tone={health?.database.remote ? "success" : "warning"} value={getDatabaseConnectivityLabel(health?.database)} />
+            <MetricCard label="Adapter" tone="primary" value={getExecutionAdapterLabel(runtimePosture?.execution.adapterKind)} />
+            <MetricCard label="Executor" tone="neutral" value={getExecutionExecutorLabel(runtimePosture?.execution.executorKind)} />
+            <MetricCard label="Database" tone={runtimePosture?.database.remote ? "success" : "warning"} value={getDatabaseConnectivityLabel(runtimePosture?.database)} />
           </MetricGrid>
-          <Muted>{getDatabaseConnectivityDescription(health?.database)}</Muted>
+          <Muted>{getDatabaseConnectivityDescription(runtimePosture?.database)}</Muted>
           {runtimePosture ? (
             <Muted>
               Worker network boundary:{" "}

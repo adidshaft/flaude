@@ -65,39 +65,63 @@ export default function ProjectsScreen() {
     }
   }, [overviewQuery.data?.projects, selectedProjectId, setProjectId, workspaceId]);
 
-  const selectedProject =
-    overviewQuery.data?.projects.find((project) => project.id === selectedProjectId) ??
-    overviewQuery.data?.projects[0] ??
-    null;
-  const accessBanner = getWorkspaceAccessBanner({
-    planId: overviewQuery.data?.workspace.planId ?? null,
-    status: overviewQuery.data?.workspace.status ?? null,
-  });
-  const previewReadyCount = overviewQuery.data?.projects.filter((project) => Boolean(project.previewUrl)).length ?? 0;
-  const buildLikeJobs = (jobsQuery.data?.jobs ?? []).filter((job) => job.type === "build" || job.type === "deploy");
-  const activeProjectJobs = buildLikeJobs.filter(
-    (job) => !["blocked_by_policy", "canceled", "failed", "succeeded", "timed_out"].includes(job.status),
+  const selectedProject = useMemo(
+    () =>
+      overviewQuery.data?.projects.find((project) => project.id === selectedProjectId) ??
+      overviewQuery.data?.projects[0] ??
+      null,
+    [overviewQuery.data?.projects, selectedProjectId],
   );
-  const projectOptions = (overviewQuery.data?.projects ?? []).map((project) => {
-    const relatedJobs = getProjectRelatedJobs(project.id, jobsQuery.data?.jobs ?? []);
-    const previewState = getProjectPreviewState(project, relatedJobs);
-    const projectSummary = getProjectSurfaceSummary(project);
+  const accessBanner = useMemo(
+    () =>
+      getWorkspaceAccessBanner({
+        planId: overviewQuery.data?.workspace.planId ?? null,
+        status: overviewQuery.data?.workspace.status ?? null,
+      }),
+    [overviewQuery.data?.workspace.planId, overviewQuery.data?.workspace.status],
+  );
+  const previewReadyCount = useMemo(
+    () => overviewQuery.data?.projects.filter((project) => Boolean(project.previewUrl)).length ?? 0,
+    [overviewQuery.data?.projects],
+  );
+  const buildLikeJobs = useMemo(
+    () => (jobsQuery.data?.jobs ?? []).filter((job) => job.type === "build" || job.type === "deploy"),
+    [jobsQuery.data?.jobs],
+  );
+  const activeProjectJobs = useMemo(
+    () =>
+      buildLikeJobs.filter(
+        (job) => !["blocked_by_policy", "canceled", "failed", "succeeded", "timed_out"].includes(job.status),
+      ),
+    [buildLikeJobs],
+  );
+  const projectOptions = useMemo(
+    () =>
+      (overviewQuery.data?.projects ?? []).map((project) => {
+        const relatedJobs = getProjectRelatedJobs(project.id, jobsQuery.data?.jobs ?? []);
+        const previewState = getProjectPreviewState(project, relatedJobs);
+        const projectSummary = getProjectSurfaceSummary(project);
 
-    return {
-      detail: previewState.detail,
-      id: project.id,
-      label: projectSummary.typeLabel,
-      labelTone: projectSummary.typeTone,
-      meta: relatedJobs[0] ? `updated ${formatRelativeTime(relatedJobs[0].createdAt)}` : "no recent jobs",
-      title: project.name,
-    } as const;
-  });
+        return {
+          detail: previewState.detail,
+          id: project.id,
+          label: projectSummary.typeLabel,
+          labelTone: projectSummary.typeTone,
+          meta: relatedJobs[0] ? `updated ${formatRelativeTime(relatedJobs[0].createdAt)}` : "no recent jobs",
+          title: project.name,
+        } as const;
+      }),
+    [jobsQuery.data?.jobs, overviewQuery.data?.projects],
+  );
   const listData = overviewQuery.data?.projects ?? [];
   const filteredProjects = useMemo(
     () => filterProjects(listData, projectSearchQuery),
     [listData, projectSearchQuery],
   );
-  const selectedProjectSummary = selectedProject ? getProjectSurfaceSummary(selectedProject) : null;
+  const selectedProjectSummary = useMemo(
+    () => (selectedProject ? getProjectSurfaceSummary(selectedProject) : null),
+    [selectedProject],
+  );
   return (
     <>
       <ScreenList<ApiProjectSummary>

@@ -52,7 +52,16 @@ type SessionRecoveryDependencies = {
   getState?: () => SessionRecoveryState;
 };
 
-let recoveryInFlight: Promise<SessionRecoveryResult> | null = null;
+type RecoveryFlight = {
+  key: string;
+  promise: Promise<SessionRecoveryResult>;
+};
+
+let recoveryInFlight: RecoveryFlight | null = null;
+
+function buildSessionRecoveryKey(state: Pick<SessionRecoveryState, "accessToken" | "refreshToken" | "sessionId">) {
+  return [state.accessToken ?? "", state.refreshToken ?? "", state.sessionId ?? ""].join("::");
+}
 
 function normalizeSessionError(error: unknown) {
   if (error instanceof Error && error.message.trim().length > 0) {
@@ -65,10 +74,6 @@ function normalizeSessionError(error: unknown) {
 export async function reconcileStoredSession(
   dependencies: SessionRecoveryDependencies = {},
 ): Promise<SessionRecoveryResult> {
-  if (recoveryInFlight) {
-    return recoveryInFlight;
-  }
-
   let initialState = dependencies.getState?.() ?? null;
   if (initialState && !initialState.accessToken) {
     initialState.setSessionResolved(true);
@@ -91,6 +96,11 @@ export async function reconcileStoredSession(
     return { status: "skipped" };
   }
 
+  const sessionKey = buildSessionRecoveryKey(initialState);
+  if (recoveryInFlight && recoveryInFlight.key === sessionKey) {
+    return recoveryInFlight.promise;
+  }
+
   let fetchCurrentUser = dependencies.fetchMe;
   if (!fetchCurrentUser) {
     const { api } = await import("./api");
@@ -99,10 +109,16 @@ export async function reconcileStoredSession(
 
   const readState = getState;
 
-  recoveryInFlight = (async () => {
+  let nextPromise: Promise<SessionRecoveryResult> | null = null;
+  nextPromise = (async () => {
     try {
       const response = await fetchCurrentUser();
       const latestState = readState();
+      if (buildSessionRecoveryKey(latestState) !== sessionKey) {
+        latestState.setSessionResolved(true);
+        return { status: "skipped" } as const;
+      }
+
       if (!latestState.accessToken) {
         latestState.setSessionResolved(true);
         return { status: "cleared" } as const;
@@ -133,6 +149,10 @@ export async function reconcileStoredSession(
     } catch (error) {
       const latestState = readState();
       latestState.setSessionResolved(true);
+      if (buildSessionRecoveryKey(latestState) !== sessionKey) {
+        return { status: "skipped" } as const;
+      }
+
       if (!latestState.accessToken) {
         return { status: "cleared" } as const;
       }
@@ -142,9 +162,20 @@ export async function reconcileStoredSession(
         reason: normalizeSessionError(error),
       } as const;
     } finally {
-      recoveryInFlight = null;
+      if (nextPromise && recoveryInFlight?.promise === nextPromise) {
+        recoveryInFlight = null;
+      }
     }
   })();
 
-  return recoveryInFlight;
+  if (!nextPromise) {
+    throw new Error("Session recovery did not start.");
+  }
+
+  recoveryInFlight = {
+    key: sessionKey,
+    promise: nextPromise,
+  };
+
+  return nextPromise;
 }
