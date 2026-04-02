@@ -986,7 +986,7 @@ export default function RunsScreen() {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: tokens.mode === "light" ? "#f4f4f5" : "#000" }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: tokens.mode === "light" ? "#f4f4f5" : tokens.mode === "reader" ? "#F5F0E8" : "#000" }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         {/* Compact 1-line CLI header */}
         <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1094,7 +1094,7 @@ export default function RunsScreen() {
               flexDirection: "row",
               alignItems: "center",
               gap: 6,
-              backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.7)" : "rgba(20,28,45,0.7)",
+              backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.7)" : tokens.mode === "reader" ? "rgba(235,225,205,0.80)" : "rgba(20,28,45,0.7)",
               borderColor: tokens.border,
               borderWidth: 1,
               borderRadius: 18,
@@ -1125,7 +1125,7 @@ export default function RunsScreen() {
             <View style={{
               flexDirection: "row",
               alignItems: "center",
-              backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.9)" : "rgba(30,41,59,0.9)",
+              backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.9)" : tokens.mode === "reader" ? "rgba(250,244,232,0.92)" : "rgba(30,41,59,0.9)",
               borderColor: tokens.border,
               borderWidth: 1,
               borderRadius: 24,
@@ -1178,7 +1178,7 @@ export default function RunsScreen() {
               <View style={{
                 flexDirection: "row",
                 alignItems: "center",
-                backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.85)" : "rgba(30,41,59,0.85)",
+                backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.85)" : tokens.mode === "reader" ? "rgba(250,244,232,0.88)" : "rgba(30,41,59,0.85)",
                 borderColor: tokens.border,
                 borderWidth: 1,
                 borderRadius: 24,
