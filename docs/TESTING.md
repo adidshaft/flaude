@@ -33,7 +33,7 @@ Current automated posture:
 - transcript helpers cover file/action extraction, command extraction, diff detection, result highlights, and plain-prose fallback
 - draft-store helpers cover thread-local model/mode persistence, empty-text draft restores, and project draft sanitization
 - auth helpers cover email/password posture, legal links, and auth-method labeling
-- AI disclosure helpers cover first-use provider gating, workspace/provider-scoped persistence, and provider-aware copy
+- AI disclosure helpers cover first-use provider gating, server-backed workspace/provider acknowledgment restore, and provider-aware copy
 - project-detail helpers cover project-root, selected-path, and command-focus truth without claiming a persistent shell cwd
 - usage helpers cover settled-versus-pending truth, plan posture, and upgrade-path copy
 - billing posture helpers cover operator-gated beta, managed-credit posture, and the no-self-serve path in mobile copy
@@ -45,14 +45,16 @@ Current automated posture:
 - the mobile test harness now uses a shared Expo vector-icons stub so shared component tests can import the primitives layer without the package-resolution crash
 - current rendered assertions follow the live UI copy: compact compose checks the visible model, mode, and `Full` chip; the CLI workbench checks the selected running tab and empty-output prompt; the sidebar test covers idle and archived counts
 - API coverage now includes login/register, session refresh, and in-app account deletion
+- API coverage now includes server-backed AI disclosure acknowledgment and cross-device disclosure restore
 - session-recovery helpers now cover startup resolve, successful revalidation, auth-clear fallback, and network-degraded fallback
 - realtime helpers now cover structured error envelopes, auth-error detection, and refresh-versus-clear recovery decisions
 - runtime helpers now cover compacted-history summaries that preserve recent omitted context without resending the whole thread
 - API coverage now includes duplicate chat-session creation replay on the same idempotency key
+- mobile retry-intent coverage now includes persisted key reuse for CLI suggestion, terminal session creation, command submission, build, and deploy scopes
 
 ## Current Coverage
 
-The repository already covers important truth models. The remaining gaps are now more about physical-device evidence and a few deeper retry paths than about basic launch-truth contradictions.
+The repository already covers important truth models. The remaining gaps are now more about executing the real-device matrix than about missing launch-truth contracts in code.
 
 ### Current backend and mobile coverage
 
@@ -114,19 +116,35 @@ The repository already covers important truth models. The remaining gaps are now
 
 ### Gaps for this cycle
 
-- physical-device validation beyond the rendered mobile tree harness
-- real-phone validation for denser transcript and heavy-workspace scanning beyond the rendered harness
-- support flow checks against actual device mail clients and share sheets
-- older Chat and notification wording that still reflects earlier beta-era terminology outside the touched RC surfaces
+- physical-device validation still needs to be executed beyond the rendered mobile tree harness using [docs/REAL_DEVICE_VALIDATION.md](/Users/amanpandey/projects/flaude/docs/REAL_DEVICE_VALIDATION.md)
+- support flow checks still need to be run against actual device mail clients and share sheets
+- older Chat and notification wording still needs broader cleanup outside the touched invited-beta surfaces
 
 ### RC closure gaps to keep visible
 
-- screen-level evidence is materially stronger, but it still comes from a tree-render harness rather than real-device certification
+- screen-level evidence is materially stronger, but it still needs manual real-device execution before store submission
 - access-state labels must stay aligned across More, Usage, Chat, and shell-level empty states
 - the repo should not imply broad device certification from simulator-only passes
 - operator-gated beta posture should stay explicit in every user-facing rollout note
 - docs changes alone do not close the QA gap; they only make the gap harder to misread
 - compacted context should stay truthful about what was summarized versus what remained in the active prompt window
+
+## Real-Device Matrix
+
+Run this matrix on at least one current iPhone and one current Android device before store submission. Record the device model, OS version, app build, date, and pass/fail notes for each flow, then copy the evidence into [docs/REAL_DEVICE_VALIDATION.md](/Users/amanpandey/projects/flaude/docs/REAL_DEVICE_VALIDATION.md).
+
+- Sign-in: verify invited email/password sign-in, legal links, and account-deletion link rendering.
+- Chat: verify first live-provider disclosure, acknowledgment restore after sign-out/sign-in, reconnect after backgrounding, and long-thread scrolling.
+- CLI: verify session restore, command retry after a transient network drop, post-spawn input, and tab switching under multiple sessions.
+- Projects: verify file draft restore, build trigger, deploy trigger, and preview/download handoff.
+- More: verify sign-out, in-app account deletion confirmation, support share/mail fallback, and provider-disclosure review state.
+- Usage: verify settled versus pending labels, billing posture copy, and no in-app purchase implication.
+
+Evidence expectations:
+
+- Capture one screenshot per surface for the latest build.
+- Capture one short screen recording for Chat reconnect and CLI restore.
+- Save any device-only failure with the request id or visible job id so operators can trace it.
 
 ### Required tests for phases 96 through 105
 

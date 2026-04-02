@@ -22,7 +22,7 @@ Status date: 2026-04-02.
 
 - The API remains the source of truth for idempotency and replay.
 - First-turn chat submit now reuses the same session-create and message-send keys across an ambiguous retry, which prevents duplicate threads under lag or partial failure.
-- Terminal, build, and deploy flows still rely on per-attempt mobile keys plus server-side idempotency support; they are safer than before, but not yet fully intent-persistent across every ambiguous retry path.
+- Terminal session creation, terminal command submission, terminal post-spawn input, build, and deploy now reuse persisted mobile retry intents so ambiguous retries recover the original user action more consistently.
 
 ## Context Windowing
 
@@ -39,4 +39,4 @@ Status date: 2026-04-02.
 
 - No PTY recovery model exists because the product does not promise PTY semantics.
 - No offline mutation queue exists yet; recovery remains request/response plus idempotency rather than a full outbox model.
-- AI disclosure acknowledgment is still device-local.
+- AI disclosure acknowledgment is server-backed per user, workspace, and provider, but it is still not a broader legal-consent ledger.

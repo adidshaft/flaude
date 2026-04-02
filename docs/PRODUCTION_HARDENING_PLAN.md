@@ -20,8 +20,8 @@ This cycle is not a redesign. The highest-value work is making the existing prod
 ## Still Beta-Shaped
 
 - `More` remains denser than the other core surfaces
-- AI disclosure persistence is still device-local
-- CLI/build/deploy retries still rely on server idempotency more than persisted mobile intent
+- AI disclosure is server-backed now, but it is still not a broader legal-consent ledger
+- CLI/build/deploy retries now reuse persisted mobile intent keys, but they still are not a full offline mutation queue
 - physical-device evidence is lighter than rendered and helper coverage
 
 ## This Cycle's Priority Order

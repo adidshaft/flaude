@@ -30,9 +30,9 @@ The Gemini-driven mobile overhaul improved density, focus, and thread-local cont
 
 - `More` remains denser and more operator-heavy than the core work surfaces
 - physical-device evidence still trails rendered and helper coverage
-- AI disclosure persistence is device-local, not server-audited
+- AI disclosure is now server-backed, but real-device execution evidence still needs to catch up
 - some older helper copy still repeats product truth instead of helping action choice
-- CLI/build/deploy retries still depend on server idempotency more than fully persisted mobile intent
+- build/deploy and CLI retries are now more intent-persistent on mobile, but still not a full offline outbox model
 
 ## Surface Audit
 
@@ -147,5 +147,5 @@ Remove when safe:
 Defer:
 
 - broader device certification
-- server-audited AI disclosure tracking
+- a broader legal-consent ledger beyond the current server-backed AI disclosure acknowledgment
 - any posture that implies PTY, deploy-anything, or in-app billing maturity

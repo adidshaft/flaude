@@ -145,7 +145,7 @@ Missing:
 
 Misleading:
 
-- disclosure persistence is currently device-local, not server-audited, so docs and operators should not overstate it as cross-device consent tracking
+- disclosure persistence is now server-backed, but docs and operators should still avoid describing it as a broader legal-consent ledger
 
 ### CLI
 
@@ -287,7 +287,6 @@ The code path is now materially closer to a truthful launch candidate:
 It is still not ready to describe as consumer-store ready or public self-serve because:
 
 - the external legal pages still need final production publication at the configured URLs
-- disclosure persistence is device-local rather than server-audited
 - real-phone validation remains lighter than the current rendered harness
 - `More` still carries too much control-center density for a calm consumer-facing surface
 
@@ -295,7 +294,7 @@ It is still not ready to describe as consumer-store ready or public self-serve b
 
 - publish the Privacy Policy and Account Deletion pages at the configured external URLs
 - keep the billing posture on the operator-managed companion path unless a full in-app purchase program is deliberately added later
-- keep the current disclosure model documented as device-local acknowledgment
+- keep the current disclosure model documented as a server-backed acknowledgment record rather than a broader consent ledger
 - continue trimming `More` density before any broader rollout
 
 Missing:
@@ -339,7 +338,7 @@ Main blockers:
 - mobile sign-in must stay email/password only and not drift back toward social-login wording
 - published privacy-policy and terms pages still need to be deployed at their external URLs
 - the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
-- AI disclosure remains device-local acknowledgment rather than a server-audited consent record
+- AI disclosure is server-backed now, but it still should not be described as a broader legal-consent record
 - More remains too operator-dense for a clean beta launch surface
 
 Launch-ready for consumer store posture:

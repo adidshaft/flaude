@@ -14,6 +14,8 @@ Flaude now reads like a dependable invited-beta mobile workspace, not a broad co
 - removed the extra chat-history count query from the hot send path
 - reduced noisy API auth logging in test and launch-safe environments
 - added an explicit Account Deletion route to the auth legal links and repo-owned privacy-policy source
+- moved AI disclosure acknowledgment from device-local-only storage to a server-backed per-user workspace/provider record, while keeping a local cache for restore
+- extended persisted retry intents to build, deploy, and post-spawn CLI input so ambiguous retries reuse the original user intent more consistently
 - added tests for richer compacted-history summaries and realtime auth-recovery decisions
 - refreshed the production-hardening plan, decision register, launch audit, context model, reliability model, and operator runbook
 
@@ -23,15 +25,15 @@ Flaude now reads like a dependable invited-beta mobile workspace, not a broad co
 - refreshable realtime failures now recover intentionally instead of logging the user out too early
 - duplicate first-turn chat threads are much less likely under lag or retry pressure
 - chat preserves more nearby thread continuity with less context waste and less backend work
+- first-use provider disclosure now survives device changes and account restore instead of relying on one handset's local storage alone
+- project and terminal actions now behave more like chat under ambiguous retries because the mobile client reuses persisted intent keys
 - operator and product constraints are easier to audit from docs without reverse-engineering the code
 
 ## Still Explicitly Not Done
 
 - published legal pages still need to be deployed at the configured external URLs
 - the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
-- AI disclosure acknowledgment is still device-local rather than server-audited
-- physical-device validation is still lighter than rendered and helper coverage
-- CLI, build, and deploy retries still use per-attempt keys rather than persisted retry intents across every ambiguous failure
+- physical-device validation still needs actual execution against the explicit manual matrix in `docs/TESTING.md`
 
 ## Current Launch/Posture View
 

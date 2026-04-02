@@ -56,5 +56,4 @@ The product shape is right, the auth decision is now narrower and truthful, and 
 
 - published Privacy Policy and Terms pages still need to be deployed at the configured external URLs
 - the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
-- AI disclosure persistence remains device-local rather than server-audited
-- real-phone validation remains lighter than the rendered harness and helper coverage
+- real-phone validation still needs to be executed against the explicit manual matrix in `docs/TESTING.md`

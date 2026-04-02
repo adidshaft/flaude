@@ -42,7 +42,8 @@ For Flaude, user prompts, attached context, and project-related text can be sent
 
 ## Data model direction
 
-- the current implementation stores consent locally per device in AsyncStorage, keyed by workspace and provider
+- the current implementation stores the accepted disclosure server-side per user, workspace, and provider
+- the mobile client still caches the accepted state locally so restore and reconnect flows do not need to rediscover it from scratch
 - the `More` surface exposes a compact review state for providers that still need first-use disclosure acceptance
-- this is not yet a server-audited consent ledger, so docs and operators should describe it as device-local acknowledgment
+- this is a server-backed acknowledgment record, not a broader legal-consent ledger
 - if provider posture changes materially, the app may need to request refreshed consent
