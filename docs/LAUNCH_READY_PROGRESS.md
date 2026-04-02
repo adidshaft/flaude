@@ -19,9 +19,9 @@ Current status: the repo now presents a launch-shaped invited-beta product with 
 
 - published legal pages still need to be deployed at the configured external URLs
 - the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
-- AI disclosure persistence remains device-local rather than server-audited
+- AI disclosure persistence is now server-backed per user, workspace, and provider, but it still is not a broader legal-consent ledger
 - `More` is still denser than the rest of the app and should keep being trimmed before any broader rollout
-- real-phone validation remains lighter than the rendered and helper-based verification already in repo
+- real-phone validation still needs to be executed against the explicit manual matrix in `docs/TESTING.md`
 
 ## Assessment
 

@@ -118,8 +118,8 @@ Remaining blockers:
 
 - published legal pages still need to be deployed at the configured external URLs
 - the outside-the-app deletion route now has repo-owned config and copy behind it, but still needs production publication
-- disclosure persistence is device-local rather than server-audited
-- real-phone validation remains lighter than the rendered harness
+- disclosure persistence is now server-backed, with a local restore cache retained for calmer reconnects
+- real-phone validation still needs to be executed against the explicit manual matrix in `docs/TESTING.md`
 
 ## Current assessment
 

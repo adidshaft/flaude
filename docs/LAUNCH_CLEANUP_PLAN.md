@@ -42,7 +42,7 @@ Finish Flaude as a truthful invited-beta launch candidate by verifying the integ
 
 - keep the first live provider send blocked behind explicit disclosure
 - keep the disclosure review state visible later in-product
-- document that persistence is currently device-local, not server-audited
+- document that persistence is server-backed per user, workspace, and provider, with a local cache for restore
 
 ### 5. Billing posture cleanup
 
