@@ -14,6 +14,8 @@ type ChatDraft = {
 
 type RunDraft = {
   command: string;
+  inputMode?: "command" | "intent";
+  intent?: string;
   selectedProjectId: string | null;
 };
 
@@ -203,7 +205,12 @@ export function createDraftStore(storage: DraftStorage = AsyncStorage) {
       for (const key of candidateKeys) {
         const draft = await readDraft<RunDraft>(storage, key);
         if (draft) {
-          return draft;
+          return {
+            command: typeof draft.command === "string" ? draft.command : "",
+            ...(draft.inputMode === "intent" ? { inputMode: "intent" as const } : {}),
+            ...(typeof draft.intent === "string" && draft.intent.length > 0 ? { intent: draft.intent } : {}),
+            selectedProjectId: draft.selectedProjectId ?? null,
+          } satisfies RunDraft;
         }
       }
 
@@ -221,8 +228,14 @@ export function createDraftStore(storage: DraftStorage = AsyncStorage) {
     },
     async saveRunDraft(workspaceId: string, draft: RunDraft, scope: RunDraftScope = {}) {
       const hasCommand = draft.command.trim().length > 0;
+      const hasIntent = (draft.intent?.trim().length ?? 0) > 0;
       const hasProject = Boolean(draft.selectedProjectId);
-      await writeDraft(storage, createRunDraftKey(workspaceId, scope), hasCommand || hasProject ? draft : null);
+      const hasIntentMode = draft.inputMode === "intent";
+      await writeDraft(
+        storage,
+        createRunDraftKey(workspaceId, scope),
+        hasCommand || hasIntent || hasProject || hasIntentMode ? draft : null,
+      );
     },
     async saveProjectDraft(workspaceId: string, projectId: string, draft: ProjectDraft | null) {
       await writeDraft(

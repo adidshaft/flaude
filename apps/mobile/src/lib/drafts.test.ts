@@ -173,6 +173,36 @@ describe("draft storage helpers", () => {
     });
   });
 
+  it("persists natural-language run drafts without breaking older command drafts", async () => {
+    const drafts = createDraftStore(createMemoryStorage());
+
+    await drafts.saveRunDraft(
+      "ws_10",
+      {
+        command: "ls",
+        inputMode: "intent",
+        intent: "list the files in this folder",
+        selectedProjectId: "project_1",
+      },
+      {
+        projectId: "project_1",
+        terminalSessionId: "terminal_1",
+      },
+    );
+
+    await expect(
+      drafts.readRunDraft("ws_10", {
+        projectId: "project_1",
+        terminalSessionId: "terminal_1",
+      }),
+    ).resolves.toEqual({
+      command: "ls",
+      inputMode: "intent",
+      intent: "list the files in this folder",
+      selectedProjectId: "project_1",
+    });
+  });
+
   it("persists project drafts by workspace and project", async () => {
     const drafts = createDraftStore(createMemoryStorage());
 

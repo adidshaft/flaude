@@ -760,16 +760,6 @@ export default function ChatScreen() {
             </Text>
           </View>
 
-          <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}>
-            <Pressable onPress={openLinkedTerminal} hitSlop={12}>
-              <Feather name="terminal" size={17} color={tokens.textMuted} />
-            </Pressable>
-            {selectedProject && (
-              <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} hitSlop={12}>
-                <Feather name="folder" size={17} color={tokens.textMuted} />
-              </Pressable>
-            )}
-          </View>
         </View>
 
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">

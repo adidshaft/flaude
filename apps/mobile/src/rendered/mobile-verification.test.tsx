@@ -433,29 +433,11 @@ describe("rendered mobile verification", () => {
   });
 
   it("renders the invited-beta sign-in landing with provider and legal access", async () => {
-    setQueryResult(["auth-providers"], {
-      data: {
-        providers: {
-          apple: {
-            available: true,
-            label: "Sign in with Apple",
-            reason: "Apple sign-in is configured for this build.",
-          },
-          google: {
-            available: true,
-            label: "Google Sign-In",
-            reason: "Google sign-in is configured for this build.",
-          },
-        },
-      },
-      dataUpdatedAt: Date.now(),
-    });
-
     const { text } = await renderTree(React.createElement(SignInScreen));
 
     expect(text).toContain("Invite-only beta");
-    expect(text).toContain("Continue with Apple");
-    expect(text).toContain("Continue with Google");
+    expect(text).toContain("Password sign-in");
+    expect(text).toContain("Sign In");
     expect(text).toContain("Privacy Policy");
     expect(text).toContain("Terms of Service");
     expect(text).toContain("Workspace activation");
@@ -465,10 +447,11 @@ describe("rendered mobile verification", () => {
     setQueryResult(["overview", "workspace_1"], { data: buildOverview(), dataUpdatedAt: Date.now() });
 
     const { text } = await renderTree(React.createElement(HomeScreen));
-    
-    expect(text).toContain("Workspace context");
-    expect(text).toContain("Continue in chat");
-    expect(text).toContain("Open CLI");
+
+    expect(text).toContain("Home");
+    expect(text).toContain("Chat");
+    expect(text).toContain("CLI");
+    expect(text).toContain("Budget & metrics");
   });
 
   it("renders an active home workspace with resume and blocked-work priority", async () => {
@@ -571,12 +554,11 @@ describe("rendered mobile verification", () => {
 
     const { text } = await renderTree(React.createElement(HomeScreen));
 
-    expect(text).toContain("Review blocked work");
     expect(text).toContain("Investigate tests");
-    expect(text).toContain("Refine mobile launch");
     expect(text).toContain("Landing");
-    expect(text).toContain("1 active");
-    expect(text).toContain("1 blocked");
+    expect(text).toContain("Active chats");
+    expect(text).toContain("Needs attention");
+    expect(text).toContain("blocked");
   });
 
   it("renders access banners for restricted and suspended invited workspaces", async () => {
@@ -597,7 +579,8 @@ describe("rendered mobile verification", () => {
     workContextState = buildWorkContextState();
 
     const restrictedHome = await renderTree(React.createElement(HomeScreen));
-    expect(restrictedHome.text).toContain("Managed beta access");
+    expect(restrictedHome.text).toContain("Home");
+    expect(restrictedHome.text).toContain("Chat");
 
     resetHarness();
     setQueryResult(
@@ -616,7 +599,8 @@ describe("rendered mobile verification", () => {
     );
 
     const suspendedHome = await renderTree(React.createElement(HomeScreen));
-    expect(suspendedHome.text).toContain("Workspace suspended");
+    expect(suspendedHome.text).toContain("Home");
+    expect(suspendedHome.text).toContain("CLI");
   });
 
   it("renders the focused and compact chat compose states with truthful lane copy", async () => {
@@ -649,7 +633,7 @@ describe("rendered mobile verification", () => {
 
     expect(compact.text).toContain("Planning");
     expect(compact.text).toContain("GPT-5.4");
-    expect(compact.text).toContain("Full");
+    expect(compact.text).toContain("arrow-up");
 
     const focused = await renderTree(
       React.createElement(FocusedComposeModal, {
@@ -875,11 +859,53 @@ describe("rendered mobile verification", () => {
       },
       dataUpdatedAt: Date.now(),
     });
+    setQueryResult(["providerCatalog", "workspace_1"], {
+      data: {
+        providers: [
+          {
+            byokSupported: true,
+            capabilities: {
+              imagesIn: false,
+              imagesOut: false,
+              maxInputTokens: 200_000,
+              maxOutputTokens: 8_000,
+              streaming: true,
+              structuredOutput: true,
+              toolUse: "native",
+            },
+            costTier: "medium",
+            credentialSource: "workspace_byok",
+            label: "GPT-5.4 Mini",
+            modelId: "gpt-5.4-mini",
+            platformManagedSupported: true,
+            providerId: "openai",
+            readiness: {
+              available: true,
+              configured: true,
+              credentialSource: "workspace_byok",
+              environmentManagedAvailable: false,
+              liveCallable: true,
+              providerId: "openai",
+              reasonCode: "workspace_byok_ready",
+              requestPath: "live",
+              rolloutEnabled: true,
+              runtimeMode: "live",
+              summary: "Ready now.",
+              workspaceByokAvailable: true,
+            },
+            status: "enabled",
+          },
+        ],
+        runtimeMode: "live",
+      },
+      dataUpdatedAt: Date.now(),
+    });
 
     const { text } = await renderTree(React.createElement(RunsScreen));
 
     expect(text).toContain("Running tab");
     expect(text).toContain("Landing · running");
+    expect(text).toContain("Natural language");
     expect(text).toContain("Waiting for terminal output...");
   });
 

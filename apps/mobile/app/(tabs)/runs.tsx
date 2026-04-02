@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -27,6 +27,24 @@ import {
 } from "../../src/components/primitives";
 import { ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
 import { api, createNonce, type ApiTerminalSession } from "../../src/lib/api";
+import {
+  aiDisclosureStore,
+  getAiDisclosureDetail,
+  getAiDisclosurePills,
+  getAiDisclosureTitle,
+  isAiDisclosureRequired,
+  type AiDisclosureTarget,
+} from "../../src/lib/ai-disclosure";
+import {
+  buildCliCommandSuggestionPrompt,
+  getCliComposerHelperText,
+  getCliComposerPlaceholder,
+  getCliComposerPrefix,
+  isCliSuggestionJobActive,
+  parseCliCommandSuggestion,
+  selectNaturalLanguageProvider,
+  type CliComposerMode,
+} from "../../src/lib/cli-intents";
 import { buildCliSessionGroups, buildRecentCommandSuggestions } from "../../src/lib/cli-workbench";
 import { formatCompactNumber, formatRelativeTime, getJobStatusTone } from "../../src/lib/dashboard";
 import { draftStore } from "../../src/lib/drafts";
@@ -52,6 +70,7 @@ import {
   summarizeJobEvent,
 } from "../../src/lib/jobs";
 import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
+import { getProviderDisplayName } from "../../src/lib/provider-readiness";
 import { getActiveJobRefetchInterval, getJobsListRefetchInterval } from "../../src/lib/query-policy";
 import { useRealtimeSubscription } from "../../src/lib/realtime";
 import { useScreenActive } from "../../src/lib/use-screen-active";
@@ -151,8 +170,11 @@ export default function RunsScreen() {
   const setOpenTerminalSessionIds = useWorkContextStore((state) => state.setOpenTerminalSessionIds);
 
   const [command, setCommand] = useState(defaultRunCommand);
+  const [composerMode, setComposerMode] = useState<CliComposerMode>("command");
   const [composerRestored, setComposerRestored] = useState(false);
+  const [intentDraft, setIntentDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [suggestingCommand, setSuggestingCommand] = useState(false);
   const [stdinDraft, setStdinDraft] = useState("");
   const [sendingInput, setSendingInput] = useState(false);
   const [canceling, setCanceling] = useState(false);
@@ -163,8 +185,12 @@ export default function RunsScreen() {
   const [showProjectSelector, setShowProjectSelector] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
   const [showRenameSession, setShowRenameSession] = useState(false);
+  const [showAiDisclosure, setShowAiDisclosure] = useState(false);
   const [sessionTitleDraft, setSessionTitleDraft] = useState("");
+  const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [commandHelperSessionId, setCommandHelperSessionId] = useState<string | null>(null);
+  const pendingAiDisclosureRef = useRef<AiDisclosureTarget | null>(null);
   const selectedProjectId = workContext.projectId;
   const selectedTerminalJobId = workContext.terminalJobId;
   const selectedTerminalSessionId = workContext.terminalSessionId;
@@ -184,6 +210,12 @@ export default function RunsScreen() {
       const data = query.state.data as { jobs?: { status: string }[] } | undefined;
       return getJobsListRefetchInterval(screenActive, data?.jobs);
     },
+  });
+  const providerCatalogQuery = useQuery({
+    enabled: screenActive && Boolean(workspaceId),
+    queryFn: () => api.fetchProviderCatalog(workspaceId),
+    queryKey: ["providerCatalog", workspaceId],
+    staleTime: 45_000,
   });
   const healthQuery = useQuery({
     enabled: screenActive,
@@ -406,6 +438,8 @@ export default function RunsScreen() {
           return;
         }
         setCommand(storedDraft?.command?.trim() ? storedDraft.command : defaultRunCommand);
+        setComposerMode(storedDraft?.inputMode === "intent" ? "intent" : "command");
+        setIntentDraft(storedDraft?.intent ?? "");
         if (!selectedProjectId && storedDraft?.selectedProjectId) {
           setProjectId(workspaceId, storedDraft.selectedProjectId);
         }
@@ -427,6 +461,8 @@ export default function RunsScreen() {
         workspaceId,
         {
           command,
+          inputMode: composerMode,
+          intent: intentDraft,
           selectedProjectId,
         },
         {
@@ -439,7 +475,7 @@ export default function RunsScreen() {
     return () => {
       clearTimeout(timeout);
     };
-  }, [command, composerRestored, selectedProjectId, selectedTerminalSessionId, workspaceId]);
+  }, [command, composerMode, composerRestored, intentDraft, selectedProjectId, selectedTerminalSessionId, workspaceId]);
 
   useEffect(() => {
     setSessionTitleDraft(selectedTerminalSession?.title ?? "");
@@ -454,6 +490,41 @@ export default function RunsScreen() {
       ? overviewQuery.data?.projects.find((project) => project.id === selectedTerminalSession.projectId) ?? null
       : selectedProject;
   const sessionProjectSummary = sessionProject ? getProjectSurfaceSummary(sessionProject) : null;
+  const naturalLanguageProvider = useMemo(
+    () => selectNaturalLanguageProvider(providerCatalogQuery.data?.providers),
+    [providerCatalogQuery.data?.providers],
+  );
+  const naturalLanguageDisclosureTarget = useMemo<AiDisclosureTarget | null>(() => {
+    if (!workspaceId || !naturalLanguageProvider) {
+      return null;
+    }
+
+    return {
+      credentialSource: naturalLanguageProvider.credentialSource,
+      modelId: naturalLanguageProvider.modelId,
+      modelLabel: naturalLanguageProvider.label,
+      providerId: naturalLanguageProvider.providerId,
+      providerLabel: getProviderDisplayName(naturalLanguageProvider.providerId),
+      requestPath: naturalLanguageProvider.readiness.requestPath,
+      threadLabel: selectedTerminalSession?.title ?? sessionProject?.name ?? "this CLI tab",
+      workspaceId,
+    };
+  }, [naturalLanguageProvider, selectedTerminalSession?.title, sessionProject?.name, workspaceId]);
+  const activeAiDisclosureTarget = pendingAiDisclosureRef.current ?? naturalLanguageDisclosureTarget;
+  const commandHelperTitle = sessionProject ? `${sessionProject.name} CLI helper` : "CLI helper";
+  const helperProjectId = sessionProject?.id ?? selectedProjectId ?? null;
+  const existingCommandHelperSession = useMemo(
+    () =>
+      overviewQuery.data?.chatSessions.find(
+        (chatSession) =>
+          chatSession.title === commandHelperTitle &&
+          chatSession.projectId === helperProjectId &&
+          (!naturalLanguageProvider ||
+            (chatSession.providerId === naturalLanguageProvider.providerId &&
+              chatSession.modelId === naturalLanguageProvider.modelId)),
+      ) ?? null,
+    [commandHelperTitle, helperProjectId, naturalLanguageProvider, overviewQuery.data?.chatSessions],
+  );
   const sessionJobs = terminalSessionDetailQuery.data?.jobs ?? [];
   const activeJob =
     terminalSessionDetailQuery.data?.currentJob ??
@@ -524,12 +595,20 @@ export default function RunsScreen() {
   const selectedRunNextAction = activeJob
     ? getJobNextAction(activeJob)
     : selectedTerminalSession
-      ? "Send a short command, reopen a recent tab, or jump to chat when you want natural-language help."
+      ? "Run a direct command, or use natural language mode to draft one before you execute it."
       : "Create a tab first so commands, output, and recovery stay grouped together.";
   const recentCommandSuggestions = useMemo(
     () => buildRecentCommandSuggestions(historyJobs),
     [historyJobs],
   );
+  const composerValue = composerMode === "intent" ? intentDraft : command;
+  const composerDisabled =
+    !workspaceId ||
+    !composerRestored ||
+    submitting ||
+    suggestingCommand ||
+    !composerValue.trim();
+  const composerHelperText = getCliComposerHelperText(composerMode, naturalLanguageProvider);
 
   async function refreshTerminalState() {
     if (!workspaceId) {
@@ -546,6 +625,154 @@ export default function RunsScreen() {
         ? queryClient.invalidateQueries({ queryKey: ["terminal-session-events", selectedTerminalSessionId] })
         : Promise.resolve(),
     ]);
+  }
+
+  async function ensureCommandHelperSession() {
+    if (commandHelperSessionId) {
+      return commandHelperSessionId;
+    }
+
+    if (existingCommandHelperSession) {
+      setCommandHelperSessionId(existingCommandHelperSession.id);
+      return existingCommandHelperSession.id;
+    }
+
+    if (!workspaceId || !naturalLanguageProvider) {
+      return null;
+    }
+
+    const created = await api.createChatSession(workspaceId, {
+      conversationMode: "fast",
+      modelId: naturalLanguageProvider.modelId,
+      projectId: helperProjectId,
+      providerId: naturalLanguageProvider.providerId,
+      title: commandHelperTitle,
+    });
+    setCommandHelperSessionId(created.chatSession.id);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
+    ]);
+    return created.chatSession.id;
+  }
+
+  async function waitForSuggestionJob(jobId: string) {
+    const timeoutAt = Date.now() + 25_000;
+
+    while (Date.now() < timeoutAt) {
+      const response = await api.fetchJob(jobId);
+      if (!isCliSuggestionJobActive(response.job)) {
+        return response.job;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+    }
+
+    throw new Error("Command suggestion is still running. Try again in a moment.");
+  }
+
+  async function requestCommandSuggestion(options?: { skipDisclosure?: boolean }) {
+    if (
+      suggestingCommand ||
+      !workspaceId ||
+      !intentDraft.trim()
+    ) {
+      return;
+    }
+
+    if (!naturalLanguageProvider) {
+      setActionError("Natural language mode needs a live AI provider. Switch to Command or configure one in More.");
+      return;
+    }
+
+    if (
+      !options?.skipDisclosure &&
+      naturalLanguageDisclosureTarget &&
+      isAiDisclosureRequired(naturalLanguageDisclosureTarget)
+    ) {
+      const disclosureAccepted = await aiDisclosureStore.hasAcknowledged(
+        naturalLanguageDisclosureTarget.workspaceId,
+        naturalLanguageDisclosureTarget.providerId,
+      );
+
+      if (!disclosureAccepted) {
+        pendingAiDisclosureRef.current = naturalLanguageDisclosureTarget;
+        setShowAiDisclosure(true);
+        return;
+      }
+    }
+
+    setSuggestingCommand(true);
+    setActionError(null);
+    setSuggestionMessage("Preparing a command suggestion for review...");
+    try {
+      const helperSessionId = await ensureCommandHelperSession();
+      if (!helperSessionId) {
+        throw new Error("A helper thread could not be prepared for this workspace.");
+      }
+
+      const response = await api.sendChatMessage(
+        helperSessionId,
+        buildCliCommandSuggestionPrompt(intentDraft.trim()),
+        createNonce("cli_intent"),
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
+      ]);
+      const settledJob = await waitForSuggestionJob(response.job.id);
+
+      if (settledJob.status !== "succeeded") {
+        throw new Error(settledJob.errorMessage ?? "Command suggestion could not be prepared.");
+      }
+
+      const helperThread = await api.fetchChatSession(helperSessionId);
+      const settledJobPayload = settledJob.payload as Record<string, unknown> | null | undefined;
+      const messageId = typeof settledJobPayload?.messageId === "string" ? settledJobPayload.messageId : null;
+      const suggestionMessageText =
+        (messageId
+          ? helperThread.messages.find((message) => message.id === messageId)?.content
+          : null) ??
+        [...helperThread.messages].reverse().find((message) => message.role === "assistant")?.content ??
+        "";
+      const suggestion = parseCliCommandSuggestion(suggestionMessageText);
+
+      if (!suggestion.command) {
+        throw new Error(
+          suggestion.rationale ??
+            "Flaude could not turn that request into one safe command yet. Try being more specific.",
+        );
+      }
+
+      setCommand(suggestion.command);
+      setComposerMode("command");
+      setIntentDraft("");
+      setSuggestionMessage(
+        suggestion.rationale ?? "Suggested command ready. Review it before you run it.",
+      );
+    } catch (error) {
+      setSuggestionMessage(null);
+      setActionError(getActionErrorMessage(error, "Command suggestion could not be prepared."));
+    } finally {
+      setSuggestingCommand(false);
+    }
+  }
+
+  async function acceptAiDisclosure() {
+    const disclosure = pendingAiDisclosureRef.current;
+    if (!disclosure) {
+      setShowAiDisclosure(false);
+      return;
+    }
+
+    try {
+      await aiDisclosureStore.acknowledge(disclosure);
+      pendingAiDisclosureRef.current = null;
+      setShowAiDisclosure(false);
+      await requestCommandSuggestion({ skipDisclosure: true });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not save provider disclosure.");
+    }
   }
 
   async function createSession(options?: { projectId?: string | null; select?: boolean; title?: string | null }) {
@@ -601,6 +828,7 @@ export default function RunsScreen() {
 
     setSubmitting(true);
     setActionError(null);
+    setSuggestionMessage(null);
     try {
       const terminalSession = await ensureSelectedSession();
       if (!terminalSession) {
@@ -624,6 +852,14 @@ export default function RunsScreen() {
       setActionError(getActionErrorMessage(error, "Command could not be submitted."));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function updateComposerMode(nextMode: CliComposerMode) {
+    setComposerMode(nextMode);
+    setActionError(null);
+    if (nextMode === "intent") {
+      setSuggestionMessage(null);
     }
   }
 
@@ -769,13 +1005,34 @@ export default function RunsScreen() {
               {sessionProject ? sessionProject.name : "Workspace"} · {sessionStatusLabel}
             </Text>
           </View>
-
-          <Pressable onPress={() => setShowSidebar(true)} hitSlop={12}>
-            <Feather name="layers" size={17} color={tokens.textMuted} />
-          </Pressable>
         </View>
 
         <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+          {sessionProject ? (
+            <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: "center" }}>
+                <Pressable
+                  onPress={() => setShowProjectSelector(true)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.06)",
+                    borderRadius: 10,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderWidth: 1,
+                    borderColor: tokens.border,
+                  }}
+                >
+                  <Feather name="folder" size={11} color={tokens.textMuted} />
+                  <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>
+                    {sessionProject.name}
+                  </Text>
+                </Pressable>
+              </ScrollView>
+            </View>
+          ) : null}
           {!workspaceId ? (
             <NoticeCard title="Workspace unavailable" tone="warning">
               Pick a workspace before opening terminal tabs, submitting commands, or replaying output.
@@ -829,6 +1086,53 @@ export default function RunsScreen() {
 
             <BottomDock>
               <View style={{ paddingHorizontal: 16, gap: 8 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    backgroundColor: tokens.cardRaised,
+                    borderColor: tokens.border,
+                    borderWidth: 1,
+                    borderRadius: 18,
+                    padding: 4,
+                  }}
+                >
+                  {([
+                    ["command", "Command"],
+                    ["intent", "Natural language"],
+                  ] as const).map(([mode, label]) => {
+                    const selected = composerMode === mode;
+                    const disabled = mode === "intent" && providerCatalogQuery.isLoading;
+                    return (
+                      <Pressable
+                        key={mode}
+                        disabled={disabled}
+                        onPress={() => updateComposerMode(mode)}
+                        style={{
+                          flex: 1,
+                          borderRadius: 14,
+                          paddingVertical: 7,
+                          paddingHorizontal: 10,
+                          backgroundColor: selected ? tokens.text : "transparent",
+                          opacity: disabled ? 0.5 : 1,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: selected ? tokens.background : tokens.text,
+                            fontFamily: selected ? tokens.fontMonoStrong : tokens.fontMono,
+                            fontSize: 11,
+                            textAlign: "center",
+                          }}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
                 {/* Main Command Composer */}
               <View style={{
                 flexDirection: "row",
@@ -846,15 +1150,17 @@ export default function RunsScreen() {
                 elevation: 4,
                 minHeight: 48
               }}>
-                <Text style={{ fontFamily: tokens.fontMono, color: tokens.textMuted, marginRight: 8, fontSize: 14 }}>{">_"}</Text>
-                <Field 
-                  autoCapitalize="none" 
-                  onChangeText={setCommand} 
-                  placeholder="Enter command..." 
-                  value={command} 
-                  style={{ flex: 1, backgroundColor: "transparent", borderBottomWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono, paddingVertical: 0 }} 
+                <Text style={{ fontFamily: tokens.fontMono, color: tokens.textMuted, marginRight: 8, fontSize: 14 }}>
+                  {getCliComposerPrefix(composerMode)}
+                </Text>
+                <Field
+                  autoCapitalize={composerMode === "intent" ? "sentences" : "none"}
+                  onChangeText={composerMode === "intent" ? setIntentDraft : setCommand}
+                  placeholder={getCliComposerPlaceholder(composerMode)}
+                  value={composerValue}
+                  style={{ flex: 1, backgroundColor: "transparent", borderBottomWidth: 0, paddingHorizontal: 0, fontSize: 13, fontFamily: tokens.fontMono, paddingVertical: 0 }}
                 />
-                
+
                 {activeJob && !isTerminalJobStatus(activeJob.status) && !activeJobCancelRequested ? (
                   <Pressable disabled={canceling} onPress={() => void cancelActiveJob()} style={{ padding: 6, backgroundColor: "rgba(239,68,68,0.15)", borderRadius: 16, marginLeft: 8 }} hitSlop={8}>
                     <Feather name="square" size={14} color={tokens.pillDangerText} />
@@ -862,20 +1168,33 @@ export default function RunsScreen() {
                 ) : null}
 
                 <Pressable
-                  disabled={!workspaceId || !composerRestored || submitting || !command.trim()}
-                  onPress={() => void submitRun()}
+                  disabled={composerDisabled}
+                  onPress={() => void (composerMode === "intent" ? requestCommandSuggestion() : submitRun())}
                   style={{
                     padding: 6,
-                    backgroundColor: (!command.trim() || submitting) ? tokens.background : tokens.text,
+                    backgroundColor: composerDisabled ? tokens.background : tokens.text,
                     borderRadius: 16,
                     marginLeft: 8,
-                    opacity: (!command.trim() || submitting) ? 0.4 : 1
+                    opacity: composerDisabled ? 0.4 : 1
                   }}
                   hitSlop={8}
                 >
-                  <Feather name="arrow-up" size={16} color={(!command.trim() || submitting) ? tokens.text : tokens.background} />
+                  <Feather
+                    name={suggestingCommand ? "cpu" : "arrow-up"}
+                    size={16}
+                    color={composerDisabled ? tokens.text : tokens.background}
+                  />
                 </Pressable>
               </View>
+
+              <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11, paddingHorizontal: 4 }}>
+                {composerHelperText}
+              </Text>
+              {suggestionMessage ? (
+                <Card compact variant="subtle">
+                  <Muted>{suggestionMessage}</Muted>
+                </Card>
+              ) : null}
 
               {/* Stdin Input Composer */}
               {postSpawnInputSupported ? (
@@ -923,6 +1242,52 @@ export default function RunsScreen() {
             </BottomDock>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton
+              onPress={() => {
+                pendingAiDisclosureRef.current = null;
+                setShowAiDisclosure(false);
+              }}
+              size="compact"
+              tone="secondary"
+            >
+              Cancel
+            </ActionButton>
+            <ActionButton onPress={() => void acceptAiDisclosure()} size="compact" tone="primary">
+              I understand
+            </ActionButton>
+          </InlineRow>
+        }
+        detail={
+          activeAiDisclosureTarget
+            ? getAiDisclosureDetail(activeAiDisclosureTarget)
+            : "This provider will receive the next natural-language request before Flaude can suggest a command."
+        }
+        onClose={() => {
+          pendingAiDisclosureRef.current = null;
+          setShowAiDisclosure(false);
+        }}
+        title={activeAiDisclosureTarget ? getAiDisclosureTitle(activeAiDisclosureTarget) : "Before sending"}
+        visible={showAiDisclosure}
+      >
+        {activeAiDisclosureTarget ? (
+          <Card compact variant="subtle">
+            <InlineRow>
+              {getAiDisclosurePills(activeAiDisclosureTarget).map((pill) => (
+                <Pill key={pill} tone="primary">
+                  {pill}
+                </Pill>
+              ))}
+            </InlineRow>
+            <Muted>
+              This prompt appears once per workspace and provider before the first live command-suggestion request.
+            </Muted>
+          </Card>
+        ) : null}
+      </BottomCardModal>
 
       <SideBarModal
         onClose={() => setShowSidebar(false)}

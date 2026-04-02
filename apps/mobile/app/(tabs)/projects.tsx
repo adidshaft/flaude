@@ -15,13 +15,11 @@ import {
   ScreenList,
   SectionTitle,
 } from "../../src/components/primitives";
-import { ProjectScopeCard } from "../../src/components/project-scope-card";
 import { ContextSelectorModal, WorkContextCard } from "../../src/components/work-context";
 import { api, type ApiProjectSummary } from "../../src/lib/api";
 import { formatCompactNumber, formatRelativeTime } from "../../src/lib/dashboard";
 import { getProjectSurfaceSummary } from "../../src/lib/project-capabilities";
 import {
-  buildProjectLocationModel,
   getProjectActionLabel,
   getProjectPreviewState,
   getProjectRelatedJobs,
@@ -100,11 +98,6 @@ export default function ProjectsScreen() {
     [listData, projectSearchQuery],
   );
   const selectedProjectSummary = selectedProject ? getProjectSurfaceSummary(selectedProject) : null;
-  const selectedProjectLocation = buildProjectLocationModel({
-    projectName: selectedProject?.name,
-    selectedPath: null,
-  });
-
   return (
     <>
       <ScreenList<ApiProjectSummary>
@@ -247,15 +240,6 @@ export default function ProjectsScreen() {
               ]}
               title="Current context"
             />
-
-            {selectedProject ? (
-              <ProjectScopeCard
-                model={selectedProjectLocation}
-                showSelectedPath={false}
-                title="Selected project scope"
-              />
-            ) : null}
-
             <Card compact variant="subtle">
               <Heading level={3}>Find a project</Heading>
               <Muted>
