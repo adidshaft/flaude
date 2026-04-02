@@ -1690,6 +1690,12 @@ export async function buildServer(configInput?: AppConfig) {
     };
   });
 
+  app.delete("/v1/account", async (request) => {
+    const auth = await authenticate(request);
+    await store.deleteUserAccount(auth.user.id);
+    return { ok: true };
+  });
+
   app.get("/v1/catalog/providers", async (request) => {
     const workspaceId = getQueryParam(request, "workspaceId", null);
     let workspace: Awaited<ReturnType<FlaudeStore["getWorkspaceById"]>> | null = null;

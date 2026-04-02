@@ -32,13 +32,19 @@ Current automated posture:
 - compose summary helpers cover focus/expand thresholds, lane context labels, and draft-length summaries
 - transcript helpers cover file/action extraction, command extraction, diff detection, result highlights, and plain-prose fallback
 - draft-store helpers cover thread-local model/mode persistence, empty-text draft restores, and project draft sanitization
+- auth helpers cover provider availability, legal links, and auth-method labeling
+- AI disclosure helpers cover first-use provider gating, workspace/provider-scoped persistence, and provider-aware copy
 - project-detail helpers cover project-root, selected-path, and command-focus truth without claiming a persistent shell cwd
 - usage helpers cover settled-versus-pending truth, plan posture, and upgrade-path copy
+- billing posture helpers cover operator-gated beta, managed-credit posture, and the no-self-serve path in mobile copy
 - support helpers cover the prefilled support note and mailto/share draft behavior used by the More support surface
 - more-quick-actions helpers cover the support surface alongside usage, account, and control-center visibility
 - onboarding and beta-access helpers cover first-run posture, activation messaging, and access-state truth
-- rendered screen-tree coverage now exists for sign-in, Home empty/active, access banners, compact/focused compose, CLI active/resumable, and Usage healthy/warning states
+- rendered screen-tree coverage now exists for Home empty/active, access banners, compact/focused compose, first-live-provider disclosure gating, CLI active/resumable, and Usage healthy/warning states
 - rendered route coverage now also exercises dense chat transcript/thread scanning, dense CLI session scanning, and the More support fallback path
+- the mobile test harness now uses a shared Expo vector-icons stub so shared component tests can import the primitives layer without the package-resolution crash
+- current rendered assertions follow the live UI copy: compact compose checks the visible model, mode, and `Full` chip; the CLI workbench checks the selected running tab and empty-output prompt; the sidebar test covers idle and archived counts
+- API coverage now includes provider-auth session exchange and in-app account deletion
 
 ## Current Coverage
 
@@ -153,6 +159,7 @@ This cycle adds a commercial-operability layer on top of the existing pricing an
 - mobile billing and usage posture helpers
 - operator validation for low-credit warning versus managed-credit balance
 - workspace billing audit-event emission and filtering
+- billing posture copy that keeps self-serve purchase paths out of mobile
 
 Manual checks should confirm:
 
@@ -160,6 +167,7 @@ Manual checks should confirm:
 - plan and credit posture read the same in `More` and `Usage`
 - BYOK wording stays distinct from managed usage wording
 - limit and upgrade messaging points users to admin or web flows instead of nonexistent in-app checkout
+- operator-admin wording stays clear enough that owners do not read the controls as consumer checkout
 - blank operator inputs never silently zero out credits, budgets, or token caps
 - low-credit warnings cannot be saved above the managed-credit balance on managed-credit plans
 - `past_due`, `restricted`, and `suspended` copy stays distinct across admin and mobile surfaces

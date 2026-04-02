@@ -545,13 +545,15 @@ export default function SignInScreen() {
                 </Muted>
               </Card>
 
-              <Card compact variant="subtle">
-                <Heading level={3}>Connection settings</Heading>
-                <Muted>API base: {apiBaseUrl}</Muted>
-                <ActionButton onPress={() => setApiBaseUrl("http://127.0.0.1:3000")} size="compact" tone="secondary">
-                  Reset local API
-                </ActionButton>
-              </Card>
+              {IS_DEV ? (
+                <Card compact variant="subtle">
+                  <Heading level={3}>Connection settings</Heading>
+                  <Muted>API base: {apiBaseUrl}</Muted>
+                  <ActionButton onPress={() => setApiBaseUrl("http://127.0.0.1:3000")} size="compact" tone="secondary">
+                    Reset local API
+                  </ActionButton>
+                </Card>
+              ) : null}
             </View>
           </View>
         </View>

@@ -62,6 +62,54 @@ describe("Flaude API", () => {
     });
   });
 
+  it("deletes the current account and allows the email to be reused", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_delete_test",
+        email: "delete-me@example.com",
+        name: "Delete Me",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      tokens: { accessToken: string };
+    };
+
+    const deleteResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "DELETE",
+      url: "/v1/account",
+    });
+    expect(deleteResponse.statusCode).toBe(200);
+    expect(deleteResponse.json()).toMatchObject({
+      ok: true,
+    });
+
+    const meAfterDeleteResponse = await app.inject({
+      headers: authHeader(registerBody.tokens.accessToken),
+      method: "GET",
+      url: "/v1/me",
+    });
+    expect(meAfterDeleteResponse.statusCode).toBe(401);
+
+    const reregisterResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_delete_test_reuse",
+        email: "delete-me@example.com",
+        name: "Delete Me Again",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(reregisterResponse.statusCode).toBe(200);
+  });
+
   it("supports durable terminal session tabs with replayable command state", async () => {
     const app = await createTestServer();
 

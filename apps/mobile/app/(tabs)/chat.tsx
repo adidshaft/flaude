@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href, useLocalSearchParams } from "expo-router";
@@ -16,6 +16,9 @@ import {
   ProgressBar,
   TerminalLine,
   TerminalPanel,
+  SectionTitle,
+  StackableCard,
+  BottomCardModal,
   SideBarModal,
   useThemeStyles,
 } from "../../src/components/primitives";
@@ -73,6 +76,7 @@ import {
   getProviderBillingPostureLabel,
   getProviderCredentialPostureLabel,
   getProviderCredentialSourceLabel,
+  getProviderDisplayName,
   getProviderPickerLabel,
   getProviderRequestPathLabel,
   getProviderStatusTone,
@@ -90,6 +94,14 @@ import {
 } from "../../src/lib/work-context";
 import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "../../src/lib/access-states";
 import { trackActivationCheckpoint } from "../../src/lib/activation-events";
+import {
+  aiDisclosureStore,
+  getAiDisclosureDetail,
+  getAiDisclosurePills,
+  getAiDisclosureTitle,
+  isAiDisclosureRequired,
+  type AiDisclosureTarget,
+} from "../../src/lib/ai-disclosure";
 import { useSessionStore } from "../../src/state/session";
 import { getWorkspaceSelection, useWorkContextStore } from "../../src/state/work-context";
 
@@ -203,10 +215,13 @@ export default function ChatScreen() {
   const [showModelSelector, setShowModelSelector] = useState(false);
   const [showThreadSelector, setShowThreadSelector] = useState(false);
   const [showAllTerminalLines, setShowAllTerminalLines] = useState(false);
+  const [contextCollapsed, setContextCollapsed] = useState(true);
+  const [showAiDisclosure, setShowAiDisclosure] = useState(false);
   const [modelQuery, setModelQuery] = useState("");
   const [threadQuery, setThreadQuery] = useState("");
   const [updatingThreadPreferences, setUpdatingThreadPreferences] = useState(false);
   const [controlMessage, setControlMessage] = useState<string | null>(null);
+  const pendingAiDisclosureRef = useRef<AiDisclosureTarget | null>(null);
   const chatSessionId = workContext.chatSessionId;
   const collapsedChatProjectIds = workContext.collapsedChatProjectIds;
   const selectedProjectId = workContext.projectId;
@@ -427,11 +442,28 @@ export default function ChatScreen() {
     ) ??
     overviewQuery.data?.projects[0] ??
     null;
+  const aiDisclosureTarget = useMemo<AiDisclosureTarget | null>(() => {
+    if (!workspaceId || !selectedCatalogEntry) {
+      return null;
+    }
+
+    return {
+      credentialSource: selectedCatalogEntry.credentialSource,
+      modelId: selectedCatalogEntry.modelId,
+      modelLabel: selectedCatalogEntry.label,
+      providerId: selectedCatalogEntry.providerId,
+      providerLabel: getProviderDisplayName(selectedCatalogEntry.providerId),
+      requestPath: selectedCatalogEntry.readiness.requestPath,
+      threadLabel: selectedChatSession?.title ?? selectedProject?.name ?? "this new thread",
+      workspaceId,
+    };
+  }, [selectedCatalogEntry, selectedChatSession?.title, selectedProject?.name, workspaceId]);
   const selectedProjectSummary = selectedProject ? getProjectSurfaceSummary(selectedProject) : null;
   const accessBanner = getWorkspaceAccessBanner({
     planId: overviewQuery.data?.workspace.planId ?? null,
     status: overviewQuery.data?.workspace.status ?? null,
   });
+  const activeAiDisclosureTarget = pendingAiDisclosureRef.current ?? aiDisclosureTarget;
   const projectThreadGroups = useMemo(
     () => buildProjectThreadGroups(overviewQuery.data?.projects, overviewQuery.data?.chatSessions),
     [overviewQuery.data?.chatSessions, overviewQuery.data?.projects],
@@ -612,6 +644,19 @@ export default function ChatScreen() {
       return;
     }
 
+    if (aiDisclosureTarget && isAiDisclosureRequired(aiDisclosureTarget)) {
+      const disclosureAccepted = await aiDisclosureStore.hasAcknowledged(
+        aiDisclosureTarget.workspaceId,
+        aiDisclosureTarget.providerId,
+      );
+
+      if (!disclosureAccepted) {
+        pendingAiDisclosureRef.current = aiDisclosureTarget;
+        setShowAiDisclosure(true);
+        return;
+      }
+    }
+
     const ensuredChatSessionId = await ensureChatSession();
     if (!ensuredChatSessionId) {
       return;
@@ -644,6 +689,23 @@ export default function ChatScreen() {
       setShowComposeModal(false);
     } finally {
       setSending(false);
+    }
+  }
+
+  async function acceptAiDisclosure() {
+    const disclosure = pendingAiDisclosureRef.current;
+    if (!disclosure) {
+      setShowAiDisclosure(false);
+      return;
+    }
+
+    try {
+      await aiDisclosureStore.acknowledge(disclosure);
+      pendingAiDisclosureRef.current = null;
+      setShowAiDisclosure(false);
+      await submit();
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Could not save provider disclosure.");
     }
   }
 
@@ -757,56 +819,68 @@ export default function ChatScreen() {
           ) : null}
 
           {selectedProject || linkedTerminalSessions.length || recentDeployments.length ? (
-            <ContextChipRow
-              chips={[
-                ...(selectedProject
-                  ? [
-                      {
-                        label: "Project",
-                        onPress: () => router.push(`/project/${encodeURIComponent(selectedProject.id)}`),
-                        tone: "primary" as const,
-                        value: selectedProject.name,
-                      },
-                    ]
-                  : []),
-                ...(linkedTerminalSessions[0]
-                  ? [
-                      {
-                        label: linkedTerminalResolution.kind === "multiple" ? "CLI links" : "Linked CLI",
-                        onPress: openLinkedTerminal,
-                        tone:
-                          linkedTerminalResolution.session?.status === "running"
-                            ? ("warning" as const)
-                            : ("neutral" as const),
-                        value:
-                          linkedTerminalResolution.kind === "multiple"
-                            ? `${linkedTerminalResolution.sessionCount} sessions`
-                            : linkedTerminalSessions[0].title,
-                      },
-                    ]
-                  : []),
-                ...(recentDeployments[0]
-                  ? [
-                      {
-                        label: "Deployment",
-                        onPress: () =>
-                          router.push(
-                            buildRestorableSurfaceHref(
-                              "terminal",
-                              { jobId: recentDeployments[0].id },
-                              { projectId: selectedProject?.id ?? null },
-                            ) as Href,
-                          ),
-                        tone: getJobStatusTone(recentDeployments[0].status),
-                        value: recentDeployments[0].type,
-                      },
-                    ]
-                  : []),
+            <StackableCard
+              collapsed={contextCollapsed}
+              count={String(
+                (selectedProject ? 1 : 0) + 
+                (linkedTerminalSessions.length ? 1 : 0) + 
+                (recentDeployments.length ? 1 : 0)
+              )}
+              detail="Linked resources and environment context"
+              onToggle={() => setContextCollapsed(!contextCollapsed)}
+              title="Environment context"
+            >
+              <ContextChipRow
+                chips={[
+                  ...(selectedProject
+                    ? [
+                        {
+                          label: "Project",
+                          onPress: () => router.push(`/project/${encodeURIComponent(selectedProject.id)}`),
+                          tone: "primary" as const,
+                          value: selectedProject.name,
+                        },
+                      ]
+                    : []),
+                  ...(linkedTerminalSessions[0]
+                    ? [
+                        {
+                          label: linkedTerminalResolution.kind === "multiple" ? "CLI links" : "Linked CLI",
+                          onPress: openLinkedTerminal,
+                          tone:
+                            linkedTerminalResolution.session?.status === "running"
+                              ? ("warning" as const)
+                              : ("neutral" as const),
+                          value:
+                            linkedTerminalResolution.kind === "multiple"
+                              ? `${linkedTerminalResolution.sessionCount} sessions`
+                              : linkedTerminalSessions[0].title,
+                        },
+                      ]
+                    : []),
+                  ...(recentDeployments[0]
+                    ? [
+                        {
+                          label: "Deployment",
+                          onPress: () =>
+                            router.push(
+                              buildRestorableSurfaceHref(
+                                "terminal",
+                                { jobId: recentDeployments[0].id },
+                                { projectId: selectedProject?.id ?? null },
+                              ) as Href,
+                            ),
+                          tone: getJobStatusTone(recentDeployments[0].status),
+                          value: recentDeployments[0].type,
+                        },
+                      ]
+                    : []),
                 ]}
                 detail="Linked context stays secondary to the transcript, but it should still be tappable when the conversation references active work."
                 showHelperText={false}
-              title="Linked context"
-            />
+                title="Linked context"
+              />
+            </StackableCard>
           ) : null}
 
           {accessBanner ? (
@@ -1242,6 +1316,52 @@ export default function ChatScreen() {
         title="Projects & threads"
         visible={showThreadSelector}
       />
+
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton
+              onPress={() => {
+                pendingAiDisclosureRef.current = null;
+                setShowAiDisclosure(false);
+              }}
+              size="compact"
+              tone="secondary"
+            >
+              Cancel
+            </ActionButton>
+            <ActionButton onPress={() => void acceptAiDisclosure()} size="compact" tone="primary">
+              I understand
+            </ActionButton>
+          </InlineRow>
+        }
+        detail={
+          activeAiDisclosureTarget
+            ? getAiDisclosureDetail(activeAiDisclosureTarget)
+            : "This provider will receive the next turn before Flaude can answer it."
+        }
+        onClose={() => {
+          pendingAiDisclosureRef.current = null;
+          setShowAiDisclosure(false);
+        }}
+        title={activeAiDisclosureTarget ? getAiDisclosureTitle(activeAiDisclosureTarget) : "Before sending"}
+        visible={showAiDisclosure}
+      >
+        {activeAiDisclosureTarget ? (
+          <Card compact variant="subtle">
+            <InlineRow>
+              {getAiDisclosurePills(activeAiDisclosureTarget).map((pill) => (
+                <Pill key={pill} tone="primary">
+                  {pill}
+                </Pill>
+              ))}
+            </InlineRow>
+            <Muted>
+              This prompt is shown once per workspace and provider so the first live provider turn stays explicit without becoming repetitive.
+            </Muted>
+          </Card>
+        ) : null}
+      </BottomCardModal>
 
       <SideBarModal
         onClose={() => setShowSidebar(false)}

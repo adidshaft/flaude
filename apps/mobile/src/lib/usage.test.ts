@@ -224,7 +224,7 @@ describe("usage helpers", () => {
         planNotice: "Operator beta lane.",
         upgradeChannel: "operator_admin",
       }),
-    ).toBe("Operator beta");
+    ).toBe("Operator-gated beta");
 
     expect(
       getBillingCreditLabel({
@@ -304,6 +304,32 @@ describe("usage helpers", () => {
     expect(getBillingAccessLabel(billing)).toBe("Restricted");
     expect(getBillingConsequenceLabel(billing)).toContain("blocked");
     expect(getBillingNextActionLabel(billing)).toContain("approved web or operator channel");
+  });
+
+  it("labels beta launch posture as operator-gated rather than self-serve", () => {
+    expect(
+      getBillingLaunchLabel({
+        billingStatus: "beta",
+        entitlements: {
+          allowBuilds: true,
+          allowByok: true,
+          allowCli: true,
+          allowDeploys: true,
+          allowManagedProviders: false,
+          billingLane: "operator_beta",
+          launchStage: "beta",
+          planId: "beta_byok",
+          planLabel: "Beta BYOK",
+        },
+        lowCreditWarningCents: 0,
+        managedCreditBalanceCents: 0,
+        managedCreditCommittedCents: 0,
+        managedCreditState: "included",
+        managedCreditsRemainingCents: 0,
+        planNotice: "Operator beta lane.",
+        upgradeChannel: "not_available_in_app",
+      }),
+    ).toBe("Operator-gated beta");
   });
 
   it("explains consequences and next actions for beta and managed-credit limits", () => {

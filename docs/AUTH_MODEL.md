@@ -52,4 +52,4 @@ The current implementation expects launch-time auth configuration to provide:
 - if the backend audiences are unset, provider sign-in stays disabled and the app falls back to email/password
 - this repo still treats the launch posture as invited beta, not a public consumer auth funnel
 - billing and entitlement changes remain outside the mobile auth surface
-- if the app is submitted to Google Play with in-app account creation enabled, account-deletion flow still needs to be handled in the broader product
+- the in-app deletion flow now exists, but the published Privacy Policy still needs to include the outside-the-app deletion route required for store review

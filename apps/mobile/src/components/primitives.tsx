@@ -53,9 +53,9 @@ function createThemeBundle(tokens: ThemeTokens) {
 
   const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: tokens.background },
-    scroll: { gap: 20, paddingHorizontal: 20, paddingTop: 16 },
-    sheetScaffold: { flex: 1, gap: 18, paddingHorizontal: 20, paddingTop: 16 },
-    sheetHero: { gap: 16 },
+    scroll: { gap: 12, paddingHorizontal: 20, paddingTop: 16 },
+    sheetScaffold: { flex: 1, gap: 12, paddingHorizontal: 20, paddingTop: 16 },
+    sheetHero: { gap: 12 },
     sheetPanel: {
       backgroundColor: tokens.cardRaised,
       borderColor: tokens.border,
@@ -331,8 +331,16 @@ export function ScreenList<ItemT>({
         data={data as ItemT[]}
         keyExtractor={keyExtractor}
         keyboardShouldPersistTaps="handled"
-        ListEmptyComponent={ListEmptyComponent ? <>{ListEmptyComponent}</> : null}
-        ListHeaderComponent={ListHeaderComponent ? <>{ListHeaderComponent}</> : null}
+        ListEmptyComponent={
+          ListEmptyComponent
+            ? () => <View>{ListEmptyComponent}</View>
+            : undefined
+        }
+        ListHeaderComponent={
+          ListHeaderComponent
+            ? () => <View>{ListHeaderComponent}</View>
+            : undefined
+        }
         onRefresh={onRefresh}
         renderItem={({ index, item }) => <>{renderItem({ index, item })}</>}
         refreshing={refreshing}

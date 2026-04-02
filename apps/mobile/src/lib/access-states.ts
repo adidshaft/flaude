@@ -51,7 +51,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.planId === "beta_byok") {
     return {
       actionLabel: "Review access",
-      detail: "This invited workspace uses your provider key for live calls. Billing or access changes still happen outside mobile.",
+      detail: "This invited workspace uses your provider key for live calls. Billing or access changes still happen through operator/admin surfaces.",
       tone: "primary",
       title: "Invited beta access",
     };
@@ -60,7 +60,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.planId === "pilot_managed" || context.planId === "team_managed") {
     return {
       actionLabel: "Review providers",
-      detail: "This workspace can use managed live access when approved. Billing or access changes still happen outside mobile.",
+      detail: "This workspace can use managed live access when approved. Billing or access changes still happen through operator/admin surfaces.",
       tone: "primary",
       title: "Managed beta access",
     };
@@ -69,7 +69,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.planId === "enterprise") {
     return {
       actionLabel: "Review providers",
-      detail: "This workspace is managed centrally and may use BYOK or managed live access when approved. Billing changes stay outside mobile.",
+      detail: "This workspace is managed centrally and may use BYOK or managed live access when approved. Billing changes stay through operator/admin surfaces.",
       tone: "success",
       title: "Enterprise access",
     };
@@ -99,7 +99,7 @@ export function getEmptySurfacePrompt(surface: EmptySurfaceName): EmptySurfacePr
     case "usage":
       return {
         actionLabel: "Open chat",
-        detail: "Estimated and settled entries appear after the first completed chat, CLI, build, or deploy. Managed credits only matter for managed live providers.",
+        detail: "Estimated and settled entries appear after the first completed chat, CLI, build, or deploy. Managed credits only matter for operator-provisioned live providers.",
         secondaryActionLabel: "Open CLI",
         tone: "neutral",
         title: "No usage entries yet",

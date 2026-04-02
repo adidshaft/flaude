@@ -1,91 +1,79 @@
 # Launch Cleanup Plan
 
-Status: created for phases 115 through 122 on 2026-04-02.
+Status: rebaselined on 2026-04-02 after auth, deletion, billing-truth, and AI-disclosure implementation landed.
 
 ## Goal
 
-Move Flaude to a truthful invited-beta launch candidate by closing auth, legal, disclosure, billing-posture, and repo-cleanup gaps without widening the product claim.
+Finish Flaude as a truthful invited-beta launch candidate by verifying the integrated work, reducing remaining product noise, and keeping launch claims narrower than the backend and policy posture can support.
 
-## Decisions already locked
+## Locked decisions
 
 - Keep invited and operator-gated beta posture.
 - Keep BYOK-first default posture.
 - Keep billing and entitlement changes outside the app.
 - Do not implement self-serve in-app purchase in this cycle.
-- Add Google Sign-In only together with Sign in with Apple on iOS.
-- Treat account deletion as launch-critical because account creation exists in-app.
+- Keep Google Sign-In paired with Sign in with Apple on iOS.
+- Treat in-app account deletion as required because account creation exists in-app.
 - Treat first-use AI provider disclosure as required for the current product and policy posture.
 
-## Workstream order
+## Rebased workstreams
 
-### 1. Compliance and docs lock
+### 1. Docs and compliance truth pass
 
-- create and maintain:
-  - [docs/STORE_COMPLIANCE_AUDIT.md](/Users/amanpandey/projects/flaude/docs/STORE_COMPLIANCE_AUDIT.md)
-  - [docs/LAUNCH_CLEANUP_PROGRESS.md](/Users/amanpandey/projects/flaude/docs/LAUNCH_CLEANUP_PROGRESS.md)
-  - [docs/AUTH_MODEL.md](/Users/amanpandey/projects/flaude/docs/AUTH_MODEL.md)
-  - [docs/AI_DISCLOSURE_MODEL.md](/Users/amanpandey/projects/flaude/docs/AI_DISCLOSURE_MODEL.md)
-  - [docs/BILLING_POSTURE_MODEL.md](/Users/amanpandey/projects/flaude/docs/BILLING_POSTURE_MODEL.md)
+- refresh [docs/STORE_COMPLIANCE_AUDIT.md](/Users/amanpandey/projects/flaude/docs/STORE_COMPLIANCE_AUDIT.md) so it describes the implemented branch, not the pre-integration baseline
+- refresh [docs/LAUNCH_CLEANUP_PROGRESS.md](/Users/amanpandey/projects/flaude/docs/LAUNCH_CLEANUP_PROGRESS.md) with what landed, what was narrowed, and what still depends on ops
+- keep [docs/AUTH_MODEL.md](/Users/amanpandey/projects/flaude/docs/AUTH_MODEL.md), [docs/AI_DISCLOSURE_MODEL.md](/Users/amanpandey/projects/flaude/docs/AI_DISCLOSURE_MODEL.md), and [docs/BILLING_POSTURE_MODEL.md](/Users/amanpandey/projects/flaude/docs/BILLING_POSTURE_MODEL.md) aligned with the actual implementation
 
 ### 2. Verification baseline repair
 
-- fix current mobile test failures
-- remove rendered-verification drift caused by recent UI changes
-- fix the vector-icon test environment break in [apps/mobile/src/components/work-context.test.tsx](/Users/amanpandey/projects/flaude/apps/mobile/src/components/work-context.test.tsx)
-- fix list-render test warnings in [apps/mobile/src/components/primitives.tsx](/Users/amanpandey/projects/flaude/apps/mobile/src/components/primitives.tsx)
+- keep the repaired mobile test baseline green
+- keep rendered verification aligned with the current auth, chat, CLI, and usage UI
+- keep the vector-icon test harness and list-render fixes in place
 
-### 3. Auth expansion
+### 3. Auth and legal integration follow-through
 
-- add Apple Sign-In
-- add Google Sign-In
-- keep email/password for current invited-beta usability
-- add backend social-auth session exchange and identity linking
-- keep workspace activation coherent after any auth method
+- verify Apple and Google sign-in with truthful fallback when backend config is missing
+- keep visible Privacy Policy and Terms links on auth and account surfaces
+- keep the in-app deletion flow working and documented
+- call out the remaining external dependency: published legal pages still need the outside-the-app deletion route
 
-### 4. Legal and deletion surface
+### 4. AI disclosure integration follow-through
 
-- add Privacy Policy and Terms links on sign-in
-- add auth-adjacent legal access elsewhere in-product
-- add in-app account deletion initiation and supporting backend path
+- keep the first live provider send blocked behind explicit disclosure
+- keep the disclosure review state visible later in-product
+- document that persistence is currently device-local, not server-audited
 
-### 5. AI disclosure gate
+### 5. Billing posture cleanup
 
-- intercept first provider-backed send before the request leaves the app
-- disclose third-party provider sharing in compact language
-- store consent per user and workspace posture
-- expose later review of consent state without blocking every send
-
-### 6. Billing posture cleanup
-
-- narrow any self-serve purchase implication
 - keep usage visibility
 - keep operator-admin plan and credit truth
-- reduce billing copy or controls shown to non-operator users where it reads as control-plane plumbing
+- remove any lingering self-serve purchase implication
+- keep admin-heavy wording from reading like a consumer purchase path
 
-### 7. Product and repo cleanup
+### 6. Product cleanup
 
-- simplify auth copy to mobile-workspace posture
-- trim non-essential internal wording on touched surfaces
-- keep the best overhaul gains and remove decorative or explanatory noise that weakens truth
+- keep the best overhaul gains
+- trim non-essential wording
+- reduce `More` density where it still feels like internal control-plane plumbing
 
-## Surface-specific cleanup targets
+## Surface-specific follow-through
 
 ### Sign-in
 
-- replace terminal-first copy with workspace-first copy
-- add Apple, Google, email, and legal links in one compact auth card
-- add deletion/help posture
+- keep the compact auth card
+- keep Apple, Google, email/password, and legal links in one truthful surface
+- keep provider availability and fallback messaging calm
 
 ### Home
 
 - preserve current hierarchy
-- remove any copy that reads like internal rollout jargon
+- watch return-to-work ordering so the product does not drift back toward terminal-first framing
 
 ### Chat
 
 - preserve compact composer and thread controls
-- restore missing truth cues where the recent UI overhaul removed them
-- gate first provider-backed send on disclosure acceptance
+- keep first-send disclosure explicit
+- keep disclosure review tied to real provider posture
 
 ### CLI
 
@@ -94,7 +82,7 @@ Move Flaude to a truthful invited-beta launch candidate by closing auth, legal, 
 
 ### Projects
 
-- preserve current scope truth
+- preserve scope truth
 - trim repeated helper copy where it does not add user value
 
 ### Usage
@@ -105,19 +93,10 @@ Move Flaude to a truthful invited-beta launch candidate by closing auth, legal, 
 ### More
 
 - keep provider and release posture truth
-- narrow or hide heavy operator-only billing/admin detail for non-operators
-- add account deletion and disclosure review entry points
+- keep legal, deletion, and disclosure review entry points
+- continue reducing operator-density before any broader rollout
 
-## Commit checkpoints
-
-1. compliance and audit docs
-2. test and rendered-verification baseline repair
-3. auth expansion plus legal links plus deletion
-4. AI disclosure flow
-5. billing posture cleanup
-6. final launch-readiness pass
-
-## Exit bar
+## Remaining exit bar
 
 By the end of this cycle:
 
@@ -128,3 +107,4 @@ By the end of this cycle:
 - auth flow is Apple and Google defensible
 - privacy, terms, deletion, and AI disclosure surfaces are present
 - no surface implies in-app purchase or unsupported consumer launch
+- remaining ops prerequisites are explicit rather than hidden

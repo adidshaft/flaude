@@ -1225,6 +1225,127 @@ export class FlaudeStore {
     return this.getUserByIdentity(input.provider, input.subject);
   }
 
+  async deleteUserAccount(userId: string) {
+    const ownedWorkspaceRows = await this.db.query<{ workspace_id: string }>(
+      `select workspace_id from memberships where user_id = $1 and role = 'owner'`,
+      [userId],
+    );
+    const ownedWorkspaceIds = ownedWorkspaceRows.rows.map((row) => row.workspace_id);
+    const ownedWorkspacePlaceholders = ownedWorkspaceIds
+      .map((_, index) => `$${index + 1}`)
+      .join(", ");
+
+    await this.db.query("begin");
+
+    try {
+      if (ownedWorkspaceIds.length > 0) {
+        const workspaceParams = [...ownedWorkspaceIds];
+
+        await this.db.query(
+          `delete from notification_delivery_attempts where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from notification_deliveries where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from notifications where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from usage_entries where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from risk_events where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from provider_keys where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from workspace_billing_events where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from artifacts where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from events where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from jobs where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from messages
+            where chat_session_id in (
+              select id from chat_sessions where workspace_id in (${ownedWorkspacePlaceholders})
+            )`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from chat_sessions where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from terminal_sessions where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from project_files
+            where project_id in (
+              select id from projects where workspace_id in (${ownedWorkspacePlaceholders})
+            )`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from projects where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from memberships where workspace_id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+        await this.db.query(
+          `delete from workspaces where id in (${ownedWorkspacePlaceholders})`,
+          workspaceParams,
+        );
+      }
+
+      await this.db.query(`delete from notification_delivery_attempts where user_id = $1`, [userId]);
+      await this.db.query(`delete from notification_deliveries where user_id = $1`, [userId]);
+      await this.db.query(`delete from notifications where user_id = $1`, [userId]);
+      await this.db.query(`delete from usage_entries where user_id = $1`, [userId]);
+      await this.db.query(`delete from jobs where requested_by = $1`, [userId]);
+      await this.db.query(`delete from risk_events where user_id = $1`, [userId]);
+      await this.db.query(
+        `update risk_events set acknowledged_by_user_id = null where acknowledged_by_user_id = $1`,
+        [userId],
+      );
+      await this.db.query(
+        `update risk_events set resolved_by_user_id = null where resolved_by_user_id = $1`,
+        [userId],
+      );
+      await this.db.query(`delete from provider_keys where user_id = $1`, [userId]);
+      await this.db.query(`delete from workspace_billing_events where user_id = $1`, [userId]);
+      await this.db.query(`delete from memberships where user_id = $1`, [userId]);
+      await this.db.query(`delete from notification_devices where user_id = $1`, [userId]);
+      await this.db.query(`delete from sessions where user_id = $1`, [userId]);
+      await this.db.query(`delete from user_identities where user_id = $1`, [userId]);
+      await this.db.query(`delete from users where id = $1`, [userId]);
+
+      await this.db.query("commit");
+    } catch (error) {
+      await this.db.query("rollback");
+      throw error;
+    }
+  }
+
   async createSession(input: {
     userId: string;
     deviceId: string;

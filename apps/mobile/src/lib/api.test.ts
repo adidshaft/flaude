@@ -959,6 +959,30 @@ describe("mobile api delivery history", () => {
     );
   });
 
+  it("deletes the current account with the active session", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({ ok: true }),
+      ok: true,
+      status: 200,
+    });
+
+    vi.stubGlobal("fetch", fetchImpl as never);
+    const { api } = await import("./api");
+
+    const result = await api.deleteAccount();
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example/v1/account",
+      expect.objectContaining({
+        method: "DELETE",
+        headers: {
+          Authorization: "Bearer access-token",
+        },
+      }),
+    );
+    expect(result.ok).toBe(true);
+  });
+
   it("posts activation checkpoints against the current workspace", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: async () => ({ ok: true }),

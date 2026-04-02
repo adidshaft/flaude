@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Linking, Share, Text, View } from "react-native";
+import { Linking, Pressable, Share, Text, View } from "react-native";
 import {
   ActionButton,
   BottomCardModal,
@@ -77,8 +77,10 @@ import {
   getReleasePostureConstraints,
   getReleasePostureSummary,
 } from "../../src/lib/release-posture";
+import { getAuthLegalLinks, getAuthMethodLabel, getAuthProviderSummary } from "../../src/lib/auth";
 import { getWorkspaceAccessBanner } from "../../src/lib/access-states";
 import { trackActivationCheckpoint } from "../../src/lib/activation-events";
+import { aiDisclosureStore, isAiDisclosureRequired } from "../../src/lib/ai-disclosure";
 import {
   buildSupportIssueBrief,
   getSupportDeliverySummary,
@@ -210,6 +212,7 @@ export default function MoreScreen() {
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("more");
   const clearSession = useSessionStore((state) => state.clearSession);
+  const authMethod = useSessionStore((state) => state.authMethod);
   const notificationRegistration = useSessionStore((state) => state.notificationRegistration);
   const setCurrentWorkspaceId = useSessionStore((state) => state.setCurrentWorkspaceId);
   const deviceId = useSessionStore((state) => state.deviceId);
@@ -243,6 +246,12 @@ export default function MoreScreen() {
   const [riskResolutionNote, setRiskResolutionNote] = useState("");
   const [riskActionMessage, setRiskActionMessage] = useState<string | null>(null);
   const [riskActionInFlight, setRiskActionInFlight] = useState(false);
+  const [deleteAccountConfirmation, setDeleteAccountConfirmation] = useState("");
+  const [deleteAccountMessage, setDeleteAccountMessage] = useState<string | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [showDeleteAccountConfirm, setShowDeleteAccountConfirm] = useState(false);
+  const [providerDisclosureStatus, setProviderDisclosureStatus] = useState<Record<string, boolean>>({});
+  const legalLinks = getAuthLegalLinks();
 
   const meQuery = useQuery({
     enabled: screenActive,
@@ -391,6 +400,48 @@ export default function MoreScreen() {
   );
   const archivedNotifications = inboxNotifications.filter((notification) => Boolean(notification.readAt));
   const unreadNotifications = inboxNotifications.filter((notification) => !notification.readAt);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const disclosureProviders = providerCatalog
+      .filter((provider) =>
+        isAiDisclosureRequired({
+          providerId: provider.providerId,
+          requestPath: provider.readiness.requestPath,
+        }),
+      )
+      .map((provider) => ({
+        label: provider.label,
+        providerId: provider.providerId,
+      }))
+      .filter(
+        (provider, index, list) =>
+          list.findIndex((candidate) => candidate.providerId === provider.providerId) === index,
+      );
+
+    if (!workspaceId || disclosureProviders.length === 0) {
+      setProviderDisclosureStatus({});
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void Promise.all(
+      disclosureProviders.map(async (provider) => [
+        provider.providerId,
+        await aiDisclosureStore.hasAcknowledged(workspaceId, provider.providerId),
+      ] as const),
+    ).then((entries) => {
+      if (!cancelled) {
+        setProviderDisclosureStatus(Object.fromEntries(entries));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [providerCatalog, workspaceId]);
   const startupAppStartedAt = useStartupMetricsStore((state) => state.appStartedAt);
   const startupMarks = useStartupMetricsStore((state) => state.marks);
   const startupScreens = useStartupMetricsStore((state) => state.screens);
@@ -694,6 +745,31 @@ export default function MoreScreen() {
     setUser(null);
     queryClient.clear();
     router.replace("/sign-in");
+  }
+
+  async function deleteAccount() {
+    try {
+      setDeletingAccount(true);
+      setDeleteAccountMessage(null);
+      await Promise.all([
+        api.deleteAccount(),
+        api.revokeCurrentNotificationDevice().catch(() => undefined),
+      ]);
+      await clearSession("Account deleted.");
+      setCurrentWorkspaceId(null);
+      setNotificationRegistration({
+        message: null,
+        status: "idle",
+        tokenHint: null,
+      });
+      setUser(null);
+      queryClient.clear();
+      router.replace("/sign-in");
+    } catch (error) {
+      setDeleteAccountMessage(error instanceof Error ? error.message : "Account deletion failed.");
+    } finally {
+      setDeletingAccount(false);
+    }
   }
 
   async function openSupportMailDraft() {
@@ -1176,7 +1252,7 @@ export default function MoreScreen() {
         </Card>
 
         <Card>
-          <Heading level={3}>Workspace & access</Heading>
+          <Heading level={3}>Operator-admin workspace controls</Heading>
           <InlineRow>
             <Pill tone="warning">{getReleaseChannelLabel()}</Pill>
             <Pill tone="neutral">{getBillingChannelLabel()}</Pill>
@@ -1199,7 +1275,7 @@ export default function MoreScreen() {
         </Card>
 
         <Card>
-          <Heading level={3}>Workspace settings</Heading>
+          <Heading level={3}>Operator-admin workspace settings</Heading>
           {adminWorkspaceQuery.error instanceof Error ? (
             <Muted>{adminWorkspaceQuery.error.message}</Muted>
           ) : adminWorkspaceQuery.isLoading ? (
@@ -1278,7 +1354,7 @@ export default function MoreScreen() {
                   Billing restricted
                 </ActionButton>
               </InlineRow>
-              <Muted>Billing state affects payment access. Workspace status controls whether the workspace is active or suspended.</Muted>
+              <Muted>Billing state affects managed-provider access. Workspace status controls whether the workspace is active or suspended.</Muted>
               {workspaceControlsPreview.preview ? (
                 <NoticeCard
                   tone={
@@ -1340,11 +1416,109 @@ export default function MoreScreen() {
 
         <Card>
           <Heading level={3}>Account</Heading>
+          <InlineRow>
+            <Pill tone="neutral">{getAuthMethodLabel(authMethod)}</Pill>
+          </InlineRow>
+          <Muted>{getAuthProviderSummary(authMethod)}</Muted>
+          <InlineRow>
+            {legalLinks.map((link) => (
+              <Pressable key={link.label} onPress={() => void Linking.openURL(link.url)}>
+                <Text
+                  style={{
+                    color: tokens.primaryButton,
+                    fontFamily: tokens.fontStrong,
+                    fontSize: 14,
+                    fontWeight: "600",
+                  }}
+                >
+                  {link.label}
+                </Text>
+              </Pressable>
+            ))}
+          </InlineRow>
+          {Object.keys(providerDisclosureStatus).length > 0 ? (
+            <Card compact variant="subtle">
+              <Heading level={3}>AI provider disclosure</Heading>
+              <Muted>Flaude blocks the first live provider send until you accept the provider-sharing notice.</Muted>
+              <InlineRow>
+                {providerCatalog
+                  .filter((provider) => provider.providerId in providerDisclosureStatus)
+                  .filter(
+                    (provider, index, list) =>
+                      list.findIndex((candidate) => candidate.providerId === provider.providerId) === index,
+                  )
+                  .map((provider) => (
+                    <Pill
+                      key={provider.providerId}
+                      tone={providerDisclosureStatus[provider.providerId] ? "success" : "warning"}
+                    >
+                      {providerDisclosureStatus[provider.providerId]
+                        ? `${provider.label} accepted`
+                        : `${provider.label} needs review`}
+                    </Pill>
+                  ))}
+              </InlineRow>
+            </Card>
+          ) : null}
           <Muted>Sign out clears the local session and revokes this device registration.</Muted>
-          <ActionButton onPress={() => void signOut()} tone="danger">
+          <Muted>Delete account permanently removes this invited-beta account from Flaude.</Muted>
+          <ActionButton onPress={() => setShowDeleteAccountConfirm(true)} tone="danger">
+            Delete account
+          </ActionButton>
+          <ActionButton onPress={() => void signOut()} tone="secondary">
             Sign out
           </ActionButton>
         </Card>
+      </BottomCardModal>
+
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton
+              onPress={() => {
+                setDeleteAccountConfirmation("");
+                setDeleteAccountMessage(null);
+                setShowDeleteAccountConfirm(false);
+              }}
+              size="compact"
+              tone="secondary"
+            >
+              Cancel
+            </ActionButton>
+            <ActionButton
+              disabled={deleteAccountConfirmation !== "DELETE" || deletingAccount}
+              onPress={() => void deleteAccount()}
+              size="compact"
+              tone="danger"
+            >
+              {deletingAccount ? "Deleting..." : "Delete account"}
+            </ActionButton>
+          </InlineRow>
+        }
+        detail="Type DELETE to permanently remove this invited-beta account. This action signs the device out and clears the stored account from Flaude."
+        onClose={() => {
+          setDeleteAccountConfirmation("");
+          setDeleteAccountMessage(null);
+          setShowDeleteAccountConfirm(false);
+        }}
+        title="Delete account"
+        visible={showDeleteAccountConfirm}
+      >
+        {deleteAccountMessage ? (
+          <NoticeCard title="Account deletion failed" tone="danger">
+            {deleteAccountMessage}
+          </NoticeCard>
+        ) : null}
+        <Field
+          autoCapitalize="characters"
+          autoCorrect={false}
+          onChangeText={setDeleteAccountConfirmation}
+          placeholder="Type DELETE to confirm"
+          value={deleteAccountConfirmation}
+        />
+        <Muted>
+          The Privacy Policy should also provide the outside-the-app deletion route required for store review.
+        </Muted>
       </BottomCardModal>
 
       <BottomCardModal

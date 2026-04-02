@@ -43,6 +43,7 @@ It should not currently be released as:
 - billing changes, plan changes, and entitlement changes happen on web/admin surfaces
 - the mobile app must never imply that a user can buy more credits or upgrade a plan in-app
 - the More screen should expose this posture directly so release truth is visible in-product, not only in docs
+- the detailed billing posture contract lives in `docs/BILLING_POSTURE_MODEL.md`
 
 ## App Review And Store-Safety Guardrails
 

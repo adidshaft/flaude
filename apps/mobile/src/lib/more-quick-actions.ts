@@ -20,7 +20,7 @@ export function buildMoreQuickActions(input: {
       detail:
         input.settledCostCents > 0
           ? `Spend and budget truth are available, with ${input.unreadCount} alert${input.unreadCount === 1 ? "" : "s"} nearby.`
-          : "Open settled spend, forecast, and budget posture without implying in-app billing changes.",
+          : "Open settled spend, forecast, and budget posture without implying self-serve billing changes.",
       icon: "activity",
       id: "usage",
       title: "Usage",

@@ -323,9 +323,9 @@ export default function UsageScreen() {
                 {getBillingUpgradeLabel(data?.billing ?? null)}
               </Pill>
             </InlineRow>
-            <Heading level={3}>Plan and billing</Heading>
+            <Heading level={3}>Plan and billing posture</Heading>
             <Muted>{getBillingCreditLabel(data?.billing ?? null)}</Muted>
-            <Muted>{data?.billing?.planNotice ?? "Plan details appear with workspace billing data."}</Muted>
+            <Muted>{data?.billing?.planNotice ?? "Plan details appear with workspace billing data and operator-managed credit posture."}</Muted>
             <NoticeCard tone={getBillingSummaryTone(data?.billing ?? null)} title={getBillingConsequenceLabel(data?.billing ?? null)}>
               {getBillingNextActionLabel(data?.billing ?? null)}
             </NoticeCard>

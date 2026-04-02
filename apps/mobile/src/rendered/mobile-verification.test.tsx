@@ -458,7 +458,7 @@ describe("rendered mobile verification", () => {
     expect(text).toContain("Continue with Google");
     expect(text).toContain("Privacy Policy");
     expect(text).toContain("Terms of Service");
-    expect(text).toContain("Connection settings");
+    expect(text).toContain("Workspace activation");
   });
 
   it("renders an empty home workspace with clear first actions", async () => {

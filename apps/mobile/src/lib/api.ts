@@ -903,6 +903,10 @@ export const api = {
     request<{ ok: boolean }>("/v1/auth/logout", {
       method: "POST",
     }),
+  deleteAccount: () =>
+    request<{ ok: boolean }>("/v1/account", {
+      method: "DELETE",
+    }),
   markNotificationRead: (notificationId: string) =>
     request<{ ok: boolean }>(`/v1/notifications/${notificationId}/read`, {
       method: "POST",

@@ -254,7 +254,7 @@ export function getBillingLaneLabel(billing: BillingSummaryLike | null) {
     case "enterprise":
       return "Enterprise";
     default:
-      return "Operator beta";
+      return "Operator-gated beta";
   }
 }
 
@@ -282,11 +282,11 @@ export function getBillingLaunchLabel(billing: BillingSummaryLike | null) {
 
   switch (billing.entitlements.launchStage) {
     case "beta":
-      return "Beta rollout";
+      return "Operator-gated beta";
     case "gated":
       return "Operator gated";
     default:
-      return "Launch ready";
+      return "Provisioned";
   }
 }
 

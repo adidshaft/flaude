@@ -24,7 +24,7 @@ describe("access state helpers", () => {
         planId: "beta_byok",
         status: "active",
       })?.detail,
-    ).toContain("outside mobile");
+    ).toContain("operator/admin surfaces");
 
     expect(
       getWorkspaceAccessBanner({
@@ -50,7 +50,7 @@ describe("access state helpers", () => {
         planId: "team_managed",
         status: "active",
       })?.detail,
-    ).toContain("outside mobile");
+    ).toContain("operator/admin surfaces");
 
     expect(
       getWorkspaceAccessBanner({

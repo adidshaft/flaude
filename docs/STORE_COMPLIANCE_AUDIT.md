@@ -1,8 +1,8 @@
 # Store Compliance Audit
 
-Status: phase 115 baseline audit for the current branch on 2026-04-02.
+Status: updated for the integrated launch-readiness branch on 2026-04-02.
 
-This audit treats Flaude as it actually exists today:
+This audit treats Flaude as it exists after the current auth, billing-truth, deletion, and AI-disclosure work:
 
 - mobile-first AI workspace
 - invited and operator-gated beta
@@ -26,24 +26,23 @@ Google:
 
 ### Apple
 
-- Guideline 4.8 requires an Apple-equivalent primary login option if the app offers Google Sign-In or another third-party/social login for the primary app account.
-- Guideline 4.8 exceptions do not cleanly fit Flaude's current auth posture because the app is not exclusively using a company-owned login system, is not only a client for one external third-party account, and currently supports direct in-app account creation.
-- Guideline 5.1.1 requires an in-app privacy-policy link, data-retention and deletion explanation, and in-app account deletion when the app supports account creation.
-- Guideline 5.1.2 requires clear disclosure and explicit permission before sharing personal data with third parties, including third-party AI.
+- Guideline 4.8 requires Sign in with Apple when Google Sign-In or another third-party login is used for the primary account, unless a narrow exception applies. Flaude does not cleanly fit those exceptions.
+- Guideline 5.1.1 requires a visible privacy-policy path and in-app account deletion when the app supports account creation.
+- Guideline 5.1.2 requires clear disclosure before sharing user data with third parties when that sharing is material to the experience.
 - Guideline 3.1.1 still applies to digital features sold in-app.
-- Guideline 3.1.3(c) and 3.1.3(f) still support the narrower companion or enterprise-service posture with no in-app purchase flow and no purchase CTA.
+- Guideline 3.1.3(c) and 3.1.3(f) support the narrower companion posture with no in-app purchase flow and no purchase CTA.
 
 ### Google Play
 
-- The User Data policy requires transparent disclosure of access, collection, use, handling, and sharing of user data.
-- If data access, collection, use, or sharing is not within the user's reasonable expectation, Google requires an in-app prominent disclosure and affirmative consent before collection starts.
-- The User Data policy also requires in-app account deletion if the app allows in-app account creation, plus an outside-the-app deletion route.
-- The Payments policy still requires Google Play Billing for digital goods or services sold in-app unless a specific exception or enrolled billing program applies.
-- The US alternative billing program exists, but Google states developers relying on that path must enroll and comply with the program requirements; the current published deadline cited for legacy US alternative billing outside the pilot path is January 28, 2026.
+- The User Data policy requires transparent disclosure of collection, use, and sharing of user data.
+- When sharing is not within reasonable user expectation, Google requires an in-app prominent disclosure and affirmative consent before collection starts.
+- If the app allows in-app account creation, Google also requires in-app account deletion plus an outside-the-app deletion route.
+- The Payments policy still requires Google Play Billing for in-app digital-goods sales unless a specific exception or enrolled billing program applies.
+- The US alternative billing program exists, but it is heavier than Flaude's current invited-beta posture and does not justify a quiet external checkout path.
 
 ## Launch-path decision
 
-Flaude should remain on the invited beta companion path for this cycle:
+Flaude should remain on the invited-beta companion path for this cycle:
 
 - no in-app purchase flow
 - no self-serve credit packs
@@ -51,7 +50,7 @@ Flaude should remain on the invited beta companion path for this cycle:
 - usage visibility stays in-app
 - billing and entitlement changes stay on web or operator-admin surfaces
 
-This is the narrower and more defensible path against both Apple and Google policy for the current product truth.
+This remains the narrowest defensible policy posture for the current product truth.
 
 ## Surface audit
 
@@ -65,31 +64,27 @@ Intended job:
 
 Current state:
 
-- email/password sign-in and registration are functional in [apps/mobile/app/sign-in.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/sign-in.tsx)
-- activation tracking and workspace bootstrap are already wired
+- [apps/mobile/app/sign-in.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/sign-in.tsx) now offers Apple, Google, and email/password in one compact auth card
+- visible Privacy Policy and Terms of Service links are present on the auth surface
+- provider availability is truthful: Apple and Google stay visible but fall back cleanly when backend config is missing
 
 Keep:
 
 - compact single-screen auth flow
-- calm invite-only beta framing
-- workspace-first activation after sign-in
+- workspace-first copy
+- invited-beta framing
 
 Irrelevant or noisy:
 
-- the line `Secure, terminal-first client.` in [apps/mobile/app/sign-in.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/sign-in.tsx) overstates the product and tilts toward remote-shell framing
-- the current screen has no visible legal links and no account-deletion posture
+- disabled provider pills plus fallback messaging add a little density, but they are justified by the need to stay truthful across differently configured builds
 
 Missing:
 
-- Sign in with Apple
-- Google Sign-In
-- privacy-policy and terms links on the auth surface
-- explicit account-deletion path or account-deletion disclosure
+- no major UI gap remains here
 
 Misleading:
 
-- the auth copy currently emphasizes terminal identity instead of mobile workspace identity
-- adding Google Sign-In without Apple Sign-In would be App Store risky
+- residual risk is operational, not structural: published legal pages and real provider audience config still need to exist in production
 
 ### Home
 
@@ -104,20 +99,20 @@ Current state:
 Keep:
 
 - workspace context card
-- primary action priority
+- primary action hierarchy
 - honest blocked or restricted banners
 
 Irrelevant or noisy:
 
-- low-signal detail density in some sections still reads like internal state reporting rather than first-value guidance
+- some cards still carry more state detail than a first-glance mobile summary strictly needs
 
 Missing:
 
-- nothing launch-critical beyond a fresh copy pass after auth and billing posture changes land
+- no launch-critical gap
 
 Misleading:
 
-- low risk here; this surface is mostly on-model already
+- the current return-to-work ordering can still favor CLI over chat in some mixed-workspace states, which slightly pulls the product back toward terminal-first framing
 
 ### Chat
 
@@ -128,27 +123,28 @@ Intended job:
 Current state:
 
 - [apps/mobile/app/(tabs)/chat.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/chat.tsx) keeps thread-level provider, model, mode, project, and linked CLI truth
-- compact and focused composer patterns are valuable
+- the first live provider-backed send is now blocked behind explicit disclosure
+- disclosure acknowledgment is persisted per workspace and provider in [apps/mobile/src/lib/ai-disclosure.ts](/Users/amanpandey/projects/flaude/apps/mobile/src/lib/ai-disclosure.ts)
 
 Keep:
 
 - thread-level model choice
 - `Planning / Fast`
 - project-aware context
-- linked CLI/session truth
+- linked CLI truth
+- first-send provider disclosure
 
 Irrelevant or noisy:
 
-- some recent composer chrome in [apps/mobile/src/components/chat/compose.tsx](/Users/amanpandey/projects/flaude/apps/mobile/src/components/chat/compose.tsx) dropped supporting truth labels that older tests were still expecting
+- the newer environment-context chrome is helpful, but it should stay secondary to the transcript and composer
 
 Missing:
 
-- explicit first-use AI provider disclosure before the first provider-backed request
-- a later, non-blocking place to review the user's provider-sharing consent posture
+- no launch-critical blocker remains on the send path
 
 Misleading:
 
-- the app currently exposes provider/billing truth, but it does not yet explicitly stop the first provider-backed send to explain third-party sharing
+- disclosure persistence is currently device-local, not server-audited, so docs and operators should not overstate it as cross-device consent tracking
 
 ### CLI
 
@@ -158,8 +154,7 @@ Intended job:
 
 Current state:
 
-- [apps/mobile/app/(tabs)/runs.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/runs.tsx) is still correctly positioned as session-based work, not a raw terminal app
-- restore logic and active-session truth remain strong
+- [apps/mobile/app/(tabs)/runs.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/runs.tsx) remains correctly positioned as session-based work, not a raw terminal app
 
 Keep:
 
@@ -169,15 +164,15 @@ Keep:
 
 Irrelevant or noisy:
 
-- some presentation churn has drifted rendered test expectations without clearly improving the underlying product truth
+- minor layout churn was enough to cause rendered-test drift, but not enough to justify changing the product claim
 
 Missing:
 
-- nothing store-critical beyond keeping remote-shell overclaim out of UI copy
+- no store-critical gap here
 
 Misleading:
 
-- no major new store issue found, but this surface must continue to avoid full-shell framing
+- this surface must continue to avoid full-shell framing
 
 ### Projects
 
@@ -188,25 +183,24 @@ Intended job:
 Current state:
 
 - [apps/mobile/app/(tabs)/projects.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/projects.tsx) is useful and mostly truthful
-- project scope card and work-context links are worth keeping
 
 Keep:
 
 - project scope card
 - project search
-- explicit preview/build state
+- explicit preview and build state
 
 Irrelevant or noisy:
 
-- some explanatory copy is longer than it needs to be for repeated daily use
+- some repeated helper copy could still be trimmed
 
 Missing:
 
-- no major auth/compliance blocker here
+- no major auth or compliance blocker
 
 Misleading:
 
-- watch older copy that can still imply broader build or deploy coverage than currently supported
+- older copy still needs to avoid implying broader build or deploy coverage than the repo actually supports
 
 ### Usage
 
@@ -216,7 +210,7 @@ Intended job:
 
 Current state:
 
-- [apps/mobile/app/(tabs)/usage.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/usage.tsx) is already strong on settled-versus-estimated truth and workspace context
+- [apps/mobile/app/(tabs)/usage.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/usage.tsx) is strong on settled-versus-estimated truth and operator-managed billing posture
 
 Keep:
 
@@ -226,38 +220,84 @@ Keep:
 
 Irrelevant or noisy:
 
-- some reconciliation detail is more internal than beta users need on first scan
+- some reconciliation detail is still more internal than many beta users will need
 
 Missing:
 
-- a cleaner explicit statement that upgrades or managed changes do not happen in-app for this launch posture
+- no major compliance gap remains here
 
 Misleading:
 
-- low current risk, but the screen must continue to avoid any buy-more or upgrade affordance
+- low current risk, provided the app continues to avoid buy-more or upgrade affordances
 
 ### More
 
 Intended job:
 
-- hold account, support, provider readiness, device posture, and operator-gated controls without looking like raw control-plane plumbing
+- hold account, support, provider readiness, device posture, and role-gated operator controls without reading like raw control-plane plumbing
 
 Current state:
 
-- [apps/mobile/app/(tabs)/more.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/more.tsx) is still the densest and riskiest surface
-- it contains both genuinely valuable product truth and too much operator/admin detail for regular invited users
+- [apps/mobile/app/(tabs)/more.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/(tabs)/more.tsx) now includes account legal links, AI disclosure review state, and in-app account deletion
+- release posture, support/report flow, and provider readiness remain valuable
+- this is still the densest surface in the app
 
 Keep:
 
 - release posture summary
 - provider readiness visibility
 - support/report flow
-- role-gated operator/admin controls
+- role-gated operator-admin controls
+- account legal and deletion access
 
 Irrelevant or noisy:
 
-- the surface still reads too much like an internal control center in places
-- workspace billing controls are technically truthful but visually heavy for non-operator members
+- the workspace and admin sections are still denser than they should be for a normal invited member
+
+Missing:
+
+- no launch-critical compliance gap remains on this surface
+
+Misleading:
+
+- the main risk is readability, not policy: operator/admin controls still feel heavier than the rest of the product
+
+## Product-path judgment
+
+### Are we still on the right product path?
+
+Yes.
+
+The product still reads as a mobile-first AI workspace with constrained cloud execution, not a generic remote desktop. The strongest recent UI-overhaul changes are the compact auth card, Home work-context hierarchy, focused compose, project scope cards, and usage truth. The noisiest remaining area is still `More`.
+
+### Is the current product launch-ready?
+
+For invited beta, almost.
+
+The code path is now materially closer to a truthful launch candidate:
+
+- Apple and Google sign-in are implemented alongside email/password fallback
+- Privacy Policy and Terms links are present
+- in-app account deletion exists
+- first-use provider disclosure exists
+- billing posture stays operator-managed and no-IAP
+- tests and rendered verification are aligned with the current UI
+
+It is still not ready to describe as consumer-store ready or public self-serve because:
+
+- production auth audiences still need to be configured
+- published legal pages still need final privacy and deletion wording
+- disclosure persistence is device-local rather than server-audited
+- real-phone validation remains lighter than the current rendered harness
+- `More` still carries too much control-center density for a calm consumer-facing surface
+
+## Remaining blockers and follow-through
+
+- publish Privacy Policy and Terms pages with the outside-the-app deletion route expected by Apple and Google
+- confirm production Apple and Google auth audiences and redirect setup
+- keep the billing posture on the operator-managed companion path unless a full in-app purchase program is deliberately added later
+- keep the current disclosure model documented as device-local acknowledgment
+- continue trimming `More` density before any broader rollout
 
 Missing:
 
