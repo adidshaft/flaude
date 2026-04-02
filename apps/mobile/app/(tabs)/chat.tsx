@@ -40,6 +40,7 @@ import {
   getModelMetadataLine,
   type ConversationMode,
 } from "../../src/lib/chat-controls";
+import { buildTranscriptWindow } from "../../src/lib/chat-transcript";
 import {
   buildPrimaryThreadShortlist,
   buildProjectThreadGroups,
@@ -1570,6 +1571,7 @@ function ChatTranscript({
   }, [streamingText, scrollToBottom]);
 
   const messages = chatSessionQuery.data?.messages ?? [];
+  const transcriptWindow = useMemo(() => buildTranscriptWindow(messages, 6), [messages]);
   useEffect(() => {
     if (messages.length > 0) {
       const timer = setTimeout(scrollToBottom, 80);
@@ -1584,7 +1586,7 @@ function ChatTranscript({
   }
 
   const { tokens } = useThemeStyles();
-  const visibleMessages = showFullTranscript ? messages : messages.slice(-6);
+  const visibleMessages = showFullTranscript ? messages : transcriptWindow.visibleItems;
 
   const styles = useMemo(
     () =>
@@ -1668,12 +1670,12 @@ function ChatTranscript({
           {getEmptySurfacePrompt("chat").detail}
         </NoticeCard>
       ) : null}
-      {messages.length > visibleMessages.length ? (
+      {transcriptWindow.hiddenCount > 0 ? (
         <Pressable
           onPress={() => setShowFullTranscript(true)}
           style={{ paddingVertical: 6, alignItems: "center" }}
         >
-          <Muted>{messages.length - visibleMessages.length} earlier messages hidden</Muted>
+          <Muted>{transcriptWindow.hiddenCount} earlier messages hidden</Muted>
         </Pressable>
       ) : null}
       {visibleMessages.map((message) => {
@@ -1716,9 +1718,9 @@ function ChatTranscript({
           </View>
         </View>
       ) : null}
-      {messages.length > 6 ? (
+      {transcriptWindow.totalCount > 6 ? (
         <ActionButton onPress={() => setShowFullTranscript((c) => !c)} tone="secondary" size="compact">
-          {showFullTranscript ? "Show recent only" : `Show all ${messages.length} messages`}
+          {showFullTranscript ? "Show recent only" : `Show all ${transcriptWindow.totalCount} messages`}
         </ActionButton>
       ) : null}
       {chatSessionId ? (

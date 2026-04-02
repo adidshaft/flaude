@@ -988,6 +988,43 @@ describe("@flaude/db chat sessions", () => {
       await store.close();
     }
   });
+
+  it("returns a compact recent chat history window and the full message count", async () => {
+    const root = await mkdtemp(join(tmpdir(), "flaude-db-chat-history-"));
+    tempRoots.push(root);
+    const store = await FlaudeStore.create(join(root, "db"));
+
+    try {
+      const owner = await store.registerUser({
+        email: "chat-history@example.com",
+        name: "Chat History",
+        passwordHash: "password-hash",
+      });
+      const workspace = await store.createWorkspace({
+        name: "History Workspace",
+        ownerUserId: owner.id,
+      });
+      const session = await store.createChatSession({
+        conversationMode: "planning",
+        modelId: "mock/ship-fast",
+        providerId: "mock",
+        title: "History lane",
+        workspaceId: workspace.id,
+      });
+
+      await store.createMessage(session.id, "user", "Message 1");
+      await store.createMessage(session.id, "assistant", "Message 2");
+      await store.createMessage(session.id, "user", "Message 3");
+
+      await expect(store.countChatMessages(session.id)).resolves.toBe(3);
+      await expect(store.listRecentChatMessages(session.id, 2)).resolves.toEqual([
+        expect.objectContaining({ content: "Message 2", role: "assistant" }),
+        expect.objectContaining({ content: "Message 3", role: "user" }),
+      ]);
+    } finally {
+      await store.close();
+    }
+  });
 });
 
 describe("@flaude/db usage aggregation", () => {

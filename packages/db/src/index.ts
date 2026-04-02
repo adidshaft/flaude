@@ -2070,6 +2070,47 @@ export class FlaudeStore {
     }));
   }
 
+  async listRecentChatMessages(chatSessionId: string, limit = 14) {
+    const boundedLimit = Math.max(1, Math.min(limit, 100));
+    const result = await this.db.query<{
+      id: string;
+      chat_session_id: string;
+      role: ChatMessage["role"];
+      content: string;
+      metadata: unknown;
+      created_at: string;
+    }>(
+      `select *
+         from (
+           select *
+             from messages
+            where chat_session_id = $1
+            order by created_at desc
+            limit $2
+         ) as recent_messages
+        order by created_at asc`,
+      [chatSessionId, boundedLimit],
+    );
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      chatSessionId: row.chat_session_id,
+      role: row.role,
+      content: row.content,
+      metadata: parseJson(row.metadata, {}),
+      createdAt: row.created_at,
+    }));
+  }
+
+  async countChatMessages(chatSessionId: string) {
+    const result = await this.db.query<{ count: string }>(
+      `select count(*)::int as count from messages where chat_session_id = $1`,
+      [chatSessionId],
+    );
+
+    return Number(result.rows[0]?.count ?? 0);
+  }
+
   async createMessage(
     chatSessionId: string,
     role: ChatMessage["role"],

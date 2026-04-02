@@ -65,6 +65,41 @@ describe("chat control helpers", () => {
     expect(options.find((option) => option.id === "workflows")?.disabled).toBe(true);
   });
 
+  it("prefers the most relevant linked terminal when assembling mention context", () => {
+    const result = appendContextSnippet("Investigate this", "mentions", {
+      jobs: [],
+      linkedTerminalSessions: [
+        {
+          createdAt: "2026-04-01T00:00:00.000Z",
+          currentJobId: null,
+          id: "terminal_idle",
+          lastCommandAt: null,
+          projectId: "project_1",
+          status: "idle",
+          title: "Idle lane",
+          updatedAt: "2026-04-01T00:00:00.000Z",
+          workspaceId: "workspace_1",
+        },
+        {
+          createdAt: "2026-04-01T00:05:00.000Z",
+          currentJobId: null,
+          id: "terminal_running",
+          lastCommandAt: null,
+          projectId: "project_1",
+          status: "running",
+          title: "Running lane",
+          updatedAt: "2026-04-01T00:10:00.000Z",
+          workspaceId: "workspace_1",
+        },
+      ],
+      selectedChatSession: null,
+      selectedProject: null,
+    });
+
+    expect(result).toContain("Linked CLI context: Running lane (running).");
+    expect(result).not.toContain("Idle lane");
+  });
+
   it("appends truthful context snippets to the draft", () => {
     const result = appendContextSnippet("Investigate this", "mentions", {
       jobs: [],

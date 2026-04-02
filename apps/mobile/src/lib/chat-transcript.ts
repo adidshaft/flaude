@@ -16,6 +16,18 @@ export type AssistantArtifactSummary = {
 
 export type TranscriptCodeBlockKind = "code" | "diff";
 
+export function buildTranscriptWindow<T>(items: T[] | null | undefined, limit = 6) {
+  const boundedLimit = Math.max(1, limit);
+  const entries = items ?? [];
+  const visibleItems = entries.slice(-boundedLimit);
+
+  return {
+    hiddenCount: Math.max(entries.length - visibleItems.length, 0),
+    totalCount: entries.length,
+    visibleItems,
+  };
+}
+
 const FILE_REFERENCE_PATTERN =
   /`([^`\n]+?\.(?:tsx|ts|jsx|js|json|md|html|css|yaml|yml|sh))`|((?:[A-Za-z0-9_.()[\]-]+\/)+[A-Za-z0-9_.()[\]-]+\.(?:tsx|ts|jsx|js|json|md|html|css|yaml|yml|sh))|\b([A-Za-z0-9_.()[\]-]+\.(?:tsx|ts|jsx|js|json|md|html|css|yaml|yml|sh))\b/g;
 const COMMAND_INLINE_PATTERN = /`([^`\n]+)`/g;

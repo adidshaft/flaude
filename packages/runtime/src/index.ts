@@ -57,6 +57,7 @@ export type RuntimeChatRequest = {
   providerId: ProviderId;
   modelId: string;
   conversationMode?: ConversationMode;
+  historySummary?: string | null;
   prompt: string;
   history: Array<Pick<ChatMessage, "content" | "role">>;
   workspaceName: string;
@@ -541,16 +542,67 @@ export function compactConversation(messages: Array<Pick<ChatMessage, "content" 
   return {
     summaryNeeded,
     messages: keep,
-    summary: summaryNeeded
-      ? `Compacted ${messages.length - limit} older messages to keep current intent, active constraints, and recent tool results.`
-      : null,
+    summary: summaryNeeded ? buildConversationHistorySummary(messages.slice(0, -limit)) : null,
   };
+}
+
+export function getConversationModeHistoryLimit(conversationMode: ConversationMode = "planning") {
+  return conversationMode === "fast" ? 8 : 14;
+}
+
+export function getConversationModeSummaryLookback(conversationMode: ConversationMode = "planning") {
+  return conversationMode === "fast" ? 4 : 6;
+}
+
+function compactSummarySnippet(content: string, maxLength = 96) {
+  const normalized = content.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return "";
+  }
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+  return `${normalized.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
+}
+
+export function buildConversationHistorySummary(
+  omittedMessagesOrHistory: number | Array<Pick<ChatMessage, "content" | "role">>,
+) {
+  const omittedMessages = Array.isArray(omittedMessagesOrHistory)
+    ? omittedMessagesOrHistory
+    : Array.from({ length: Math.max(0, omittedMessagesOrHistory) }, () => null);
+  const omittedCount = omittedMessages.length;
+
+  if (omittedCount <= 0) {
+    return null;
+  }
+
+  if (!Array.isArray(omittedMessagesOrHistory)) {
+    return `Compacted ${omittedCount} older messages to keep current intent, active constraints, and recent tool results.`;
+  }
+
+  const recentOmitted = omittedMessagesOrHistory
+    .slice(-3)
+    .map((message) => {
+      const snippet = compactSummarySnippet(message.content);
+      if (!snippet) {
+        return null;
+      }
+      return `${message.role}: ${snippet}`;
+    })
+    .filter((message): message is string => Boolean(message));
+
+  if (!recentOmitted.length) {
+    return `Compacted ${omittedCount} older messages to keep current intent, active constraints, and recent tool results.`;
+  }
+
+  return `Compacted ${omittedCount} older messages. Recent omitted context: ${recentOmitted.join(" | ")}`;
 }
 
 function getConversationModeRuntimePolicy(conversationMode: ConversationMode = "planning") {
   if (conversationMode === "fast") {
     return {
-      historyLimit: 8,
+      historyLimit: getConversationModeHistoryLimit("fast"),
       instruction:
         "Conversation mode: Fast. Prefer direct execution, lower latency, fewer exploratory branches, and concise responses unless risk or ambiguity requires more detail.",
       liveOutputRatio: 0.55,
@@ -560,7 +612,7 @@ function getConversationModeRuntimePolicy(conversationMode: ConversationMode = "
   }
 
   return {
-    historyLimit: 14,
+    historyLimit: getConversationModeHistoryLimit("planning"),
     instruction:
       "Conversation mode: Planning. Think through dependencies, sequence work carefully, surface tradeoffs, and use deeper multi-step reasoning before execution when the task benefits from it.",
     liveOutputRatio: 1,
@@ -572,6 +624,7 @@ function getConversationModeRuntimePolicy(conversationMode: ConversationMode = "
 export function buildRuntimePrompt(request: RuntimeChatRequest) {
   const policy = getConversationModeRuntimePolicy(request.conversationMode);
   const compacted = compactConversation(request.history, policy.historyLimit);
+  const historySummary = request.historySummary ?? compacted.summary;
   const historyBlock = compacted.messages
     .map((message) => `${message.role.toUpperCase()}: ${message.content}`)
     .join("\n\n");
@@ -582,7 +635,7 @@ export function buildRuntimePrompt(request: RuntimeChatRequest) {
     request.projectName ? `Project: ${request.projectName}` : null,
     policy.instruction,
     policy.summary,
-    compacted.summary ? `Context summary: ${compacted.summary}` : null,
+    historySummary ? `Context summary: ${historySummary}` : null,
     "Keep answers practical, transparent about risk, and optimized for mobile review.",
     historyBlock ? `Recent conversation:\n${historyBlock}` : null,
     `User request:\n${request.prompt}`,

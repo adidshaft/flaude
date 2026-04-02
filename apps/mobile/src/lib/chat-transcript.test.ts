@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildAssistantArtifactSummary,
   buildTranscriptBlocks,
+  buildTranscriptWindow,
   extractCommandReferences,
   extractFileReferences,
   getTranscriptCodeBlockKind,
@@ -159,6 +160,24 @@ Preview ready
       commands: [],
       files: [],
       resultHighlights: [],
+    });
+  });
+
+  it("windows transcript messages without duplicating the visible slice logic", () => {
+    expect(
+      buildTranscriptWindow(
+        [
+          { id: "message_1" },
+          { id: "message_2" },
+          { id: "message_3" },
+          { id: "message_4" },
+        ],
+        2,
+      ),
+    ).toEqual({
+      hiddenCount: 2,
+      totalCount: 4,
+      visibleItems: [{ id: "message_3" }, { id: "message_4" }],
     });
   });
 });

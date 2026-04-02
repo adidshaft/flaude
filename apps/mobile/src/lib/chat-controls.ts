@@ -7,6 +7,7 @@ import type {
 } from "./api";
 import { buildJobSummary } from "./jobs";
 import { getProviderAvailabilityLabel, getProviderRequestPathLabel } from "./provider-readiness";
+import { resolveLinkedTerminalJumpTarget } from "./chat-workspace";
 
 export type ConversationMode = "planning" | "fast";
 
@@ -121,7 +122,7 @@ export function buildAddContextOptions({
     {
       detail:
         selectedProject || selectedChatSession || linkedTerminalSessions.length
-          ? "Insert the current project, thread, and linked CLI lane as explicit text context."
+          ? "Insert the current project, thread, and most relevant CLI lane as explicit text context."
           : "Open or create a thread first so Flaude has project or CLI context to reference.",
       disabled: !selectedProject && !selectedChatSession && linkedTerminalSessions.length === 0,
       id: "mentions",
@@ -155,6 +156,7 @@ export function appendContextSnippet(
   }: AddContextInput,
 ) {
   const snippets: string[] = [];
+  const linkedTerminalSession = resolveLinkedTerminalJumpTarget(linkedTerminalSessions).session;
   if (optionId === "mentions") {
     if (selectedProject) {
       snippets.push(`Project context: ${selectedProject.name} (${selectedProject.type}).`);
@@ -162,8 +164,8 @@ export function appendContextSnippet(
     if (selectedChatSession) {
       snippets.push(`Thread context: ${selectedChatSession.title}.`);
     }
-    if (linkedTerminalSessions[0]) {
-      snippets.push(`Linked CLI context: ${linkedTerminalSessions[0].title} (${linkedTerminalSessions[0].status}).`);
+    if (linkedTerminalSession) {
+      snippets.push(`Linked CLI context: ${linkedTerminalSession.title} (${linkedTerminalSession.status}).`);
     }
   }
 

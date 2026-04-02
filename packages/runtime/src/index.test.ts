@@ -38,8 +38,11 @@ vi.mock("@google/genai", () => ({
 
 import {
   PRICING_VERSION,
+  buildConversationHistorySummary,
   buildRuntimePrompt,
   getModelCatalog,
+  getConversationModeHistoryLimit,
+  getConversationModeSummaryLookback,
   getProviderCredentialSummary,
   getProviderReadiness,
   getRuntimeMode,
@@ -183,6 +186,46 @@ describe("runtime helpers", () => {
     expect(fastPrompt).toContain("Conversation mode: Fast.");
     expect(planningPrompt).toContain("Conversation mode: Planning.");
     expect(fast.estimate.estimatedOutputTokens).toBeLessThan(planning.estimate.estimatedOutputTokens);
+  });
+
+  it("summarizes compacted conversation history explicitly", () => {
+    expect(buildConversationHistorySummary(0)).toBeNull();
+    expect(buildConversationHistorySummary(5)).toContain("Compacted 5 older messages");
+    expect(getConversationModeHistoryLimit("fast")).toBe(8);
+    expect(getConversationModeHistoryLimit("planning")).toBe(14);
+    expect(getConversationModeSummaryLookback("fast")).toBe(4);
+    expect(getConversationModeSummaryLookback("planning")).toBe(6);
+  });
+
+  it("includes recent omitted snippets when summarizing a compacted history window", () => {
+    expect(
+      buildConversationHistorySummary([
+        { content: "Earlier assistant note with    extra spacing and a longer explanation that should trim", role: "assistant" },
+        { content: "Earlier user request", role: "user" },
+        { content: "Older follow-up with more detail", role: "assistant" },
+        { content: "Most recent omitted request that should still be represented", role: "user" },
+      ]),
+    ).toContain("Recent omitted context:");
+  });
+
+  it("uses an injected history summary when the caller already windowed history", () => {
+    const prompt = buildRuntimePrompt({
+      conversationMode: "planning",
+      history: [
+        { content: "Recent assistant note", role: "assistant" },
+        { content: "Recent user request", role: "user" },
+      ],
+      historySummary: "Compacted 6 older messages to keep current intent, active constraints, and recent tool results.",
+      modelId: "mock/ship-fast",
+      projectName: "Workspace shell",
+      prompt: "Refine the recovery path.",
+      providerId: "mock",
+      workspaceName: "Workspace",
+    });
+
+    expect(prompt).toContain("Context summary: Compacted 6 older messages");
+    expect(prompt).toContain("Recent assistant note");
+    expect(prompt).toContain("Recent user request");
   });
 
   it("prefers workspace BYOK over environment keys", () => {

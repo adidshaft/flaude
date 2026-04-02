@@ -14,6 +14,8 @@ import type { AuditContext, RemoteExecutionJournal } from "@flaude/contracts";
 import {
   estimateBuildUsage,
   estimateDeployUsage,
+  getConversationModeHistoryLimit,
+  getConversationModeSummaryLookback,
   settleTerminalCommandUsage,
   streamChatResponse,
   type RuntimeProviderConfig,
@@ -550,7 +552,9 @@ async function handleChatJob(
     throw Object.assign(new Error("Chat job lost its session or workspace state."), { code: "stale_state" });
   }
 
-  const messages = await config.store.listChatMessages(chatSession.id);
+  const historyLimit = getConversationModeHistoryLimit(chatSession.conversationMode);
+  const historyLookback = getConversationModeSummaryLookback(chatSession.conversationMode);
+  const messages = await config.store.listRecentChatMessages(chatSession.id, historyLimit + historyLookback);
   const prompt = String(job.payload.prompt ?? "");
   const providerId = job.providerId ?? chatSession.providerId;
   const workspaceProviderKeyRecord =

@@ -24,9 +24,9 @@ import {
   estimateChatRequestUsage,
   estimateDeployUsage,
   estimateTerminalCommandUsage,
-  buildConversationHistorySummary,
-  getModelCatalog,
   getConversationModeHistoryLimit,
+  getConversationModeSummaryLookback,
+  getModelCatalog,
   getProviderReadiness,
   getRuntimeMode,
 } from "@flaude/runtime";
@@ -81,7 +81,7 @@ export async function buildServer(configInput?: AppConfig) {
   const store = await FlaudeStore.create(config.dbUrl);
   const app = Fastify({
     logger: {
-      level: config.nodeEnv === "production" ? "info" : "debug",
+      level: config.nodeEnv === "production" ? "info" : config.nodeEnv === "test" ? "warn" : "debug",
       serializers: {
         req(request) {
           return {
@@ -1582,7 +1582,7 @@ export async function buildServer(configInput?: AppConfig) {
       password: "password",
     });
 
-    request.log.debug({
+    request.log.trace({
       requestId: request.id,
     }, "auth login attempt");
 
@@ -1606,9 +1606,8 @@ export async function buildServer(configInput?: AppConfig) {
       request.headers["user-agent"] ?? null,
     );
 
-    request.log.debug({
+    request.log.trace({
       requestId: request.id,
-      sessionId: tokens.sessionId,
       userId: existing.user.id,
       workspaceId: starterWorkspace.id,
     }, "auth login succeeded");
@@ -2105,15 +2104,14 @@ export async function buildServer(configInput?: AppConfig) {
       async () => {
         const correlationId = createCorrelationId();
         const historyLimit = getConversationModeHistoryLimit(chatSession.conversationMode);
-        const history = await store.listRecentChatMessages(chatSession.id, historyLimit);
-        const totalHistoryCount = await store.countChatMessages(chatSession.id);
+        const historyLookback = getConversationModeSummaryLookback(chatSession.conversationMode);
+        const history = await store.listRecentChatMessages(chatSession.id, historyLimit + historyLookback);
         const estimate = estimateChatRequestUsage({
           conversationMode: chatSession.conversationMode,
           history: history.map((message) => ({
             content: message.content,
             role: message.role,
           })),
-          historySummary: buildConversationHistorySummary(Math.max(totalHistoryCount - history.length, 0)),
           modelId: chatSession.modelId,
           projectName: chatSession.projectId ? (await store.getProject(chatSession.projectId))?.name ?? null : null,
           prompt: content,
