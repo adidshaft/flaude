@@ -561,62 +561,43 @@ export function StackableCard({
   };
 
   return (
-    <View style={{ marginBottom: 8 }}>
-      {/* Background stack layer 2 */}
-      {collapsed && <View style={{
-        position: 'absolute', top: 4, left: 16, right: 16, height: 36,
-        backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.02)',
-        borderRadius: 18, borderColor: tokens.border, borderWidth: 1
-      }} />}
-      {/* Background stack layer 1 */}
-      {collapsed && <View style={{
-        position: 'absolute', top: 8, left: 8, right: 8, height: 36,
-        backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.04)',
-        borderRadius: 18, borderColor: tokens.border, borderWidth: 1
-      }} />}
-      
-      {/* Main Card */}
-      <Pressable onPress={handleToggle} style={{ marginTop: collapsed ? 10 : 0 }}>
-        <View style={[
-          styles.cardRaised,
-          {
-            backgroundColor: mode === 'light' ? 'rgba(255, 255, 255, 0.90)' : 'rgba(255,255,255,0.07)',
-            borderColor: mode === 'light' ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.09)',
-            borderWidth: 1,
-            borderRadius: 20,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-          }
-        ]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0 }}>
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
-              {icon ? <Feather name={icon} size={14} color={tokens.textMuted} /> : null}
-              <Text numberOfLines={1} style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", letterSpacing: 0.2, flexShrink: 1 }}>{title}</Text>
-              {count && count !== "0" ? (
-                <View style={{ backgroundColor: mode === 'light' ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)", borderRadius: 10, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 11, color: tokens.text, fontFamily: tokens.fontMonoStrong }}>{count}</Text>
-                </View>
-              ) : null}
-            </View>
-            <Pressable onPress={handleToggle} hitSlop={12} style={{ padding: 4, marginLeft: 8, flexShrink: 0 }}>
-              <Feather name={collapsed ? "chevron-down" : "chevron-up"} size={14} color={tokens.textMuted} />
-            </Pressable>
+    <Pressable onPress={handleToggle}>
+      <View style={{
+        backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.82)' : mode === 'reader' ? 'rgba(250,245,235,0.85)' : 'rgba(255,255,255,0.06)',
+        borderColor: mode === 'reader' ? 'rgba(180,155,120,0.28)' : mode === 'light' ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)',
+        borderWidth: 1,
+        borderRadius: 16,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        overflow: 'hidden',
+      }}>
+        {/* Header row */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0 }}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            {icon ? <Feather name={icon} size={13} color={tokens.textMuted} /> : null}
+            <Text numberOfLines={1} style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "600", flexShrink: 1 }}>{title}</Text>
+            {count && count !== "0" ? (
+              <View style={{ backgroundColor: mode === 'light' ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.10)", borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 }}>
+                <Text numberOfLines={1} style={{ fontSize: 11, color: tokens.text, fontFamily: tokens.fontMonoStrong }}>{count}</Text>
+              </View>
+            ) : null}
           </View>
-          
-          {collapsed && detail ? (
-            <View style={{ marginTop: 3 }}>
-              <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 12, lineHeight: 16 }}>{detail}</Text>
-            </View>
-          ) : null}
-
-          {!collapsed ? (
-            <View style={{ marginTop: 10, gap: 8 }}>
-              {children}
-            </View>
-          ) : null}
+          <Feather name={collapsed ? "chevron-down" : "chevron-up"} size={14} color={tokens.textMuted} style={{ marginLeft: 8, flexShrink: 0 }} />
         </View>
-      </Pressable>
-    </View>
+
+        {/* Subtitle when collapsed */}
+        {collapsed && detail ? (
+          <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 12, lineHeight: 16, marginTop: 2 }}>{detail}</Text>
+        ) : null}
+
+        {/* Expanded content */}
+        {!collapsed ? (
+          <View style={{ marginTop: 12, gap: 8, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: mode === 'reader' ? 'rgba(180,155,120,0.25)' : mode === 'light' ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)' }}>
+            {children}
+          </View>
+        ) : null}
+      </View>
+    </Pressable>
   );
 }
 
