@@ -9,7 +9,9 @@ Flaude is still an invited beta, so support should stay lightweight, truthful, a
 - Use `Report issue` to open a prefilled mail draft when the device can handle `mailto:` links
 - Use `Share brief` if you want to route the same context through another app or workflow
 
-If a device cannot open the mail draft directly, the user should still see a graceful failure message and can fall back to sharing the same brief through another app.
+If a device cannot open the mail draft directly, the user should see a graceful failure message and can fall back to `Share brief` or paste the same brief into another tracker.
+
+The user-facing fallback should stay explicit that mail-draft opening is device-dependent, not guaranteed.
 
 The support brief is intentionally compact and beta-appropriate. It includes:
 
@@ -51,6 +53,8 @@ When a support report lands, the operator should:
 3. Check whether the issue is a product bug, a launch-posture mismatch, or a support expectation gap.
 4. Inspect usage, runtime, and risk context before asking the user for more detail.
 5. Reply with the next allowed action instead of a vague acknowledgement.
+
+See also: [Operator Beta Playbook](./OPERATOR_BETA_PLAYBOOK.md)
 
 ## Support Truth
 

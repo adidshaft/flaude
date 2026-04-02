@@ -1,39 +1,51 @@
 # RC Launch Checklist
 
-## Scope
+## Access And Posture
 
-This checklist is for an invited beta release candidate, not a public launch.
+- [ ] Invited beta posture is explicit in product copy and docs
+- [ ] BYOK-first posture is understandable without implying free or unlimited usage
+- [ ] Managed-live capabilities are clearly tied to approved workspace posture
+- [ ] Restricted, suspended, invite-only, and revoked states are distinct
+- [ ] No in-app billing or consumer upgrade path is implied
 
-## Must Pass
+## First-Run And Activation
 
-- Launch docs agree on operator-gated beta companion posture.
-- The app still shows `Home / Chat / CLI / More` as the compact mobile shell.
-- Chat still preserves per-thread provider/model choice and `Planning / Fast`.
-- Terminal still stays truthful about durable sessions and non-PTY limits.
-- Usage still separates estimated and settled cost.
-- BYOK and managed-live posture are both explained truthfully.
-- Restricted and suspended workspaces explain the block clearly.
-- Support and feedback paths are visible from the main shell.
-- Empty states lead the user toward a first action.
-- New invited users can understand what Flaude is and how to start.
-- Release copy does not imply in-app billing or public launch.
+- [ ] A new invited user can understand what Flaude is within minutes
+- [ ] Workspace selection is obvious and recoverable
+- [ ] The fastest first-value action is visible on first open
+- [ ] Onboarding cues stay compact, calm, and dismissible
+- [ ] First-value routing does not dead-end in empty shells
 
-## Should Verify
+## Empty States
 
-- first-run sign-in and workspace selection are calm and short
-- BYOK setup language is simple enough for a new invited user
-- empty states in Home, Chat, CLI, Projects, and Usage point to first value
-- gated states distinguish invite, restricted, suspended, and managed-plan-only
-- a screen-level QA pass exists for narrow-width mobile behavior
-- support and issue-reporting language points to a real operator workflow
-- analytics or activation tracking is present in a privacy-conscious form
+- [ ] Home empty state points to a useful first action
+- [ ] Chat empty state points to starting a first thread or continuing a known thread
+- [ ] CLI empty state points to starting a first session or recovering a known one
+- [ ] Projects empty state points to creating or opening the first project
+- [ ] Usage empty state explains posture instead of looking broken
 
-## Stay Gated
+## Trust And Support
 
-- consumer in-app billing
-- open public launch language
-- unrestricted shell claims
-- PTY-equivalent terminal claims
-- unsupported build/deploy claims
-- strong managed-isolation claims when the executor is still local-process
+- [ ] Support and feedback are discoverable from the main shell
+- [ ] Beta issue reporting is lightweight and usable
+- [ ] Operator triage paths are documented
+- [ ] Copy does not overstate launch readiness or platform scope
+- [ ] No screen suggests the app is more public, more billable, or more capable than it is
+
+## QA Evidence
+
+- [ ] Narrow-width mobile behavior is verified on the main flows
+- [ ] Restore-heavy flows have at least helper-level and preferably render-level evidence
+- [ ] Dense-workspace scanning remains calm enough for mobile use
+- [ ] Access-state transitions are covered in tests
+- [ ] The remaining render-test gap is documented honestly if a full harness is not feasible
+
+## Rollout Gates
+
+- [ ] `pnpm typecheck` passes
+- [ ] `pnpm test` passes
+- [ ] `pnpm build` passes
+- [ ] Launch docs match the current beta-companion posture
+- [ ] Edge-case register reflects the remaining rollout risks
+- [ ] Operators have a clear go/no-go view before widening access
 

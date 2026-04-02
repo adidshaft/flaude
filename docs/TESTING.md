@@ -14,6 +14,18 @@ pnpm build
 
 This cycle shifts the testing emphasis from feature completeness to activation, beta trust, and launch truth.
 
+## RC Closure Focus
+
+The RC-closure pass adds one more constraint: we should only claim readiness where the current repo evidence supports it.
+
+The current testing posture is still conservative:
+
+- helper coverage is strong for launch posture, usage truth, provider readiness, and work-context behavior
+- render-level coverage is still thinner than helper coverage
+- onboarding, beta access, and first-value flows still need more direct evidence
+- support and feedback paths need explicit regression coverage where the UI exposes them
+- docs must stay aligned with the actual beta-companion posture
+
 New regression priorities:
 
 - first-run sign-in, invite, and workspace-selection behavior
@@ -30,6 +42,19 @@ Current frontend gap:
 - there is not yet a broad rendered screen-test harness protecting route-level open/close/restore behavior across onboarding and access states
 - until that harness exists, any onboarding, support, or access-state change should prefer compact helpers, explicit empty states, and doc updates that match the UI truth
 - the strongest truthful alternative today is helper coverage for launch posture, support briefs, empty states, and restore logic, plus narrow phone-width manual passes for the key surfaces
+
+## RC Closure Focus
+
+This cycle raises the bar from launch-shaped beta to invited-beta RC quality.
+
+New regression priorities:
+
+- rendered mobile confidence for sign-in, Home, Chat, CLI, Usage, and blocked states
+- narrow-device and dense-state behavior
+- focused compose and restore/reconnect continuity
+- calmer trust/copy alignment across onboarding, support, usage, and access states
+- support fallback behavior when direct reporting is unavailable on-device
+- noisy-beta cleanup in touched auth and support flows
 
 Current automated posture:
 
@@ -108,6 +133,14 @@ The repository already covers important truth models, but launch-readiness still
 - support and feedback flow coverage where the UI exposes triage entry points
 - rendered screen coverage for narrow-width behavior and restore-heavy flows
 - launch-readiness doc alignment for RC checklist and activation funnel
+
+### RC closure gaps to keep visible
+
+- screen-level evidence for first-run and beta-access flows remains incomplete
+- access-state labels must stay aligned across More, Usage, Chat, and shell-level empty states
+- the repo should not imply broad device certification from simulator-only passes
+- operator-gated beta posture should stay explicit in every user-facing rollout note
+- docs changes alone do not close the QA gap; they only make the gap harder to misread
 
 ### Required tests for phases 96 through 105
 
