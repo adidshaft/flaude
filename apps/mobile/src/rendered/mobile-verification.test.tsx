@@ -313,8 +313,8 @@ describe("rendered mobile verification", () => {
 
     const { text } = await renderTree(React.createElement(HomeScreen));
 
-    expect(text).toContain("Current context");
-    expect(text).toContain("Start a new lane");
+    expect(text).toContain("Workspace context");
+    expect(text).toContain("Start a chat");
     expect(text).toContain("No CLI session has been started yet.");
     expect(text).toContain("No project selected yet.");
     expect(text).toContain("Forecast");

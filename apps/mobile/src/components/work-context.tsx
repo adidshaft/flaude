@@ -56,8 +56,9 @@ export function WorkContextCard({
             item.statusLabel ? <Pill tone={item.statusTone ?? "neutral"}>{item.statusLabel}</Pill> : undefined
           }
           detail={item.detail}
+          leading={<Pill tone="neutral">{item.label}</Pill>}
           onPress={item.onPress}
-          title={`${item.label}: ${item.value}`}
+          title={item.value}
         />
       ))}
       {actions ? <InlineRow>{actions}</InlineRow> : null}

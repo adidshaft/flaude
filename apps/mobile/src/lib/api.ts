@@ -552,15 +552,6 @@ async function refreshSession() {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}, allowRefresh = true): Promise<T> {
-  if (IS_DEV && path.startsWith("/v1/auth/")) {
-    console.debug("[api] request", {
-      apiBaseUrl: useSessionStore.getState().apiBaseUrl,
-      method: options.method ?? "GET",
-      path,
-      withAuth: options.withAuth !== false,
-    });
-  }
-
   let response: Response;
   try {
     response = await fetch(buildUrl(path), {
@@ -570,7 +561,7 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
     });
   } catch (error) {
     if (IS_DEV && path.startsWith("/v1/auth/")) {
-      console.error("[api] request failed before response", { path, error });
+      console.debug("[api] auth request failed before response", { path });
     }
     const requestError = error instanceof Error ? error : new Error("Network request failed.");
     (requestError as RequestError).code = "network_unavailable";
@@ -594,12 +585,7 @@ async function request<T>(path: string, options: RequestOptions = {}, allowRefre
 
   if (!response.ok) {
     if (IS_DEV && path.startsWith("/v1/auth/")) {
-      console.error("[api] non-ok response", {
-        code: errorPayload?.error?.code,
-        message: errorPayload?.error?.message,
-        path,
-        status: response.status,
-      });
+      console.debug("[api] auth request returned non-ok", { path, status: response.status });
     }
     const error = new Error(errorPayload?.error?.message ?? `Request failed with ${response.status}`) as RequestError;
     error.code = errorPayload?.error?.code;

@@ -183,7 +183,7 @@ export default function HomeScreen() {
         }
       : currentThread
         ? {
-            detail: `${currentThread.title} is the most recent conversation lane in this workspace.`,
+            detail: `${currentThread.title} is the most recent chat thread in this workspace.`,
             label: "Continue chat",
             onPress: () =>
               pushRoute(
@@ -321,7 +321,7 @@ export default function HomeScreen() {
             label: "Thread",
             statusLabel: currentThread ? "ready" : "new",
             statusTone: currentThread ? "primary" : "neutral",
-            value: currentThread?.title ?? "Start a new lane",
+            value: currentThread?.title ?? "Start a chat",
             onPress: currentThread
               ? () =>
                   pushRoute(
@@ -334,7 +334,7 @@ export default function HomeScreen() {
               : () => pushRoute("/(tabs)/chat"),
           },
         ]}
-        title="Current context"
+            title="Workspace context"
       />
 
       {!workspaceId ? (
@@ -599,7 +599,7 @@ export default function HomeScreen() {
       <HomeSection
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "threads")}
         count={formatCompactNumber(snapshot.activeChatSessions.length)}
-        detail="Recent active chats and conversation lanes"
+        detail="Recent active chats and reusable threads"
         onToggle={() => toggleSection("threads")}
         title="Active chats"
       >

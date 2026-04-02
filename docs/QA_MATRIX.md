@@ -33,3 +33,8 @@ The goal is not to fake a device lab. The goal is to prove the app renders truth
 
 The repo now has a truthful rendered tree harness for the critical beta flows, but it is still a test-renderer harness, not a physical device certification suite.
 
+## Narrow-State Follow-Up
+
+- shared pills, buttons, section titles, and list rows now clamp long text more safely on narrow screens
+- workspace context cards now split labels from values instead of concatenating them into one crowded line
+- `apps/mobile/src/components/work-context.test.tsx` protects the compact context-card shape directly alongside the route render suite

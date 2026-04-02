@@ -121,8 +121,8 @@ export default function UsageScreen() {
         <>
           <SectionTitle
             eyebrow="Usage"
-            title="Spend and settlement"
-            detail="Settled cost, pending estimates, and token usage stay separate so the view stays easy to read."
+            title="Spend and activity"
+            detail="Settled cost, pending estimates, and token usage stay separate so this view stays easy to read."
           />
 
           <WorkContextCard
@@ -221,7 +221,7 @@ export default function UsageScreen() {
             >
               {query.isError
                 ? data
-                  ? `${errorSummary?.detail ?? "Usage could not be loaded right now."} Showing the last durable snapshot below.`
+                  ? `${errorSummary?.detail ?? "Usage could not be loaded right now."} Showing the last saved snapshot below.`
                   : errorSummary?.detail ?? "Usage could not be loaded right now."
                 : settlementSummary}
             </NoticeCard>
@@ -323,7 +323,7 @@ export default function UsageScreen() {
                 {getBillingUpgradeLabel(data?.billing ?? null)}
               </Pill>
             </InlineRow>
-            <Heading level={3}>Plan and billing details</Heading>
+            <Heading level={3}>Plan and billing</Heading>
             <Muted>{getBillingCreditLabel(data?.billing ?? null)}</Muted>
             <Muted>{data?.billing?.planNotice ?? "Plan details appear with workspace billing data."}</Muted>
             <NoticeCard tone={getBillingSummaryTone(data?.billing ?? null)} title={getBillingConsequenceLabel(data?.billing ?? null)}>
@@ -333,7 +333,7 @@ export default function UsageScreen() {
 
           <Card compact>
             <InlineRow>
-            <HeadingText muted>Usage detail</HeadingText>
+            <HeadingText muted>Activity view</HeadingText>
               <Pill tone={usageView === "breakdown" ? "primary" : "neutral"}>
                 {usageView === "breakdown" ? `${breakdown.length} categories` : `${recentEntries.length} entries`}
               </Pill>
@@ -344,17 +344,17 @@ export default function UsageScreen() {
             <Muted>{freshness.detail}</Muted>
             <InlineRow>
               <ActionButton onPress={() => setUsageView("breakdown")} size="compact" tone={usageView === "breakdown" ? "primary" : "secondary"}>
-                Category breakdown
+                Categories
               </ActionButton>
               <ActionButton onPress={() => setUsageView("ledger")} size="compact" tone={usageView === "ledger" ? "primary" : "secondary"}>
-                Entry list
+                Entries
               </ActionButton>
               <ActionButton
                 onPress={() => setShowReconciliation((current) => !current)}
                 size="compact"
                 tone="secondary"
               >
-                {showReconciliation ? "Hide settlement detail" : "Show settlement detail"}
+                {showReconciliation ? "Hide pending detail" : "Show pending detail"}
               </ActionButton>
             </InlineRow>
           </Card>

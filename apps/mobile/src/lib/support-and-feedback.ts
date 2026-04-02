@@ -8,6 +8,7 @@ export type SupportBriefInput = {
   deviceId: string;
   notificationRegistrationStatus: string | null;
   releaseChannelLabel: string;
+  routeLabel: string;
   runtimeModeLabel: string | null;
   riskEventCount: number;
   screenLabel: string;
@@ -32,11 +33,11 @@ export function getSupportPostureLabel(input: Pick<SupportBriefInput, "currentWo
 }
 
 export function getSupportPostureSummary() {
-  return "Use this lane to report bugs, blocked states, or confusing beta behavior with the current launch posture attached.";
+  return "Use this space to report bugs, blocked states, or confusing behavior with the current workspace context attached.";
 }
 
 export function getSupportPostureDetail() {
-  return "The report opens with workspace, plan, billing, runtime, and device context already filled in so you can describe the problem quickly.";
+  return "The report opens with workspace, route, plan, billing, runtime, and device details already filled in so you can describe the problem quickly.";
 }
 
 export function getSupportDeliverySummary() {
@@ -50,20 +51,21 @@ export function getSupportFallbackDetail() {
 export function buildSupportIssueSubject(input: Pick<SupportBriefInput, "screenLabel" | "currentWorkspaceName">) {
   const workspaceName = input.currentWorkspaceName?.trim();
   return workspaceName
-    ? `Flaude beta issue: ${input.screenLabel} in ${workspaceName}`
-    : `Flaude beta issue: ${input.screenLabel}`;
+    ? `Flaude support note: ${input.screenLabel} in ${workspaceName}`
+    : `Flaude support note: ${input.screenLabel}`;
 }
 
 export function buildSupportIssueBrief(input: SupportBriefInput) {
   return [
-    "Flaude beta support brief",
+    "Flaude support note",
     "",
     `Surface: ${input.screenLabel}`,
+    `Route: ${formatContextValue(input.routeLabel)}`,
     `Workspace: ${formatContextValue(input.currentWorkspaceName)} (${formatContextValue(input.currentWorkspaceId)})`,
     `Plan: ${formatContextValue(input.currentWorkspacePlanId)}`,
     `Billing status: ${formatContextValue(input.currentWorkspaceBillingStatus)}`,
     `Workspace status: ${formatContextValue(input.currentWorkspaceStatus)}`,
-    `Release posture: ${input.releaseChannelLabel} / ${input.billingChannelLabel}`,
+    `Access summary: ${input.releaseChannelLabel} / ${input.billingChannelLabel}`,
     `Runtime mode: ${formatContextValue(input.runtimeModeLabel)}`,
     `Notifications: ${formatContextValue(input.notificationRegistrationStatus)}`,
     `Unread alerts: ${input.unreadCount}`,

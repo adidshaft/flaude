@@ -235,6 +235,7 @@ export default function MoreScreen() {
   const [stepUpMessage, setStepUpMessage] = useState<string | null>(null);
   const [adminMessage, setAdminMessage] = useState<string | null>(null);
   const [supportMessage, setSupportMessage] = useState<string | null>(null);
+  const [supportMailUnavailable, setSupportMailUnavailable] = useState(false);
   const [savingControls, setSavingControls] = useState(false);
   const [showRiskHistory, setShowRiskHistory] = useState(false);
   const [selectedRiskEventId, setSelectedRiskEventId] = useState<string | null>(null);
@@ -421,6 +422,7 @@ export default function MoreScreen() {
         deviceId,
         notificationRegistrationStatus: effectiveNotificationRegistration.status,
         releaseChannelLabel: getReleaseChannelLabel(),
+        routeLabel: "/(tabs)/more",
         runtimeModeLabel: getRuntimeModeLabel(runtimeMode),
         riskEventCount: riskEvents.length,
         screenLabel: "More",
@@ -695,18 +697,20 @@ export default function MoreScreen() {
 
   async function openSupportMailDraft() {
     setSupportMessage(null);
+    setSupportMailUnavailable(false);
 
     try {
+      const href = buildSupportIssueMailtoUrl(supportIssueContext);
+      await Linking.openURL(href);
       await trackActivationCheckpoint({
         checkpoint: "support.report_opened",
         detail: "Opened the support mail draft from More.",
         surface: "More",
         workspaceId,
       });
-      const href = buildSupportIssueMailtoUrl(supportIssueContext);
-      await Linking.openURL(href);
       setSupportMessage("Support draft opened with the current workspace context.");
     } catch (error) {
+      setSupportMailUnavailable(true);
       setSupportMessage(
         error instanceof Error
           ? `Could not open a mail draft on this device. ${getSupportFallbackDetail()}`
@@ -721,8 +725,15 @@ export default function MoreScreen() {
     try {
       await Share.share({
         message: buildSupportIssueBrief(supportIssueContext),
-        title: "Flaude beta support brief",
+        title: "Flaude support note",
       });
+      await trackActivationCheckpoint({
+        checkpoint: "support.report_opened",
+        detail: "Shared the support brief from More.",
+        surface: "More",
+        workspaceId,
+      });
+      setSupportMailUnavailable(false);
       setSupportMessage("Support summary is ready to share.");
     } catch (error) {
       setSupportMessage(error instanceof Error ? error.message : "Unable to share the support brief.");
@@ -849,7 +860,7 @@ export default function MoreScreen() {
         <Card compact variant="subtle">
           <InlineRow>
             <Heading level={3}>More</Heading>
-            <Pill tone="neutral">workspace hub</Pill>
+            <Pill tone="neutral">workspace</Pill>
           </InlineRow>
           <Muted>Usage, account, and access controls stay compact here so the main shell can stay focused on work.</Muted>
           <View style={{ gap: 10 }}>
@@ -1104,6 +1115,7 @@ export default function MoreScreen() {
           <Muted>{supportIssueContext.currentWorkspaceName ?? "No workspace selected"}</Muted>
           <MetricGrid>
             <MetricCard label="Surface" tone="primary" value={supportIssueContext.screenLabel} />
+            <MetricCard label="Route" tone="neutral" value={supportIssueContext.routeLabel} />
             <MetricCard label="Runtime" tone="neutral" value={supportIssueContext.runtimeModeLabel ?? "unknown"} />
             <MetricCard label="Unread" tone={supportIssueContext.unreadCount > 0 ? "warning" : "neutral"} value={formatCompactNumber(supportIssueContext.unreadCount)} />
             <MetricCard label="Risk" tone={supportIssueContext.riskEventCount > 0 ? "warning" : "success"} value={formatCompactNumber(supportIssueContext.riskEventCount)} />
@@ -1114,6 +1126,16 @@ export default function MoreScreen() {
             <Muted>Add a short description of what happened before you send or share it.</Muted>
           </Card>
           {supportMessage ? <Muted>{supportMessage}</Muted> : null}
+          {supportMailUnavailable ? (
+            <InlineRow>
+              <ActionButton onPress={() => void openSupportMailDraft()} size="compact" tone="secondary">
+                Retry mail
+              </ActionButton>
+              <ActionButton onPress={() => void shareSupportBrief()} size="compact" tone="primary">
+                Share instead
+              </ActionButton>
+            </InlineRow>
+          ) : null}
         </Card>
       </BottomCardModal>
 
@@ -1125,9 +1147,9 @@ export default function MoreScreen() {
             </ActionButton>
           </InlineRow>
         }
-        detail="Workspace switching, release details, step-up access, account actions, and admin controls stay together here."
+        detail="Workspace switching, access details, account actions, and owner-only settings stay together here."
         onClose={() => setActivePanel(null)}
-        title="Workspace & account"
+        title="Workspace & access"
         visible={activePanel === "workspace"}
       >
         <Card>
@@ -1163,7 +1185,7 @@ export default function MoreScreen() {
         </Card>
 
         <Card>
-          <Heading level={3}>Release posture</Heading>
+          <Heading level={3}>Workspace & access</Heading>
           <InlineRow>
             <Pill tone="warning">{getReleaseChannelLabel()}</Pill>
             <Pill tone="neutral">{getBillingChannelLabel()}</Pill>
@@ -1173,7 +1195,7 @@ export default function MoreScreen() {
         </Card>
 
         <Card>
-          <Heading level={3}>Sensitive actions</Heading>
+          <Heading level={3}>Access window</Heading>
           <Field
             autoCapitalize="none"
             onChangeText={setStepUpPassword}
@@ -1186,7 +1208,7 @@ export default function MoreScreen() {
         </Card>
 
         <Card>
-          <Heading level={3}>Workspace controls</Heading>
+          <Heading level={3}>Workspace settings</Heading>
           {adminWorkspaceQuery.error instanceof Error ? (
             <Muted>{adminWorkspaceQuery.error.message}</Muted>
           ) : adminWorkspaceQuery.isLoading ? (
@@ -1342,7 +1364,7 @@ export default function MoreScreen() {
             </ActionButton>
           </InlineRow>
         }
-        detail="Provider rollout posture, model capability truth, and workspace keys stay together so readiness is easier to read."
+        detail="Provider setup, model readiness, and saved keys stay together so live access is easier to read."
         onClose={() => setActivePanel(null)}
         title="Providers & models"
         visible={activePanel === "providers"}
@@ -1400,7 +1422,7 @@ export default function MoreScreen() {
         </Card>
 
         <Card>
-          <Heading level={3}>Live rollout</Heading>
+          <Heading level={3}>Live access</Heading>
           {runtimePostureQuery.error instanceof Error ? (
             <Muted>{runtimePostureQuery.error.message}</Muted>
           ) : runtimePostureQuery.isLoading ? (

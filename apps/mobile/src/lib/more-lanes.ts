@@ -144,17 +144,17 @@ export function buildMoreLaneOptions(input: BuildMoreLaneOptionsInput): MoreLane
       ...workspaceAccessory,
       detail:
         input.alternateWorkspaceCount > 0
-          ? `Switch among ${formatCountLabel(input.alternateWorkspaceCount, "alternate workspace", "alternate workspaces")} and keep release posture, step-up access, and account actions together.`
-          : "Release posture, step-up access, workspace controls, and account actions stay together here.",
+          ? `Switch among ${formatCountLabel(input.alternateWorkspaceCount, "alternate workspace", "alternate workspaces")} and keep access details and account actions together.`
+          : "Access details, owner-only settings, and account actions stay together here.",
       id: "workspace",
-      title: "Workspace & account",
+      title: "Workspace & access",
     },
     {
       ...providerAccessory,
       detail:
         input.providerSavedKeyCount > 0
-          ? `Provider rollout, capability truth, and ${formatCountLabel(input.providerSavedKeyCount, "saved key")} stay together in one provider lane.`
-          : "Provider rollout, capability truth, and workspace provider keys stay together in one provider lane.",
+          ? `Model readiness, live access, and ${formatCountLabel(input.providerSavedKeyCount, "saved key")} stay together here.`
+          : "Model readiness, live access, and provider keys stay together here.",
       id: "providers",
       title: "Providers & models",
     },

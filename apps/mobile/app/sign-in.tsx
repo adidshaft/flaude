@@ -117,7 +117,7 @@ export default function SignInScreen() {
       router.replace("/(tabs)");
     } catch (submissionError) {
       if (IS_DEV) {
-        console.error("[sign-in] failed", submissionError);
+        console.debug("[sign-in] failed", submissionError);
       }
       setError(submissionError instanceof Error ? submissionError.message : "Sign-in failed.");
     } finally {
@@ -141,7 +141,7 @@ export default function SignInScreen() {
           <Card compact variant="subtle">
             <Heading level={3}>What to expect</Heading>
             <Muted>
-              This beta stays calm on purpose: invited access, workspace-scoped work, and billing changes outside the app.
+              This beta stays calm on purpose: invited access, workspace-scoped work, and billing changes outside mobile.
             </Muted>
             <Divider />
             {onboardingPrimer.map((item) => (

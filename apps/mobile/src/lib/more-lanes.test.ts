@@ -26,6 +26,7 @@ describe("buildMoreLaneOptions", () => {
     ]);
     expect(result.some((lane) => lane.title === "Projects")).toBe(false);
     expect(result.some((lane) => lane.title === "Usage & billing")).toBe(false);
+    expect(result.some((lane) => lane.title === "Workspace & access")).toBe(true);
   });
 
   it("keeps related activity and security truth together", () => {
@@ -56,7 +57,7 @@ describe("buildMoreLaneOptions", () => {
     expect(result[4]?.detail).toContain("runtime boundary truth");
   });
 
-  it("keeps provider rollout with provider controls instead of the security lane", () => {
+  it("keeps provider readiness with provider controls instead of the security lane", () => {
     const result = buildMoreLaneOptions({
       alternateWorkspaceCount: 0,
       currentDeviceDeliveryCount: 0,
@@ -75,6 +76,6 @@ describe("buildMoreLaneOptions", () => {
       accessoryLabel: "2 live",
       title: "Providers & models",
     });
-    expect(result[2]?.detail).toContain("Provider rollout");
+    expect(result[2]?.detail).toContain("Model readiness");
   });
 });

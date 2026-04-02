@@ -21,6 +21,7 @@ describe("support and feedback helpers", () => {
     deviceId: "device_123",
     notificationRegistrationStatus: "registered",
     releaseChannelLabel: "Operator-gated beta",
+    routeLabel: "/(tabs)/more",
     runtimeModeLabel: "Mock",
     riskEventCount: 1,
     screenLabel: "More",
@@ -29,10 +30,11 @@ describe("support and feedback helpers", () => {
 
   it("builds a truth-preserving issue brief for invited beta support", () => {
     const brief = buildSupportIssueBrief(baseInput);
-    expect(brief).toContain("Flaude beta support brief");
+    expect(brief).toContain("Flaude support note");
     expect(brief).toContain("Surface: More");
+    expect(brief).toContain("Route: /(tabs)/more");
     expect(brief).toContain("Workspace: Main (workspace_1)");
-    expect(brief).toContain("Release posture: Operator-gated beta / Web/admin billing");
+    expect(brief).toContain("Access summary: Operator-gated beta / Web/admin billing");
     expect(brief).toContain("What happened:");
   });
 
@@ -41,7 +43,7 @@ describe("support and feedback helpers", () => {
     expect(mailtoUrl).toContain("mailto:?");
     expect(mailtoUrl).toContain("subject=");
     expect(mailtoUrl).toContain("body=");
-    expect(buildSupportIssueSubject(baseInput)).toContain("Flaude beta issue: More in Main");
+    expect(buildSupportIssueSubject(baseInput)).toContain("Flaude support note: More in Main");
   });
 
   it("describes support posture truthfully across restricted and suspended states", () => {
@@ -58,8 +60,8 @@ describe("support and feedback helpers", () => {
         currentWorkspaceStatus: "suspended",
       }),
     ).toBe("Workspace suspended");
-    expect(getSupportPostureSummary()).toContain("current launch posture");
-    expect(getSupportPostureDetail()).toContain("workspace, plan, billing, runtime, and device");
+    expect(getSupportPostureSummary()).toContain("current workspace context");
+    expect(getSupportPostureDetail()).toContain("workspace, route, plan, billing, runtime, and device details");
     expect(getSupportDeliverySummary()).toContain("Share brief is the fallback");
     expect(getSupportFallbackDetail()).toContain("paste the same brief into another tracker");
   });

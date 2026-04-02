@@ -7,19 +7,20 @@ Flaude is still an invited beta, so support should stay lightweight, truthful, a
 - Open `More`
 - Choose `Support`
 - Use `Report issue` to open a prefilled mail draft when the device can handle `mailto:` links
-- Use `Share brief` if you want to route the same context through another app or workflow
+- Use `Share brief` if you want to route the same support note through another app or workflow
 
-If a device cannot open the mail draft directly, the user should see a graceful failure message and can fall back to `Share brief` or paste the same brief into another tracker.
+If a device cannot open the mail draft directly, the user should see a graceful failure message and can fall back to `Share brief` or paste the same brief into another tracker. The same surface should keep retry and share actions visible so the fallback does not feel hidden.
 
 The user-facing fallback should stay explicit that mail-draft opening is device-dependent, not guaranteed.
 
-The support brief is intentionally compact and beta-appropriate. It includes:
+The support note is intentionally compact and beta-appropriate. It includes:
 
 - current screen
+- current route
 - workspace id and workspace name
 - plan and billing status
 - workspace status
-- release posture and billing posture
+- release and billing access summary
 - runtime mode
 - notification registration state
 - unread alert count
@@ -28,7 +29,7 @@ The support brief is intentionally compact and beta-appropriate. It includes:
 
 ## What The Report Is For
 
-Use the support lane for:
+Use the support space for:
 
 - bugs
 - confusing empty states

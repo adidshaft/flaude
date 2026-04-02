@@ -85,6 +85,59 @@ Deferred:
 - keyboard, gesture, and background/resume timing on physical iOS and Android hardware
 - broader dense-workspace and narrow-device polish beyond the currently covered route states
 
+### Phase 107: Narrow-device and dense-workspace QA
+
+Status: in progress
+
+What changed:
+
+- tightened shared pills, buttons, list rows, and section titles so long text clamps more safely on narrow screens
+- reworked workspace context cards so labels and values stay separated instead of collapsing into one crowded line
+- added direct component coverage for the compact context-card shape
+
+Edge cases found:
+
+- route-level render coverage was not enough on its own to catch context-card density issues
+- several crowded states came from shared primitives rather than one specific screen
+
+Deferred:
+
+- denser CLI, transcript, and More control-center states beyond the shared primitive fixes
+
+### Phase 109 and 111 groundwork: support readiness and noisy-beta cleanup
+
+Status: in progress
+
+What changed:
+
+- support briefs now include route context in addition to the current screen
+- support fallback now keeps retry and share actions visible after mail-draft failures
+- support activation tracking now records success after the report action actually opens or shares
+- client auth failure logs were reduced from error-heavy output to quieter debug traces in touched flows
+
+Deferred:
+
+- broader cleanup of internal wording outside the touched support, onboarding, and access surfaces
+
+### Phase 108, 110, and 112 follow-through: trust copy, access clarity, and activation visibility
+
+Status: in progress
+
+What changed:
+
+- softened invited-beta onboarding, access-banner, Home, More, and Usage wording so touched surfaces describe the user outcome before the mechanism
+- renamed the support brief to a calmer support note and kept route-aware context in the report body
+- kept activation review truthful by documenting that support reporting now carries route context for operator triage
+
+Edge cases found:
+
+- rendered verification correctly caught a stale `Current context` assertion after the Home card was renamed to `Workspace context`
+- `More` still concentrates a lot of operator-adjacent surface area, so copy cleanup helps but does not remove the need for cautious RC wording there
+
+Deferred:
+
+- broader wording cleanup across older Chat and notification strings that still use earlier beta-era `lane` terminology
+
 ## Open Gaps To Keep Gated
 
 - public-launch language

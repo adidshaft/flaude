@@ -147,7 +147,16 @@ function createThemeBundle(tokens: ThemeTokens) {
     buttonText: { color: tokens.primaryButtonText, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 15, lineHeight: 20 },
     buttonTextSecondary: { color: tokens.secondaryButtonText },
     buttonDisabled: { opacity: 0.35 },
-    pill: { alignSelf: "flex-start", borderColor: tokens.border, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+    pill: {
+      alignSelf: "flex-start",
+      borderColor: tokens.border,
+      borderWidth: 1,
+      borderRadius: 999,
+      maxWidth: "100%",
+      overflow: "hidden",
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+    },
     pillText: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 12, lineHeight: 15 },
     metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
     metricCard: { borderRadius: 12, borderWidth: 1, flexBasis: 90, flexGrow: 1, gap: 4, minWidth: 90, padding: 10 },
@@ -163,7 +172,7 @@ function createThemeBundle(tokens: ThemeTokens) {
     divider: { backgroundColor: tokens.border, height: 1, width: "100%" },
     inlineRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
     listRow: { alignItems: "center", backgroundColor: tokens.card, borderColor: tokens.border, borderWidth: 1, borderRadius: 14, flexDirection: "row", gap: 10, justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 10 },
-    listRowAccessory: { alignItems: "flex-end", flexShrink: 0, gap: 4, marginLeft: 10 },
+    listRowAccessory: { alignItems: "flex-end", flexShrink: 1, gap: 4, marginLeft: 10, maxWidth: "45%" },
     listRowCopy: { flex: 1, gap: 2 },
     listRowLeading: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 2 },
     listRowPressable: { width: "100%" },
@@ -536,8 +545,14 @@ export function SectionTitle({
   return (
     <View style={styles.section}>
       {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
-      <Text style={styles.title}>{title}</Text>
-      {detail ? <Text style={styles.detail}>{detail}</Text> : null}
+      <Text numberOfLines={2} style={styles.title}>
+        {title}
+      </Text>
+      {detail ? (
+        <Text numberOfLines={4} style={styles.detail}>
+          {detail}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -602,7 +617,14 @@ export function ActionButton({
         disabled ? styles.buttonDisabled : null,
       ]}
     >
-      <Text style={[styles.buttonText, tone === "secondary" ? styles.buttonTextSecondary : null]}>
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.buttonText,
+          tone === "secondary" ? styles.buttonTextSecondary : null,
+          { flexShrink: 1 },
+        ]}
+      >
         {children}
       </Text>
     </Pressable>
@@ -614,7 +636,12 @@ export function Pill({ children, tone = "neutral" }: PropsWithChildren<{ tone?: 
   const theme = pillThemes[tone];
   return (
     <View style={[styles.pill, { backgroundColor: theme.background, borderColor: theme.border }]}>
-      <Text style={[styles.pillText, { color: theme.text, fontFamily: tokens.fontStrong }]}>{children}</Text>
+      <Text
+        numberOfLines={1}
+        style={[styles.pillText, { color: theme.text, flexShrink: 1, fontFamily: tokens.fontStrong }]}
+      >
+        {children}
+      </Text>
     </View>
   );
 }
@@ -759,10 +786,14 @@ export function ListRow({
     <>
       <View style={styles.listRowCopy}>
         {leading ? <View style={styles.listRowLeading}>{leading}</View> : null}
-        <Text style={[textStyles.headingSm, titleMono ? textStyles.monoStrong : null]}>
+        <Text numberOfLines={2} style={[textStyles.headingSm, titleMono ? textStyles.monoStrong : null]}>
           {title}
         </Text>
-        {detail ? <Text style={textStyles.body}>{detail}</Text> : null}
+        {detail ? (
+          <Text numberOfLines={3} style={textStyles.body}>
+            {detail}
+          </Text>
+        ) : null}
       </View>
       {resolvedEndSlot ? <View style={styles.listRowAccessory}>{resolvedEndSlot}</View> : null}
     </>

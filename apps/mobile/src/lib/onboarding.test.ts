@@ -7,7 +7,7 @@ import {
 } from "./onboarding";
 
 describe("onboarding helpers", () => {
-  it("prefers the current workspace, then the first active workspace, then the first available workspace", () => {
+  it("prefers the current workspace, then the active workspace, then the first available workspace", () => {
     expect(
       pickPreferredWorkspaceId(
         [
@@ -46,7 +46,7 @@ describe("onboarding helpers", () => {
       "BYOK-first access",
       "First-value path",
     ]);
-    expect(getByokPrimer().detail).toContain("workspace supplies the live provider key");
+    expect(getByokPrimer().detail).toContain("bring the provider key");
     expect(getByokPrimer().title).toBe("What BYOK means");
     expect(primer[0]?.detail).toContain("Access stays limited");
     expect(primer[1]?.detail).toContain("Managed usage stays on approved plans");
@@ -77,7 +77,7 @@ describe("onboarding helpers", () => {
           { id: "workspace_2", name: "Pilot", status: "suspended" },
         ],
       }).detail,
-    ).toContain("first active workspace");
+    ).toContain("active workspace");
     expect(
       getActivationCopy({
         currentWorkspaceId: "workspace_1",

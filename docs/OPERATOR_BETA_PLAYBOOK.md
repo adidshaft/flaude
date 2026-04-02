@@ -17,7 +17,7 @@ This playbook describes how operators should handle invited-beta support, rollou
 When a report arrives:
 
 1. confirm workspace, plan, billing status, and workspace status
-2. identify the surface where the user stalled
+2. identify the surface and route where the user stalled
 3. decide whether the issue is:
    - product bug
    - posture mismatch
@@ -25,6 +25,17 @@ When a report arrives:
    - operator provisioning issue
 4. reproduce on the same route or state before asking for more detail
 5. answer with the next allowed step, not just acknowledgement
+
+The support note should be enough to reproduce quickly:
+
+- screen
+- route
+- workspace and plan
+- billing and workspace status
+- release and billing access summary
+- runtime mode
+- risk and unread context
+- device identifier
 
 ## Activation Review
 

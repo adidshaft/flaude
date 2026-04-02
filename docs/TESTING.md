@@ -34,8 +34,8 @@ Current automated posture:
 - draft-store helpers cover thread-local model/mode persistence, empty-text draft restores, and project draft sanitization
 - project-detail helpers cover project-root, selected-path, and command-focus truth without claiming a persistent shell cwd
 - usage helpers cover settled-versus-pending truth, plan posture, and upgrade-path copy
-- support helpers cover the prefilled beta issue brief and mailto/share draft behavior used by the More support lane
-- more-quick-actions helpers cover the support lane alongside usage, account, and control-center visibility
+- support helpers cover the prefilled support note and mailto/share draft behavior used by the More support surface
+- more-quick-actions helpers cover the support surface alongside usage, account, and control-center visibility
 - onboarding and beta-access helpers cover first-run posture, activation messaging, and access-state truth
 - rendered screen-tree coverage now exists for sign-in, Home empty/active, access banners, compact/focused compose, CLI active/resumable, and Usage healthy/warning states
 

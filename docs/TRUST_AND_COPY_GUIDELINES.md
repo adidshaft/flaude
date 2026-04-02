@@ -17,6 +17,7 @@ Keep Flaude sounding like a calm, credible mobile workspace product for invited 
 - `BYOK-first`
 - `workspace-scoped`
 - `managed access`
+- `support note`
 - `suspended`
 - `restricted`
 - `read-only`
@@ -37,4 +38,3 @@ Keep Flaude sounding like a calm, credible mobile workspace product for invited 
 - Do not imply self-serve billing if billing stays operator-led.
 - Do not imply managed live providers are available on every plan.
 - Do not imply CLI is a full unrestricted shell.
-

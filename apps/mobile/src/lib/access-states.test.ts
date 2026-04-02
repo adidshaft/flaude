@@ -18,13 +18,13 @@ describe("access state helpers", () => {
         planId: "beta_byok",
         status: "active",
       })?.detail,
-    ).toContain("invited beta");
+    ).toContain("provider key");
     expect(
       getWorkspaceAccessBanner({
         planId: "beta_byok",
         status: "active",
       })?.detail,
-    ).toContain("workspace keys");
+    ).toContain("outside mobile");
 
     expect(
       getWorkspaceAccessBanner({
@@ -44,6 +44,13 @@ describe("access state helpers", () => {
         status: "active",
       })?.detail,
     ).toContain("managed work is paused");
+
+    expect(
+      getWorkspaceAccessBanner({
+        planId: "team_managed",
+        status: "active",
+      })?.detail,
+    ).toContain("outside mobile");
 
     expect(
       getWorkspaceAccessBanner({

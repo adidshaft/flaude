@@ -32,11 +32,11 @@ export function pickPreferredWorkspaceId(
 export function getOnboardingPrimer(): OnboardingPrimer[] {
   return [
     {
-      detail: "Sign in with an invited workspace account. Access stays limited while the beta is private.",
+      detail: "Sign in with an invited workspace account. Access stays limited while invited beta access is still rolling out.",
       title: "Invite-only beta",
     },
     {
-      detail: "Live provider use starts with your workspace key. Managed usage stays on approved plans.",
+      detail: "Live provider use starts with your provider key. Managed usage stays on approved plans.",
       title: "BYOK-first access",
     },
     {
@@ -57,7 +57,7 @@ export function getActivationCopy(options: {
   if (!total) {
     return {
       detail:
-        "Once you sign in, Flaude will open the workspace that the backend marks as current. If none is available yet, ask your team to finish activation.",
+        "Once you sign in, Flaude will open your current workspace. If none is available yet, ask the person who invited you to finish activation.",
       title: "Workspace activation",
     };
   }
@@ -70,14 +70,14 @@ export function getActivationCopy(options: {
   }
 
   return {
-    detail: `Flaude found ${total} workspace${total === 1 ? "" : "s"}. It will use the first active workspace so you can start moving without a picker detour.`,
+    detail: `Flaude found ${total} workspace${total === 1 ? "" : "s"}. It will use the active workspace so you can get started right away.`,
     title: "Workspace activation",
   };
 }
 
 export function getByokPrimer() {
   return {
-    detail: "BYOK means your workspace supplies the live provider key. It keeps usage visible without implying free or unlimited access.",
+    detail: "BYOK means you bring the provider key used for live calls. It keeps usage visible without implying free or unlimited access.",
     title: "What BYOK means",
   };
 }

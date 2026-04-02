@@ -107,3 +107,4 @@ Track only the checkpoints that help the team understand invited-beta activation
 Current truthful note:
 
 - the mobile app does not yet expose a broad first-project creation flow, so the current checkpoint tracks first project open instead of pretending mobile project creation is the primary activation path
+- support reporting now carries route context so operators can distinguish activation stalls from downstream product bugs without adding a heavier analytics stack
