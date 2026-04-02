@@ -301,7 +301,7 @@ export default function ProjectDetailScreen() {
       <SectionTitle
         eyebrow="Project"
         title={projectQuery.data?.project.name ?? "Loading project"}
-        detail="Files, preview posture, build state, and deploy history stay attached to a durable project record so the phone can reopen honest state after interruption."
+        detail="Files, preview posture, build state, and deploy history stay attached to the project."
       />
 
       <WorkContextCard
@@ -327,7 +327,7 @@ export default function ProjectDetailScreen() {
             </ActionButton>
           </>
         }
-        detail="Project detail keeps workspace, preview posture, and the current path visible before you save, build, or deploy."
+        detail="Keep workspace, preview posture, and the current path visible before you save, build, or deploy."
         items={[
           {
             detail: workspaceId ?? "Switch workspaces from More before reopening this project.",

@@ -111,7 +111,7 @@ export default function ProjectsScreen() {
               </Heading>
               <Muted>
                 {projectSearchQuery.trim().length > 0
-                  ? "Try a shorter project name or type filter."
+                  ? "Try a shorter name or type."
                   : getEmptySurfacePrompt("projects").detail}
               </Muted>
               {projectSearchQuery.trim().length > 0 ? null : (
@@ -132,7 +132,7 @@ export default function ProjectsScreen() {
             <SectionTitle
               eyebrow="Projects"
               title="Workbench"
-              detail="Projects are easier to reach on mobile, so files, preview state, and next actions stay close at hand."
+              detail="Projects keep files, previews, and next actions close at hand on mobile."
             />
 
             {!workspaceId ? (
@@ -243,7 +243,7 @@ export default function ProjectsScreen() {
             <Card compact variant="subtle">
               <Heading level={3}>Find a project</Heading>
               <Muted>
-                Search by project name or type so switching workspaces on a phone feels less like hunting through a long list.
+                Search by name or type so switching workspaces on a phone stays quick.
               </Muted>
               <Field
                 autoCapitalize="none"
@@ -325,7 +325,7 @@ export default function ProjectsScreen() {
                   size="compact"
                   tone="secondary"
                 >
-                  Chat here
+                  Open chat
                 </ActionButton>
               </InlineRow>
               <Muted>
@@ -337,7 +337,7 @@ export default function ProjectsScreen() {
       />
 
       <ContextSelectorModal
-        detail="Use the same project labels here that chat and terminal use for context."
+        detail="Keep project labels consistent across chat and terminal."
         emptyDetail="Projects appear here once the workspace has at least one durable project record."
         onClose={() => setShowProjectSelector(false)}
         onSelect={(projectId) => {

@@ -34,7 +34,7 @@ const queryClient = {
 };
 
 type SessionState = {
-  authMethod: "password" | "apple" | "google" | null;
+  authMethod: "password" | null;
   accessToken: string | null;
   apiBaseUrl: string;
   clearSession: ReturnType<typeof vi.fn>;
@@ -94,22 +94,6 @@ let draftState = buildDraftStore();
 const trackActivationCheckpointMock = vi.fn(async (_input: Record<string, unknown>) => true);
 const openUrlMock = vi.fn(async (_href: string) => true);
 const shareMock = vi.fn(async (..._args: unknown[]) => ({ action: "sharedAction" as const }));
-const appleSignInAvailableMock = vi.fn(async () => true);
-const appleSignInMock = vi.fn(async () => ({
-  email: "invitee@flaude.test",
-  fullName: {
-    familyName: "Beta",
-    givenName: "Invitee",
-    middleName: null,
-    namePrefix: null,
-    nameSuffix: null,
-    nickname: null,
-  },
-  identityToken: "apple-identity-token",
-  state: null,
-  user: "apple-user-1",
-}));
-const googlePromptAsyncMock = vi.fn(async () => ({ type: "success" as const }));
 
 function buildSessionState(overrides: Partial<SessionState> = {}): SessionState {
   return {
@@ -203,24 +187,6 @@ useWorkContextStoreMock.setState = (next: Partial<WorkspaceSelection>) => {
 
 vi.mock("@expo/vector-icons", () => ({
   Feather: ({ name }: { name: string }) => React.createElement(Text, null, name),
-}));
-
-vi.mock("expo-apple-authentication", () => ({
-  AppleAuthenticationScope: {
-    EMAIL: "EMAIL",
-    FULL_NAME: "FULL_NAME",
-  },
-  isAvailableAsync: () => appleSignInAvailableMock(),
-  signInAsync: () => appleSignInMock(),
-}));
-
-vi.mock("expo-auth-session/providers/google", () => ({
-  useAuthRequest: () => [{}, null, googlePromptAsyncMock] as const,
-  useIdTokenAuthRequest: () => [{}, null, googlePromptAsyncMock] as const,
-}));
-
-vi.mock("expo-web-browser", () => ({
-  maybeCompleteAuthSession: vi.fn(),
 }));
 
 vi.mock("react-native", async () => {
@@ -335,25 +301,6 @@ function resetHarness() {
   openUrlMock.mockResolvedValue(true);
   shareMock.mockReset();
   shareMock.mockResolvedValue({ action: "sharedAction" });
-  appleSignInAvailableMock.mockReset();
-  appleSignInAvailableMock.mockResolvedValue(true);
-  appleSignInMock.mockReset();
-  appleSignInMock.mockResolvedValue({
-    email: "invitee@flaude.test",
-    fullName: {
-      familyName: "Beta",
-      givenName: "Invitee",
-      middleName: null,
-      namePrefix: null,
-      nameSuffix: null,
-      nickname: null,
-    },
-    identityToken: "apple-identity-token",
-    state: null,
-    user: "apple-user-1",
-  });
-  googlePromptAsyncMock.mockReset();
-  googlePromptAsyncMock.mockResolvedValue({ type: "success" });
   sessionState = buildSessionState();
   workContextState = buildWorkContextState();
   localSearchParams = {};
@@ -432,11 +379,12 @@ describe("rendered mobile verification", () => {
     resetHarness();
   });
 
-  it("renders the invited-beta sign-in landing with provider and legal access", async () => {
+  it("renders the invited-beta email sign-in landing with legal access", async () => {
     const { text } = await renderTree(React.createElement(SignInScreen));
 
     expect(text).toContain("Invite-only beta");
-    expect(text).toContain("Password sign-in");
+    expect(text).toContain("Email/password only");
+    expect(text).toContain("Email sign-in");
     expect(text).toContain("Sign In");
     expect(text).toContain("Privacy Policy");
     expect(text).toContain("Terms of Service");
@@ -449,9 +397,10 @@ describe("rendered mobile verification", () => {
     const { text } = await renderTree(React.createElement(HomeScreen));
 
     expect(text).toContain("Home");
-    expect(text).toContain("Chat");
-    expect(text).toContain("CLI");
+    expect(text).toContain("Active chats");
+    expect(text).toContain("CLI & deployments");
     expect(text).toContain("Budget & metrics");
+    expect(text).toContain("Start chat");
   });
 
   it("renders an active home workspace with resume and blocked-work priority", async () => {
@@ -563,44 +512,41 @@ describe("rendered mobile verification", () => {
 
   it("renders access banners for restricted and suspended invited workspaces", async () => {
     setQueryResult(
-      ["overview", "workspace_1"],
+      ["me"],
       {
-        data: buildOverview({
-          workspace: {
-            id: "workspace_1",
-            name: "Main",
-            planId: "pilot_managed",
-            status: "active",
-          },
-        }),
+        data: {
+          user: { id: "user_1", role: "member" },
+          workspaces: [{ id: "workspace_1", name: "Main", planId: "pilot_managed", status: "active" }],
+        },
         dataUpdatedAt: Date.now(),
       },
     );
-    workContextState = buildWorkContextState();
+    setQueryResult(["providerCatalog", "workspace_1"], { data: { providers: [], runtimeMode: "mock" }, dataUpdatedAt: Date.now() });
+    setQueryResult(["providerKeys", "workspace_1"], { data: { providerKeys: [] }, dataUpdatedAt: Date.now() });
+    setQueryResult(["riskEvents", "workspace_1", "active"], { data: { riskEvents: [] }, dataUpdatedAt: Date.now() });
 
-    const restrictedHome = await renderTree(React.createElement(HomeScreen));
-    expect(restrictedHome.text).toContain("Home");
-    expect(restrictedHome.text).toContain("Chat");
+    const restrictedMore = await renderTree(React.createElement(MoreScreen));
+    expect(restrictedMore.text).toContain("Managed beta access");
+    expect(restrictedMore.text).toContain("Review providers");
 
     resetHarness();
     setQueryResult(
-      ["overview", "workspace_1"],
+      ["me"],
       {
-        data: buildOverview({
-          workspace: {
-            id: "workspace_1",
-            name: "Main",
-            planId: "beta_byok",
-            status: "suspended",
-          },
-        }),
+        data: {
+          user: { id: "user_1", role: "member" },
+          workspaces: [{ id: "workspace_1", name: "Main", planId: "beta_byok", status: "suspended" }],
+        },
         dataUpdatedAt: Date.now(),
       },
     );
+    setQueryResult(["providerCatalog", "workspace_1"], { data: { providers: [], runtimeMode: "mock" }, dataUpdatedAt: Date.now() });
+    setQueryResult(["providerKeys", "workspace_1"], { data: { providerKeys: [] }, dataUpdatedAt: Date.now() });
+    setQueryResult(["riskEvents", "workspace_1", "active"], { data: { riskEvents: [] }, dataUpdatedAt: Date.now() });
 
-    const suspendedHome = await renderTree(React.createElement(HomeScreen));
-    expect(suspendedHome.text).toContain("Home");
-    expect(suspendedHome.text).toContain("CLI");
+    const suspendedMore = await renderTree(React.createElement(MoreScreen));
+    expect(suspendedMore.text).toContain("Workspace suspended");
+    expect(suspendedMore.text).toContain("Open More");
   });
 
   it("renders the focused and compact chat compose states with truthful lane copy", async () => {
@@ -1000,7 +946,8 @@ describe("rendered mobile verification", () => {
 
     const rendered = await renderTree(React.createElement(ChatScreen));
 
-    expect(rendered.text).toContain("6 earlier messages are collapsed");
+    expect(rendered.text).toContain("6 earlier messages");
+    expect(rendered.text).toContain("hidden");
     expect(rendered.text).toContain("Show all 12 messages");
 
     await pressByText(rendered.renderer, "menu");

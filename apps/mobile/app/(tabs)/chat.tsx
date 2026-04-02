@@ -222,6 +222,8 @@ export default function ChatScreen() {
   const [updatingThreadPreferences, setUpdatingThreadPreferences] = useState(false);
   const [controlMessage, setControlMessage] = useState<string | null>(null);
   const pendingAiDisclosureRef = useRef<AiDisclosureTarget | null>(null);
+  const addContextModalDetail =
+    "Add context uses real mobile-safe inputs only. Unsupported inputs stay gated instead of pretending to attach hidden data.";
   const chatSessionId = workContext.chatSessionId;
   const collapsedChatProjectIds = workContext.collapsedChatProjectIds;
   const selectedProjectId = workContext.projectId;
@@ -955,7 +957,7 @@ export default function ChatScreen() {
         visible={showComposeModal}
         overlays={
           <ContextSelectorModal
-            detail="Add context uses real mobile-safe inputs only. Unsupported inputs stay clearly gated instead of pretending to attach hidden data."
+            detail={addContextModalDetail}
             onClose={() => setShowAddContextMenu(false)}
             onSelect={(optionId) => {
               setShowAddContextMenu(false);
@@ -1069,7 +1071,7 @@ export default function ChatScreen() {
 
       {/* Standalone Add Context modal (compact composer path) */}
       <ContextSelectorModal
-        detail="Add context uses real mobile-safe inputs only. Unsupported inputs stay clearly gated instead of pretending to attach hidden data."
+        detail={addContextModalDetail}
         onClose={() => setShowAddContextMenu(false)}
         onSelect={(optionId) => {
           setShowAddContextMenu(false);
@@ -1445,7 +1447,7 @@ function ChatTranscript({
           onPress={() => setShowFullTranscript(true)}
           style={{ paddingVertical: 6, alignItems: "center" }}
         >
-          <Muted>{messages.length - visibleMessages.length} earlier messages — tap to show all</Muted>
+          <Muted>{messages.length - visibleMessages.length} earlier messages hidden</Muted>
         </Pressable>
       ) : null}
       {visibleMessages.map((message) => {

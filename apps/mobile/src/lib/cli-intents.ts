@@ -76,7 +76,7 @@ export function getCliComposerHelperText(
   provider: ApiProviderCatalogEntry | null,
 ) {
   if (mode === "command") {
-    return "Runs exactly what you type in Flaude's constrained CLI workbench.";
+    return "Runs exactly what you type in Flaude's constrained CLI.";
   }
 
   if (!provider) {

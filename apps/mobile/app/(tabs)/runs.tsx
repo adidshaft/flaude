@@ -988,13 +988,11 @@ export default function RunsScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.mode === "light" ? "#f4f4f5" : tokens.mode === "reader" ? "#F5F0E8" : "#000" }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-        {/* Compact 1-line CLI header */}
         <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Pressable onPress={() => setShowSidebar(true)} hitSlop={8} style={{ padding: 4 }}>
             <Feather name="menu" size={17} color={tokens.text} />
           </Pressable>
 
-          {/* Session title + status dot */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0,
               backgroundColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : activeJob && !isTerminalJobStatus(activeJob.status) ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
@@ -1004,7 +1002,6 @@ export default function RunsScreen() {
             </Text>
           </View>
 
-          {/* Right: workspace·status + layers icon */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}>
             <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11 }} numberOfLines={1}>
               {sessionProject ? sessionProject.name : "Workspace"} · {sessionStatusLabel}
@@ -1015,9 +1012,7 @@ export default function RunsScreen() {
           </View>
         </View>
 
-        {/* Terminal fills all space between header and composer */}
         <View style={{ flex: 1, paddingHorizontal: 12, paddingBottom: 4 }}>
-          {/* Project chip — compact inline row */}
           {sessionProject ? (
             <View style={{ flexDirection: "row", alignItems: "center", paddingBottom: 6, flexShrink: 0 }}>
               <Pressable
@@ -1276,7 +1271,7 @@ export default function RunsScreen() {
             onPress={() => void createSession()}
             tone="primary"
           >
-            <Feather name="plus" size={16} color="#fff" /> Start New Terminal
+            <Feather name="plus" size={16} color="#fff" /> New terminal
           </ActionButton>
 
           <View style={{ gap: 8 }}>
