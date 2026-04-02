@@ -44,7 +44,8 @@ Status date: 2026-04-02.
 
 ## What Still Requires Manual Follow-Through
 
-- published Privacy Policy and Terms pages need the external deletion route
+- published Privacy Policy and Terms pages still need deployment at the configured external URLs
+- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
 - real-device validation before broader rollout
 - operator judgment on managed-provider approvals and rollout gating
 - investigation of retry ambiguity outside the first chat turn when the user reports partial or delayed feedback

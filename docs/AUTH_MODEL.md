@@ -13,7 +13,7 @@ Flaude's current mobile launch posture is email/password only.
 
 - the sign-in surface is invite-only and workspace-first
 - the mobile app presents email and password as the only launch sign-in path
-- the auth surface keeps Privacy Policy and Terms of Service links visible
+- the auth surface keeps Privacy Policy, Terms of Service, and Account Deletion links visible
 - provider auth routes still exist in the backend, but they are not part of the current mobile launch posture
 
 ## Truthful Mobile Behavior
@@ -35,6 +35,7 @@ The current mobile auth surface expects:
 
 - Privacy Policy URL
 - Terms of Service URL
+- Account Deletion URL
 
 It does not require:
 
@@ -44,6 +45,6 @@ It does not require:
 
 ## What Is Still Blocked
 
-- published legal pages still need the outside-the-app deletion route expected by store review
+- the published Privacy Policy still needs to be deployed at the configured external URL
 - billing and entitlement changes remain outside the mobile auth surface
 - the repo still treats the launch posture as invited beta, not a public consumer auth funnel

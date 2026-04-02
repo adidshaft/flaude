@@ -7,6 +7,7 @@ export type AuthLink = {
 
 const DEFAULT_PRIVACY_POLICY_URL = "https://flaude.app/privacy";
 const DEFAULT_TERMS_URL = "https://flaude.app/terms";
+const DEFAULT_ACCOUNT_DELETION_URL = "https://flaude.app/account-deletion";
 
 function trimUrl(value: string | undefined, fallback: string) {
   const trimmed = value?.trim();
@@ -22,6 +23,10 @@ export function getAuthLegalLinks(): AuthLink[] {
     {
       label: "Terms of Service",
       url: trimUrl(process.env.EXPO_PUBLIC_TERMS_URL, DEFAULT_TERMS_URL),
+    },
+    {
+      label: "Account Deletion",
+      url: trimUrl(process.env.EXPO_PUBLIC_ACCOUNT_DELETION_URL, DEFAULT_ACCOUNT_DELETION_URL),
     },
   ];
 }

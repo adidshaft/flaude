@@ -20,7 +20,7 @@ The Gemini/UI-overhaul cycle improved the product materially, and this pass keep
 
 | Surface | Intended job | What works | What is irrelevant or noisy | What is missing | What is misleading | What should change |
 | --- | --- | --- | --- | --- | --- | --- |
-| Sign-in | Explain invited-beta access and get a user into the workspace without overstating launch maturity | Compact single-screen flow, invite-only framing, legal links, and a clear email/password sign-in path | Extra environment/debug controls still add density | Very little at the surface level now | The launch risk is mostly external legal-page follow-through rather than auth copy drift | Keep the password-only launch posture explicit everywhere and avoid reintroducing provider wording |
+| Sign-in | Explain invited-beta access and get a user into the workspace without overstating launch maturity | Compact single-screen flow, invite-only framing, legal links, and a clear email/password sign-in path | Extra environment/debug controls still add density | Very little at the surface level now | The launch risk is mostly external legal-page publication follow-through rather than auth copy drift | Keep the password-only launch posture explicit everywhere and avoid reintroducing provider wording |
 | Home | Summarize workspace state and make the next useful action obvious | Strong current-context, resume actions, and access-state banners | A few cards still carry more state than a first-glance mobile summary needs | Nothing launch-critical | The screen can still feel slightly CLI-forward in mixed states | Keep the current hierarchy, but continue trimming extra context that does not help first-action choice |
 | Chat | Provide the main mobile AI collaboration surface with explicit provider/model/project/thread truth | Thread-level provider and model choice, `Planning / Fast`, focused compose, linked CLI truth, and compacted prompt-window context | Environment chrome and helper cards can compete with the transcript if overused | Broader cleanup of older wording that still sounds beta-internal | The app should not imply invisible long-memory continuity beyond the compacted window | Keep the overhaul gains, simplify noisy chrome, and keep context compaction truthful and lightweight |
 | CLI | Expose durable command sessions without pretending to be a full shell | Durable tabs, active/resumable session modeling, and explicit non-PTY framing | Session-management chrome can get visually busy | Stronger overflow handling for dense tab sets | Any shell-equivalence wording would be wrong | Preserve session truth, keep line-input constraints explicit, and avoid “full terminal” language |
@@ -54,6 +54,7 @@ The product shape is right, the auth decision is now narrower and truthful, and 
 
 ## Remaining Blockers
 
-- published Privacy Policy and Terms pages still need the outside-the-app deletion route expected by store review
+- published Privacy Policy and Terms pages still need to be deployed at the configured external URLs
+- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
 - AI disclosure persistence remains device-local rather than server-audited
 - real-phone validation remains lighter than the rendered harness and helper coverage

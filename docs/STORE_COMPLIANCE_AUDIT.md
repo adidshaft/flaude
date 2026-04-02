@@ -66,7 +66,7 @@ Intended job:
 Current state:
 
 - [apps/mobile/app/sign-in.tsx](/Users/amanpandey/projects/flaude/apps/mobile/app/sign-in.tsx) now offers a compact email/password auth card
-- visible Privacy Policy and Terms of Service links are present on the auth surface
+- visible Privacy Policy, Terms of Service, and Account Deletion links are present on the auth surface
 - provider auth still exists in the backend, but it is no longer part of the mobile launch surface
 
 Keep:
@@ -85,7 +85,7 @@ Missing:
 
 Misleading:
 
-- residual risk is operational, not structural: published legal pages and the outside-the-app deletion route still need to exist in production
+- residual risk is operational, not structural: the configured external privacy and deletion URLs still need to be published in production
 
 ### Home
 
@@ -278,7 +278,7 @@ Yes for the intended invited-beta companion posture, with explicit external foll
 The code path is now materially closer to a truthful launch candidate:
 
 - mobile sign-in is email/password only
-- Privacy Policy and Terms links are present
+- Privacy Policy, Terms, and Account Deletion links are present
 - in-app account deletion exists
 - first-use provider disclosure exists
 - billing posture stays operator-managed and no-IAP
@@ -286,22 +286,22 @@ The code path is now materially closer to a truthful launch candidate:
 
 It is still not ready to describe as consumer-store ready or public self-serve because:
 
-- published legal pages still need final privacy and deletion wording
+- the external legal pages still need final production publication at the configured URLs
 - disclosure persistence is device-local rather than server-audited
 - real-phone validation remains lighter than the current rendered harness
 - `More` still carries too much control-center density for a calm consumer-facing surface
 
 ## Remaining blockers and follow-through
 
-- publish Privacy Policy and Terms pages with the outside-the-app deletion route expected by Apple and Google
+- publish the Privacy Policy and Account Deletion pages at the configured external URLs
 - keep the billing posture on the operator-managed companion path unless a full in-app purchase program is deliberately added later
 - keep the current disclosure model documented as device-local acknowledgment
 - continue trimming `More` density before any broader rollout
 
 Missing:
 
-- published privacy and terms pages outside the app
-- the outside-the-app deletion route that store review still expects
+- published privacy and terms pages at their external URLs
+- the configured outside-the-app deletion route still needs production publication
 - more real-phone validation on dense workspace flows
 
 Misleading:
@@ -337,8 +337,8 @@ Launch-ready for invited beta today:
 Main blockers:
 
 - mobile sign-in must stay email/password only and not drift back toward social-login wording
-- published privacy-policy and terms pages still need the outside-the-app deletion route
-- in-app account deletion still needs the final published policy wording behind it
+- published privacy-policy and terms pages still need to be deployed at their external URLs
+- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
 - AI disclosure remains device-local acknowledgment rather than a server-audited consent record
 - More remains too operator-dense for a clean beta launch surface
 

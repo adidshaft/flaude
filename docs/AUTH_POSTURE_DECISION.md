@@ -23,7 +23,7 @@ Flaude's mobile launch auth posture is email/password only.
 - removed Apple and Google sign-in from the mobile sign-in surface
 - removed the mobile Expo auth-session and Apple-auth dependencies
 - removed the mobile API-client methods and tests that only existed for provider login
-- kept Privacy Policy and Terms of Service links visible on the auth surface
+- kept Privacy Policy, Terms of Service, and Account Deletion links visible on the auth surface
 - kept the invite-only beta framing intact
 
 ## What Remains True
@@ -34,5 +34,6 @@ Flaude's mobile launch auth posture is email/password only.
 
 ## Remaining Risks
 
-- published privacy/legal pages still need the outside-the-app deletion route
+- published privacy/legal pages still need to be deployed at the configured external URLs
+- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
 - older persisted sessions may still need a clean reauth cycle if they were created under the previous provider-auth launch posture

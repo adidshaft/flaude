@@ -34,8 +34,9 @@ Finish Flaude as a truthful invited-beta launch candidate by verifying the integ
 
 - keep the mobile sign-in surface email/password only and truthful about that posture
 - keep visible Privacy Policy and Terms links on auth and account surfaces
+- keep the Account Deletion route visible on the auth surface and documented in the Privacy Policy
 - keep the in-app deletion flow working and documented
-- call out the remaining external dependency: published legal pages still need the outside-the-app deletion route
+- call out the remaining external dependency: published legal pages still need production deployment at the configured URLs
 
 ### 4. AI disclosure integration follow-through
 

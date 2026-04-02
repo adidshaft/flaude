@@ -1625,7 +1625,8 @@ export default function MoreScreen() {
           value={deleteAccountConfirmation}
         />
         <Muted>
-          The Privacy Policy should include the outside-the-app deletion route required for store review.
+          The published Privacy Policy should include the outside-the-app deletion route required for store review,
+          and the Account Deletion page should stay linked from the auth surface.
         </Muted>
       </BottomCardModal>
 

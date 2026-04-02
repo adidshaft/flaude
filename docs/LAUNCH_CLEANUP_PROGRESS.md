@@ -43,7 +43,7 @@ What changed:
 
 - narrowed the mobile launch auth posture to email/password only
 - removed Apple and Google sign-in from the mobile auth surface and client config
-- kept visible Privacy Policy and Terms of Service links on auth
+- kept visible Privacy Policy, Terms of Service, and Account Deletion links on auth
 - kept the session state honest for the current password-only launch posture
 
 Why it improves launch readiness:
@@ -116,7 +116,8 @@ What changed:
 
 Remaining blockers:
 
-- published legal pages still need the outside-the-app deletion route expected by store review
+- published legal pages still need to be deployed at the configured external URLs
+- the outside-the-app deletion route now has repo-owned config and copy behind it, but still needs production publication
 - disclosure persistence is device-local rather than server-audited
 - real-phone validation remains lighter than the rendered harness
 

@@ -17,7 +17,8 @@ Current status: the repo now presents a launch-shaped invited-beta product with 
 
 ## What Still Needs Cleanup
 
-- published legal pages still need the outside-the-app deletion route expected by store review
+- published legal pages still need to be deployed at the configured external URLs
+- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
 - AI disclosure persistence remains device-local rather than server-audited
 - `More` is still denser than the rest of the app and should keep being trimmed before any broader rollout
 - real-phone validation remains lighter than the rendered and helper-based verification already in repo

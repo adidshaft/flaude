@@ -10,6 +10,7 @@ Flaude ships as a mobile-first AI workspace companion. It does not ship as a rem
 
 - Mobile auth is email/password only for the current invited-beta rollout.
 - Invited account creation can stay in-product, so in-app deletion must remain available and published legal pages must document the outside-the-app deletion route.
+- The auth surface should link the Privacy Policy, Terms of Service, and Account Deletion route explicitly.
 - Apple and Google auth remain dormant backend capability, not current mobile product posture.
 
 ## Provider Posture

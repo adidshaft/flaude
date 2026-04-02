@@ -13,6 +13,7 @@ Flaude now reads like a dependable invited-beta mobile workspace, not a broad co
 - changed chat prompt assembly to use a wider recent window plus deterministic compact summaries instead of a count-only placeholder
 - removed the extra chat-history count query from the hot send path
 - reduced noisy API auth logging in test and launch-safe environments
+- added an explicit Account Deletion route to the auth legal links and repo-owned privacy-policy source
 - added tests for richer compacted-history summaries and realtime auth-recovery decisions
 - refreshed the production-hardening plan, decision register, launch audit, context model, reliability model, and operator runbook
 
@@ -26,7 +27,8 @@ Flaude now reads like a dependable invited-beta mobile workspace, not a broad co
 
 ## Still Explicitly Not Done
 
-- published legal pages still need the outside-the-app deletion route
+- published legal pages still need to be deployed at the configured external URLs
+- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
 - AI disclosure acknowledgment is still device-local rather than server-audited
 - physical-device validation is still lighter than rendered and helper coverage
 - CLI, build, and deploy retries still use per-attempt keys rather than persisted retry intents across every ambiguous failure

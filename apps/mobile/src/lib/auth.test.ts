@@ -16,9 +16,10 @@ describe("auth helpers", () => {
     expect(getAuthPostureSummary("password")).toContain("email and password");
 
     const links = getAuthLegalLinks();
-    expect(links).toHaveLength(2);
+    expect(links).toHaveLength(3);
     expect(links[0]?.label).toBe("Privacy Policy");
     expect(links[1]?.label).toBe("Terms of Service");
+    expect(links[2]?.label).toBe("Account Deletion");
     expect(links[0]?.url).toMatch(/^https:\/\//);
   });
 });
