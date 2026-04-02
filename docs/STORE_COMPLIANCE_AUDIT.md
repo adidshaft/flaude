@@ -287,7 +287,7 @@ The code path is now materially closer to a truthful launch candidate:
 It is still not ready to describe as consumer-store ready or public self-serve because:
 
 - the external legal pages still need final production publication at the configured URLs
-- real-phone validation remains lighter than the current rendered harness
+- real-phone validation still needs to be executed against the manual matrix in `docs/REAL_DEVICE_VALIDATION.md`
 - `More` still carries too much control-center density for a calm consumer-facing surface
 
 ## Remaining blockers and follow-through

@@ -44,6 +44,6 @@ This cycle is not a redesign. The highest-value work is making the existing prod
 ## Remaining Priorities After This Pass
 
 - trim `More` further without removing truth-bearing support and posture details
-- decide whether CLI/build/deploy retries need persisted intent keys beyond the current per-attempt keys
+- extend persisted retry intents only if more ambiguous mutation paths prove they need the same protection
 - split or simplify oversized screen and server files where the post-overhaul shape still mixes concerns
 - expand real-device evidence before any broader rollout
