@@ -16,6 +16,39 @@ type ProjectLocationModelInput = {
   selectedPath?: string | null;
 };
 
+type ProjectTreeNode = {
+  children: Map<string, ProjectTreeNode>;
+  file: ProjectFileLike | null;
+  name: string;
+  path: string;
+};
+
+export type ProjectTreeRow<T extends ProjectFileLike = ProjectFileLike> =
+  | {
+      childCount: number;
+      depth: number;
+      kind: "directory";
+      key: string;
+      name: string;
+      path: string;
+    }
+  | {
+      depth: number;
+      file: T;
+      kind: "file";
+      key: string;
+      name: string;
+      path: string;
+    };
+
+export type ProjectFileVisual = {
+  accent: string;
+  accentSoft: string;
+  badgeLabel: string;
+  editorSurface: string;
+  icon: string;
+};
+
 export type ProjectLocationModel = {
   activeFileLabel: string;
   commandFocusDetail: string;
@@ -47,6 +80,32 @@ function getDirectoryFromPath(path: string | null | undefined) {
   }
 
   return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "project root";
+}
+
+function buildProjectTreeNode(name: string, path: string): ProjectTreeNode {
+  return {
+    children: new Map(),
+    file: null,
+    name,
+    path,
+  };
+}
+
+function countDescendantFiles(node: ProjectTreeNode): number {
+  let total = node.file ? 1 : 0;
+  for (const child of node.children.values()) {
+    total += countDescendantFiles(child);
+  }
+  return total;
+}
+
+function getFileExtension(path: string) {
+  const fileName = getFileName(path);
+  if (!fileName.includes(".")) {
+    return "";
+  }
+
+  return fileName.split(".").pop()?.toLowerCase() ?? "";
 }
 
 export function getProjectRelatedJobs(projectId: string | null | undefined, jobs: ApiJob[]) {
@@ -297,6 +356,148 @@ export function filterProjectFiles<T extends ProjectFileLike>(files: T[] | null 
     const searchable = `${file.path.toLowerCase()} ${getFileName(file.path).toLowerCase()}`;
     return queryParts.every((part) => searchable.includes(part));
   });
+}
+
+export function buildProjectTreeRows<T extends ProjectFileLike>(files: T[] | null | undefined): ProjectTreeRow<T>[] {
+  const root = buildProjectTreeNode("", "");
+
+  for (const file of files ?? []) {
+    const segments = file.path.split("/").filter(Boolean);
+    let cursor = root;
+
+    segments.forEach((segment, index) => {
+      const nextPath = cursor.path ? `${cursor.path}/${segment}` : segment;
+      const existing = cursor.children.get(segment) ?? buildProjectTreeNode(segment, nextPath);
+      if (!cursor.children.has(segment)) {
+        cursor.children.set(segment, existing);
+      }
+
+      cursor = existing;
+      if (index === segments.length - 1) {
+        cursor.file = file;
+      }
+    });
+  }
+
+  const rows: ProjectTreeRow<T>[] = [];
+
+  function visit(node: ProjectTreeNode, depth: number) {
+    const directories = [...node.children.values()]
+      .filter((child) => child.file === null)
+      .sort((left, right) => left.name.localeCompare(right.name));
+    const filesOnly = [...node.children.values()]
+      .filter((child): child is ProjectTreeNode & { file: T } => child.file !== null)
+      .sort((left, right) => left.name.localeCompare(right.name));
+
+    directories.forEach((child) => {
+      rows.push({
+        childCount: countDescendantFiles(child),
+        depth,
+        key: `dir:${child.path}`,
+        kind: "directory",
+        name: child.name,
+        path: child.path,
+      });
+      visit(child, depth + 1);
+    });
+
+    filesOnly.forEach((child) => {
+      rows.push({
+        depth,
+        file: child.file,
+        key: `file:${child.path}`,
+        kind: "file",
+        name: child.name,
+        path: child.path,
+      });
+    });
+  }
+
+  visit(root, 0);
+  return rows;
+}
+
+export function getProjectFileVisual(path: string | null | undefined): ProjectFileVisual {
+  const extension = getFileExtension(path ?? "");
+
+  switch (extension) {
+    case "tsx":
+    case "jsx":
+      return {
+        accent: "#3B82F6",
+        accentSoft: "#DBEAFE",
+        badgeLabel: extension || "component",
+        editorSurface: "#EFF6FF",
+        icon: "code",
+      };
+    case "ts":
+    case "js":
+        return {
+        accent: "#2563EB",
+        accentSoft: "#DBEAFE",
+        badgeLabel: extension || "script",
+        editorSurface: "#F8FBFF",
+        icon: "terminal",
+      };
+    case "json":
+    case "yaml":
+    case "yml":
+    case "toml":
+    case "env":
+      return {
+        accent: "#0F766E",
+        accentSoft: "#CCFBF1",
+        badgeLabel: extension || "config",
+        editorSurface: "#F0FDFA",
+        icon: "settings",
+      };
+    case "md":
+      return {
+        accent: "#7C3AED",
+        accentSoft: "#EDE9FE",
+        badgeLabel: "docs",
+        editorSurface: "#F5F3FF",
+        icon: "article",
+      };
+    case "css":
+    case "scss":
+      return {
+        accent: "#EA580C",
+        accentSoft: "#FFEDD5",
+        badgeLabel: extension || "styles",
+        editorSurface: "#FFF7ED",
+        icon: "palette",
+      };
+    case "png":
+    case "jpg":
+    case "jpeg":
+    case "gif":
+    case "webp":
+    case "svg":
+      return {
+        accent: "#BE185D",
+        accentSoft: "#FCE7F3",
+        badgeLabel: "asset",
+        editorSurface: "#FDF2F8",
+        icon: "image",
+      };
+    case "sh":
+      return {
+        accent: "#4B5563",
+        accentSoft: "#E5E7EB",
+        badgeLabel: "shell",
+        editorSurface: "#F9FAFB",
+        icon: "terminal",
+      };
+    default:
+      return {
+        accent: "#6B7280",
+        accentSoft: "#E5E7EB",
+        badgeLabel: extension ? `.${extension}` : "file",
+        editorSurface: "#F9FAFB",
+        icon: "description",
+      };
+  }
 }
 
 export function getProjectQuickAccessPaths(input: {

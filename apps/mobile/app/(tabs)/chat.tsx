@@ -7,6 +7,7 @@ import {
   ActionButton,
   Card,
   Divider,
+  Field,
   Heading,
   InlineRow,
   ListRow,
@@ -223,10 +224,15 @@ export default function ChatScreen() {
   const [showAllTerminalLines, setShowAllTerminalLines] = useState(false);
   const [contextCollapsed, setContextCollapsed] = useState(true);
   const [showAiDisclosure, setShowAiDisclosure] = useState(false);
+  const [showCreateProject, setShowCreateProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectType, setNewProjectType] = useState<"website" | "cloud-service" | "mobile-app">("website");
+  const [creatingProject, setCreatingProject] = useState(false);
   const [modelQuery, setModelQuery] = useState("");
   const [threadQuery, setThreadQuery] = useState("");
   const [updatingThreadPreferences, setUpdatingThreadPreferences] = useState(false);
   const [controlMessage, setControlMessage] = useState<string | null>(null);
+  const [createProjectMessage, setCreateProjectMessage] = useState<string | null>(null);
   const pendingAiDisclosureRef = useRef<AiDisclosureTarget | null>(null);
   const pendingSubmitRef = useRef<PendingChatSubmit | null>(null);
   const addContextModalDetail =
@@ -473,6 +479,7 @@ export default function ChatScreen() {
     status: overviewQuery.data?.workspace.status ?? null,
   });
   const activeAiDisclosureTarget = pendingAiDisclosureRef.current ?? aiDisclosureTarget;
+  const workspaceLabel = overviewQuery.data?.workspace.name ?? "Current workspace";
   const projectThreadGroups = useMemo(
     () => buildProjectThreadGroups(overviewQuery.data?.projects, overviewQuery.data?.chatSessions),
     [overviewQuery.data?.chatSessions, overviewQuery.data?.projects],
@@ -776,6 +783,36 @@ export default function ChatScreen() {
     );
   }
 
+  async function createProject() {
+    if (!workspaceId || creatingProject || !newProjectName.trim()) {
+      return;
+    }
+
+    setCreatingProject(true);
+    setCreateProjectMessage(null);
+
+    try {
+      const response = await api.createProject(workspaceId, {
+        name: newProjectName.trim(),
+        type: newProjectType,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["overview", workspaceId] });
+      setProjectId(workspaceId, response.project.id);
+      setChatSessionId(workspaceId, null);
+      setShowCreateProject(false);
+      setNewProjectName("");
+      setNewProjectType("website");
+      router.push({
+        pathname: "/project/[id]",
+        params: { id: response.project.id },
+      } as Href);
+    } catch (error) {
+      setCreateProjectMessage(error instanceof Error ? error.message : "Project creation failed.");
+    } finally {
+      setCreatingProject(false);
+    }
+  }
+
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
@@ -789,7 +826,7 @@ export default function ChatScreen() {
           {/* Title + status dot */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0,
-              backgroundColor: activeChatJobStatuses.size > 0 ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
+              backgroundColor: liveJobs.length > 0 ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
             }} />
             <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", flexShrink: 1 }} numberOfLines={1}>
               {selectedChatSession?.title ?? selectedProject?.name ?? "Chat"}
@@ -807,7 +844,16 @@ export default function ChatScreen() {
               </Pressable>
             ) : null}
             {selectedProject ? (
-              <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} hitSlop={10} style={{ padding: 3 }}>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: "/project/[id]",
+                    params: { id: selectedProject.id },
+                  } as Href)
+                }
+                hitSlop={10}
+                style={{ padding: 3 }}
+              >
                 <Feather name="folder" size={16} color={tokens.textMuted} />
               </Pressable>
             ) : null}
@@ -992,26 +1038,90 @@ export default function ChatScreen() {
         updatingThreadPreferences={updatingThreadPreferences}
         visible={showComposeModal}
         overlays={
-          <ContextSelectorModal
-            detail={addContextModalDetail}
-            onClose={() => setShowAddContextMenu(false)}
-            onSelect={(optionId) => {
-              setShowAddContextMenu(false);
-              if (optionId === "media" || optionId === "mentions" || optionId === "workflows") {
-                addContextToDraft(optionId);
-              }
-            }}
-            options={addContextOptions.map((option) => ({
-              detail: option.detail,
-              disabled: option.disabled,
-              id: option.id,
-              label: option.disabled ? "unavailable" : "ready",
-              labelTone: option.disabled ? "neutral" : "primary",
-              title: option.title,
-            }))}
-            title="Add context"
-            visible={showAddContextMenu}
-          />
+          <>
+            <ContextSelectorModal
+              detail="Planning and Fast are thread-local runtime biases. They currently adjust Flaude's prompt/runtime behavior, not hidden provider-native reasoning switches."
+              onClose={() => setShowConversationModeSelector(false)}
+              onSelect={(optionId) => {
+                setShowConversationModeSelector(false);
+                void updateThreadPreferences({
+                  conversationMode: optionId === "fast" ? "fast" : "planning",
+                });
+              }}
+              options={[
+                {
+                  detail: getConversationModeSummary("planning"),
+                  id: "planning",
+                  label: getConversationModeCapabilityHint("planning"),
+                  labelTone: "primary",
+                  meta: getConversationModeCostHint("planning"),
+                  title: "Planning",
+                },
+                {
+                  detail: getConversationModeSummary("fast"),
+                  id: "fast",
+                  label: getConversationModeCapabilityHint("fast"),
+                  labelTone: "warning",
+                  meta: getConversationModeCostHint("fast"),
+                  title: "Fast",
+                },
+              ]}
+              selectedId={selectedConversationMode}
+              title="Conversation mode"
+              visible={showConversationModeSelector}
+            />
+
+            <ContextSelectorModal
+              detail="Every chat thread keeps its own provider and model. Switching here changes this thread, not the whole workspace."
+              onClose={() => {
+                setModelQuery("");
+                setShowModelSelector(false);
+              }}
+              onSearchChange={setModelQuery}
+              onSelect={(optionId) => {
+                setModelQuery("");
+                setShowModelSelector(false);
+                void updateThreadPreferences({
+                  selectedProviderModel: optionId,
+                });
+              }}
+              options={providerSelectorOptions.filter((option) => {
+                const normalizedQuery = modelQuery.trim().toLowerCase();
+                if (!normalizedQuery) {
+                  return true;
+                }
+                return [option.title, option.detail, option.meta]
+                  .filter((value): value is string => Boolean(value))
+                  .some((value) => value.toLowerCase().includes(normalizedQuery));
+              })}
+              searchPlaceholder="Search models"
+              searchValue={modelQuery}
+              selectedId={selectedProviderModel}
+              title="Choose model"
+              visible={showModelSelector}
+            />
+
+            <ContextSelectorModal
+              detail={addContextModalDetail}
+              onClose={() => setShowAddContextMenu(false)}
+              onSelect={(optionId) => {
+                setShowAddContextMenu(false);
+                if (optionId === "media" || optionId === "mentions" || optionId === "workflows") {
+                  addContextToDraft(optionId);
+                }
+              }}
+              options={addContextOptions.map((option) => ({
+                detail: option.detail,
+                disabled: option.disabled,
+                id: option.id,
+                label: option.disabled ? "unavailable" : "ready",
+                labelTone: option.disabled ? "neutral" : "primary",
+                title: option.title,
+              }))}
+              title="Add context"
+              visible={showAddContextMenu}
+            />
+          </>
         }
       />
 
@@ -1072,7 +1182,7 @@ export default function ChatScreen() {
         ]}
         selectedId={selectedConversationMode}
         title="Conversation mode"
-        visible={showConversationModeSelector}
+        visible={showConversationModeSelector && !showComposeModal}
       />
 
       <ContextSelectorModal
@@ -1102,7 +1212,7 @@ export default function ChatScreen() {
         searchValue={modelQuery}
         selectedId={selectedProviderModel}
         title="Choose model"
-        visible={showModelSelector}
+        visible={showModelSelector && !showComposeModal}
       />
 
       {/* Standalone Add Context modal (compact composer path) */}
@@ -1232,17 +1342,16 @@ export default function ChatScreen() {
         visible={showSidebar}
       >
         <View style={{ gap: 24, paddingHorizontal: 16, paddingTop: 8 }}>
-          <Heading level={2}>Workspace</Heading>
+          <Heading level={2}>Workspace: {workspaceLabel}</Heading>
           
           <ActionButton
             onPress={() => {
-              if (!workspaceId) return;
-              setChatSessionId(workspaceId, null);
               setShowSidebar(false);
+              setShowCreateProject(true);
             }}
             tone="primary"
           >
-            <Feather name="plus" size={16} color="#fff" /> New Thread
+            <Feather name="plus" size={16} color="#fff" /> New Project
           </ActionButton>
 
           <View style={{ gap: 16 }}>
@@ -1258,8 +1367,34 @@ export default function ChatScreen() {
                       <Heading level={3}>{group.projectName}</Heading>
                     </View>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <ActionButton onPress={() => {}} size="compact" tone="ghost">
+                      <ActionButton
+                        onPress={() => {
+                          setShowSidebar(false);
+                          router.push({
+                            pathname: "/project/[id]",
+                            params: { id: group.groupId },
+                          } as Href);
+                        }}
+                        size="compact"
+                        tone="ghost"
+                      >
                         <Feather name="edit-2" size={14} color={tokens.textMuted} />
+                      </ActionButton>
+                      <ActionButton
+                        onPress={() => {
+                          if (!workspaceId) {
+                            return;
+                          }
+                          setProjectId(workspaceId, group.groupId);
+                          setChatSessionId(workspaceId, null);
+                          setActivePanel("conversation");
+                          setShowSidebar(false);
+                          setShowComposeModal(true);
+                        }}
+                        size="compact"
+                        tone="secondary"
+                      >
+                        <Feather name="plus" size={14} color={tokens.secondaryButtonText} /> Thread
                       </ActionButton>
                       <ActionButton onPress={() => toggleProjectGroup(group.groupId)} size="compact" tone="ghost">
                         <Feather name={collapsed ? "chevron-down" : "chevron-up"} size={16} color={tokens.textMuted} />
@@ -1325,12 +1460,67 @@ export default function ChatScreen() {
             })}
             {!projectThreadGroups.length ? (
               <NoticeCard title="No projects yet" tone="neutral">
-                Send the first prompt from Chat or create a project elsewhere to open the first durable thread.
+                Start with New Project, then open a thread when the workspace has somewhere concrete to work.
               </NoticeCard>
             ) : null}
           </View>
         </View>
       </SideBarModal>
+
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton
+              onPress={() => {
+                setCreateProjectMessage(null);
+                setShowCreateProject(false);
+              }}
+              size="compact"
+              tone="secondary"
+            >
+              Cancel
+            </ActionButton>
+            <ActionButton
+              disabled={!workspaceId || !newProjectName.trim() || creatingProject}
+              onPress={() => void createProject()}
+              size="compact"
+              tone="primary"
+            >
+              {creatingProject ? "Creating..." : "Create project"}
+            </ActionButton>
+          </InlineRow>
+        }
+        detail="Create the project first so every new thread can attach to a real workspace scope."
+        onClose={() => {
+          setCreateProjectMessage(null);
+          setShowCreateProject(false);
+        }}
+        title="New Project"
+        visible={showCreateProject}
+      >
+        <Field
+          autoCapitalize="words"
+          onChangeText={setNewProjectName}
+          placeholder="Project name"
+          value={newProjectName}
+        />
+        <InlineRow>
+          <ActionButton onPress={() => setNewProjectType("website")} size="compact" tone={newProjectType === "website" ? "primary" : "secondary"}>
+            Website
+          </ActionButton>
+          <ActionButton onPress={() => setNewProjectType("cloud-service")} size="compact" tone={newProjectType === "cloud-service" ? "primary" : "secondary"}>
+            Cloud service
+          </ActionButton>
+          <ActionButton onPress={() => setNewProjectType("mobile-app")} size="compact" tone={newProjectType === "mobile-app" ? "primary" : "secondary"}>
+            Mobile app
+          </ActionButton>
+        </InlineRow>
+        {createProjectMessage ? (
+          <NoticeCard title="Project creation failed" tone="danger">
+            {createProjectMessage}
+          </NoticeCard>
+        ) : null}
+      </BottomCardModal>
     </SafeAreaView>
   );
 }

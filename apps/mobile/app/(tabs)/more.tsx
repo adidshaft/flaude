@@ -77,6 +77,19 @@ import {
   getReleasePostureConstraints,
   getReleasePostureSummary,
 } from "../../src/lib/release-posture";
+import {
+  buildUsageHeadline,
+  buildUsageSettlementSummary,
+  calculateUsageProgress,
+  describeUsageSettlement,
+  formatCurrencyCents,
+  getBillingAccessLabel,
+  getBillingLaneLabel,
+  getBillingLaunchLabel,
+  getBillingStatusLabel,
+  getBillingSummaryTone,
+  getThresholdTone,
+} from "../../src/lib/usage";
 import { getAuthLegalLinks, getAuthMethodLabel, getAuthPostureSummary } from "../../src/lib/auth";
 import { getWorkspaceAccessBanner } from "../../src/lib/access-states";
 import { trackActivationCheckpoint } from "../../src/lib/activation-events";
@@ -224,7 +237,7 @@ export default function MoreScreen() {
   const themeMode = useThemeStore((state) => state.mode);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
 
-  const [activePanel, setActivePanel] = useState<MoreLane | "support" | null>(null);
+  const [activePanel, setActivePanel] = useState<MoreLane | "support" | "usage" | null>(null);
   const [stepUpPassword, setStepUpPassword] = useState("");
   const [providerLabel, setProviderLabel] = useState("Workspace OpenAI Key");
   const [providerId, setProviderId] = useState("openai");
@@ -278,6 +291,12 @@ export default function MoreScreen() {
     enabled: screenActive && Boolean(workspaceId) && activePanel === "activity",
     queryFn: () => api.fetchJobs(workspaceId!, { limit: 20 }),
     queryKey: ["jobs", workspaceId, "more"],
+    staleTime: 30_000,
+  });
+  const usageQuery = useQuery({
+    enabled: screenActive && Boolean(workspaceId) && activePanel === "usage",
+    queryFn: () => api.fetchUsage(workspaceId!),
+    queryKey: ["usage", workspaceId, "more"],
     staleTime: 30_000,
   });
   const notificationsQuery = useQuery({
@@ -393,6 +412,11 @@ export default function MoreScreen() {
   const currentDeviceDeliveries = notificationDeliveries?.currentDeviceDeliveries ?? [];
   const runtimeMode = providerCatalogQuery.data?.runtimeMode ?? health?.runtimeMode ?? "mock";
   const usageSummary = overviewQuery.data?.usageSummary ?? null;
+  const detailedUsage = usageQuery.data ?? null;
+  const usageProgress = calculateUsageProgress(detailedUsage?.summary ?? null);
+  const usageHeadline = buildUsageHeadline(detailedUsage?.summary ?? null, detailedUsage?.thresholds ?? null);
+  const usageSettlementSummary = buildUsageSettlementSummary(detailedUsage?.reconciliation ?? null);
+  const usageSettlementDetail = describeUsageSettlement(detailedUsage?.summary ?? null, detailedUsage?.reconciliation ?? null);
   const jobs = jobsQuery.data?.jobs ?? [];
   const finishedJobs = jobs.filter((job) => ["succeeded", "failed", "canceled", "timed_out", "blocked_by_policy"].includes(job.status));
   const launcherUnreadCount = overviewQuery.data?.notifications.length ?? 0;
@@ -957,7 +981,7 @@ export default function MoreScreen() {
                   leading={<Feather name={iconName} size={16} color={tokens.textMuted} />}
                   onPress={() => {
                     if (action.id === "usage") {
-                      router.push("/(tabs)/usage");
+                      setActivePanel("usage");
                       return;
                     }
                     if (action.id === "account") {
@@ -977,7 +1001,7 @@ export default function MoreScreen() {
                     <ActionButton
                       onPress={() => {
                         if (action.id === "usage") {
-                          router.push("/(tabs)/usage");
+                          setActivePanel("usage");
                           return;
                         }
                         if (action.id === "account") {
@@ -1019,6 +1043,93 @@ export default function MoreScreen() {
         ) : null}
       </View>
 
+
+      <BottomCardModal
+        actions={
+          <InlineRow>
+            <ActionButton onPress={() => setActivePanel(null)} tone="secondary">
+              Done
+            </ActionButton>
+          </InlineRow>
+        }
+        detail="Settled spend, pending estimates, and billing posture open here as a sheet so More stays consistent."
+        onClose={() => setActivePanel(null)}
+        title="Usage"
+        visible={activePanel === "usage"}
+      >
+        {usageQuery.isLoading ? (
+          <NoticeCard title="Loading usage" tone="primary">
+            Pulling settled spend, pending estimates, and billing posture for this workspace.
+          </NoticeCard>
+        ) : null}
+        {usageQuery.error instanceof Error ? (
+          <NoticeCard
+            action={
+              <ActionButton onPress={() => void usageQuery.refetch()} size="compact" tone="secondary">
+                Retry usage
+              </ActionButton>
+            }
+            title="Usage unavailable"
+            tone="danger"
+          >
+            {usageQuery.error.message}
+          </NoticeCard>
+        ) : null}
+        {detailedUsage ? (
+          <>
+            <Card>
+              <InlineRow>
+                <Pill tone={getThresholdTone(detailedUsage.thresholds?.budgetState ?? "healthy")}>
+                  Budget {detailedUsage.thresholds?.budgetState ?? "healthy"}
+                </Pill>
+                <Pill tone={getThresholdTone(detailedUsage.thresholds?.tokenState ?? "healthy")}>
+                  Tokens {detailedUsage.thresholds?.tokenState ?? "healthy"}
+                </Pill>
+                <Pill tone={getBillingSummaryTone(detailedUsage.billing ?? null)}>
+                  {getBillingStatusLabel(detailedUsage.billing ?? null)}
+                </Pill>
+              </InlineRow>
+              <Heading level={2}>{formatCurrencyCents(detailedUsage.summary?.settledCostCents ?? 0)} settled</Heading>
+              <Muted>{usageHeadline}</Muted>
+              <Muted>{usageSettlementSummary}</Muted>
+              <Muted>{usageSettlementDetail}</Muted>
+              <ProgressBar
+                detail={`${formatCurrencyCents(detailedUsage.summary?.settledCostCents ?? 0)} of ${formatCurrencyCents(detailedUsage.summary?.dailyBudgetCents ?? 0)} budget used`}
+                label="Daily budget"
+                tone={getThresholdTone(detailedUsage.thresholds?.budgetState ?? "healthy")}
+                value={usageProgress.budgetRatio}
+              />
+              <ProgressBar
+                detail={`${formatCompactNumber(detailedUsage.summary?.settledTokens ?? 0)} of ${formatCompactNumber(detailedUsage.summary?.dailyTokenLimit ?? 0)} tokens used`}
+                label="Daily tokens"
+                tone={getThresholdTone(detailedUsage.thresholds?.tokenState ?? "healthy")}
+                value={usageProgress.tokenRatio}
+              />
+            </Card>
+
+            <Card compact variant="subtle">
+              <InlineRow>
+                <Pill tone={getBillingSummaryTone(detailedUsage.billing ?? null)}>
+                  {detailedUsage.billing?.entitlements.planLabel ?? "Billing"}
+                </Pill>
+                <Pill tone="neutral">{getBillingLaneLabel(detailedUsage.billing ?? null)}</Pill>
+                <Pill
+                  tone={
+                    detailedUsage.billing?.entitlements.launchStage === "gated"
+                      ? "warning"
+                      : detailedUsage.billing?.entitlements.launchStage === "beta"
+                        ? "primary"
+                        : "success"
+                  }
+                >
+                  {getBillingLaunchLabel(detailedUsage.billing ?? null)}
+                </Pill>
+              </InlineRow>
+              <Muted>{getBillingAccessLabel(detailedUsage.billing ?? null)}</Muted>
+            </Card>
+          </>
+        ) : null}
+      </BottomCardModal>
 
       <BottomCardModal
         actions={
@@ -1432,8 +1543,8 @@ export default function MoreScreen() {
                 <Text
                   style={{
                     color: tokens.primaryButton,
-                    fontFamily: tokens.fontStrong,
-                    fontSize: 14,
+                    fontFamily: tokens.fontMonoStrong,
+                    fontSize: 13,
                     fontWeight: "600",
                   }}
                 >

@@ -1,4 +1,4 @@
-import React, { type ComponentProps, type PropsWithChildren, type ReactNode, useMemo } from "react";
+import React, { type ComponentProps, type PropsWithChildren, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { Feather } from "@expo/vector-icons";
 import {
   type DimensionValue,
@@ -6,6 +6,7 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   RefreshControl,
@@ -414,13 +415,56 @@ export function BottomCardModal({
 }>) {
   const { styles } = useThemeStyles();
   const insets = useSafeAreaInsets();
+  const translateY = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible) {
+      translateY.setValue(0);
+    }
+  }, [translateY, visible]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          Math.abs(gestureState.dy) > Math.abs(gestureState.dx) && gestureState.dy > 4,
+        onPanResponderMove: (_event, gestureState) => {
+          translateY.setValue(Math.max(0, gestureState.dy));
+        },
+        onPanResponderRelease: (_event, gestureState) => {
+          if (gestureState.dy > 90 || gestureState.vy > 0.9) {
+            Animated.timing(translateY, {
+              duration: 180,
+              toValue: 420,
+              useNativeDriver: true,
+            }).start(({ finished }) => {
+              if (finished) {
+                translateY.setValue(0);
+                onClose();
+              }
+            });
+            return;
+          }
+
+          Animated.spring(translateY, {
+            bounciness: 0,
+            speed: 18,
+            toValue: 0,
+            useNativeDriver: true,
+          }).start();
+        },
+      }),
+    [onClose, translateY],
+  );
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <View style={styles.modalScaffold}>
         <Pressable onPress={onClose} style={styles.modalBackdrop} />
-        <View style={[styles.modalCard, { paddingTop: 10 }]}>
-          <View style={styles.sheetHandle} />
+        <Animated.View style={[styles.modalCard, { paddingTop: 10, transform: [{ translateY }] }]}>
+          <View {...panResponder.panHandlers} style={{ alignItems: "center", paddingBottom: 2 }}>
+            <View style={styles.sheetHandle} />
+          </View>
           <View style={[styles.modalHeader, { paddingTop: 6 }]}>
             <Heading level={2}>{title}</Heading>
             {detail ? <Muted>{detail}</Muted> : null}
@@ -445,7 +489,7 @@ export function BottomCardModal({
               {actions}
             </View>
           ) : null}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

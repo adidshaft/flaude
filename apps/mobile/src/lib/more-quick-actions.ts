@@ -39,11 +39,11 @@ export function buildMoreQuickActions(input: {
     {
       detail:
         input.workspaceStatus === "active"
-          ? "Profile, workspace switching, device registration, and sign-out live here."
+          ? "Workspace switching, access details, device registration, and sign-out live here."
           : "Account and workspace controls are available, but the current workspace needs review.",
       icon: "user",
       id: "account",
-      title: "Account",
+      title: "Workspace & access",
       tone: input.workspaceStatus === "active" ? "neutral" : "warning",
     },
   ];

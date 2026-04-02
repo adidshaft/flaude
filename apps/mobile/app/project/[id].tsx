@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { router, type Href, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Linking } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
 import {
   ActionButton,
   BottomDock,
@@ -15,6 +16,7 @@ import {
   Pill,
   Screen,
   SectionTitle,
+  useThemeStyles,
 } from "../../src/components/primitives";
 import { ProjectScopeCard } from "../../src/components/project-scope-card";
 import { WorkContextCard } from "../../src/components/work-context";
@@ -28,9 +30,11 @@ import {
   buildProjectLocationModel,
   filterProjectFiles,
   getProjectActionLabel,
+  buildProjectTreeRows,
   getProjectPreviewState,
   getProjectQuickAccessPaths,
   getProjectRelatedJobs,
+  getProjectFileVisual,
   normalizeProjectRecentPaths,
   pruneProjectFileDrafts,
   resolveProjectEditorContent,
@@ -83,6 +87,7 @@ function getProjectActionMessage(error: unknown) {
 }
 
 export default function ProjectDetailScreen() {
+  const { tokens } = useThemeStyles();
   const params = useLocalSearchParams<{ id: string }>();
   const queryClient = useQueryClient();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
@@ -295,6 +300,11 @@ export default function ProjectDetailScreen() {
     projectName: projectQuery.data?.project.name,
     selectedPath,
   });
+  const fileTreeRows = useMemo(
+    () => buildProjectTreeRows(filteredFiles),
+    [filteredFiles],
+  );
+  const selectedFileVisual = getProjectFileVisual(selectedFile?.path);
 
   return (
     <Screen>
@@ -602,6 +612,13 @@ export default function ProjectDetailScreen() {
                 </InlineRow>
               }
               detail={`Updated ${formatRelativeTime(file.updatedAt)}`}
+              leading={
+                <MaterialIcons
+                  color={getProjectFileVisual(file.path).accent}
+                  name={getProjectFileVisual(file.path).icon as keyof typeof MaterialIcons.glyphMap}
+                  size={18}
+                />
+              }
               onPress={() => {
                 setSelectedPath(file.path);
                 setLane("editor");
@@ -617,7 +634,7 @@ export default function ProjectDetailScreen() {
         <Card>
           <Heading>Files</Heading>
           <Muted>
-            File paths load first. Search stays local, and the editor still fetches body content lazily when you open a file.
+            Search from the project root, then browse a real tree instead of a flat dump of paths. The editor still loads body content only when you open a file.
           </Muted>
           <Field
             autoCapitalize="none"
@@ -630,26 +647,70 @@ export default function ProjectDetailScreen() {
           <Muted>
             Showing {filteredFiles.length} of {projectQuery.data?.files.length ?? 0} files.
           </Muted>
-          {filteredFiles.map((file) => (
-            <ListRow
-              key={file.id}
-              accessory={
-                <InlineRow>
-                  {Object.prototype.hasOwnProperty.call(localFileDrafts, file.path) ? (
-                    <Pill tone="warning">unsaved</Pill>
-                  ) : null}
-                  {selectedPath === file.path ? <Pill tone="primary">selected</Pill> : null}
-                </InlineRow>
-              }
-              detail={`Updated ${formatRelativeTime(file.updatedAt)}`}
-              onPress={() => {
-                setSelectedPath(file.path);
-                setLane("editor");
-              }}
-              title={file.path}
-              titleMono
-            />
-          ))}
+          <View
+            style={{
+              borderColor: tokens.border,
+              borderRadius: 18,
+              borderWidth: 1,
+              overflow: "hidden",
+            }}
+          >
+            {fileTreeRows.map((row, index) =>
+              row.kind === "directory" ? (
+                <View
+                  key={row.key}
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: tokens.mode === "light" ? "rgba(246, 238, 220, 0.68)" : "rgba(255,255,255,0.04)",
+                    borderTopColor: index === 0 ? "transparent" : tokens.border,
+                    borderTopWidth: index === 0 ? 0 : 1,
+                    flexDirection: "row",
+                    gap: 10,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                  }}
+                >
+                  <View style={{ width: row.depth * 16 }} />
+                  <MaterialIcons color="#D97706" name="folder-open" size={20} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text
+                      style={{
+                        color: tokens.text,
+                        fontFamily: tokens.fontMonoStrong,
+                        fontSize: 13,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {row.name}
+                    </Text>
+                    <Text
+                      style={{
+                        color: tokens.textMuted,
+                        fontFamily: tokens.fontMono,
+                        fontSize: 11,
+                      }}
+                    >
+                      {row.childCount} file{row.childCount === 1 ? "" : "s"}
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <ProjectTreeFileRow
+                  key={row.key}
+                  depth={row.depth}
+                  filePath={row.file.path}
+                  isSelected={selectedPath === row.file.path}
+                  isUnsaved={Object.prototype.hasOwnProperty.call(localFileDrafts, row.file.path)}
+                  onPress={() => {
+                    setSelectedPath(row.file.path);
+                    setLane("editor");
+                  }}
+                  tokens={tokens}
+                  updatedAtLabel={formatRelativeTime(row.file.updatedAt)}
+                />
+              ),
+            )}
+          </View>
           {projectQuery.data?.files.length && filteredFiles.length === 0 ? (
             <NoticeCard title="No files match this search" tone="warning">
               Try a shorter path fragment or clear the search to see every project file again.
@@ -700,22 +761,84 @@ export default function ProjectDetailScreen() {
               </NoticeCard>
             ) : null}
             {selectedFile && (fileQuery.data?.file || hasUnsavedChanges) ? (
-              <Field
-                multiline
-                onChangeText={(nextValue) => {
-                  setDraftContent(nextValue);
-                  setLocalFileDrafts((current) =>
-                    updateProjectFileDrafts({
-                      fileDrafts: current,
-                      nextContent: nextValue,
-                      path: selectedFile.path,
-                      serverContent: fileQuery.data?.file?.content,
-                    }),
-                  );
+              <View
+                style={{
+                  backgroundColor: tokens.mode === "light" ? selectedFileVisual.editorSurface : "rgba(255,255,255,0.03)",
+                  borderColor: selectedFileVisual.accent,
+                  borderRadius: 18,
+                  borderWidth: 1,
+                  overflow: "hidden",
                 }}
-                style={{ minHeight: 260, textAlignVertical: "top" }}
-                value={draftContent}
-              />
+              >
+                <View
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: tokens.mode === "light" ? selectedFileVisual.accentSoft : "rgba(255,255,255,0.06)",
+                    borderBottomColor: tokens.mode === "light" ? selectedFileVisual.accent : tokens.border,
+                    borderBottomWidth: 1,
+                    flexDirection: "row",
+                    gap: 10,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                  }}
+                >
+                  <MaterialIcons
+                    color={selectedFileVisual.accent}
+                    name={selectedFileVisual.icon as keyof typeof MaterialIcons.glyphMap}
+                    size={20}
+                  />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: tokens.text,
+                        fontFamily: tokens.fontMonoStrong,
+                        fontSize: 13,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {selectedFileMetadata?.fileName ?? selectedFile.path}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: tokens.textMuted,
+                        fontFamily: tokens.fontMono,
+                        fontSize: 11,
+                      }}
+                    >
+                      {selectedFileMetadata?.directory ?? "project root"}
+                    </Text>
+                  </View>
+                  <Pill tone="primary">{selectedFileVisual.badgeLabel}</Pill>
+                </View>
+                <Field
+                  multiline
+                  onChangeText={(nextValue) => {
+                    setDraftContent(nextValue);
+                    setLocalFileDrafts((current) =>
+                      updateProjectFileDrafts({
+                        fileDrafts: current,
+                        nextContent: nextValue,
+                        path: selectedFile.path,
+                        serverContent: fileQuery.data?.file?.content,
+                      }),
+                    );
+                  }}
+                  style={{
+                    backgroundColor: "transparent",
+                    borderWidth: 0,
+                    color: tokens.text,
+                    fontFamily: tokens.fontMono,
+                    lineHeight: 20,
+                    minHeight: 300,
+                    paddingHorizontal: 14,
+                    paddingVertical: 14,
+                    textAlignVertical: "top",
+                  }}
+                  value={draftContent}
+                />
+              </View>
             ) : null}
           </Card>
           {selectedFileMetadata ? (
@@ -815,5 +938,94 @@ export default function ProjectDetailScreen() {
         </>
       )}
     </Screen>
+  );
+}
+
+function ProjectTreeFileRow({
+  depth,
+  filePath,
+  isSelected,
+  isUnsaved,
+  onPress,
+  tokens,
+  updatedAtLabel,
+}: {
+  depth: number;
+  filePath: string;
+  isSelected: boolean;
+  isUnsaved: boolean;
+  onPress: () => void;
+  tokens: ReturnType<typeof useThemeStyles>["tokens"];
+  updatedAtLabel: string;
+}) {
+  const visual = getProjectFileVisual(filePath);
+
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => ({
+        alignItems: "center",
+        backgroundColor: isSelected
+          ? tokens.mode === "light"
+            ? visual.accentSoft
+            : "rgba(255,255,255,0.08)"
+          : pressed
+            ? tokens.mode === "light"
+              ? "rgba(0,0,0,0.03)"
+              : "rgba(255,255,255,0.04)"
+            : "transparent",
+        borderTopColor: tokens.border,
+        borderTopWidth: 1,
+        flexDirection: "row",
+        gap: 10,
+        paddingHorizontal: 14,
+        paddingVertical: 11,
+      })}
+    >
+      <View style={{ width: depth * 16 }} />
+      <MaterialIcons
+        color={visual.accent}
+        name={visual.icon as keyof typeof MaterialIcons.glyphMap}
+        size={19}
+      />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text
+          numberOfLines={1}
+          style={{
+            color: tokens.text,
+            fontFamily: tokens.fontMonoStrong,
+            fontSize: 13,
+            fontWeight: "700",
+          }}
+        >
+          {filePath.split("/").pop() ?? filePath}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={{
+            color: tokens.textMuted,
+            fontFamily: tokens.fontMono,
+            fontSize: 11,
+          }}
+        >
+          {filePath}
+        </Text>
+      </View>
+      <View style={{ alignItems: "flex-end", gap: 4 }}>
+        {isUnsaved ? <Pill tone="warning">unsaved</Pill> : null}
+        {isSelected ? <Pill tone="primary">selected</Pill> : null}
+        {!isUnsaved && !isSelected ? (
+          <Text
+            style={{
+              color: tokens.textMuted,
+              fontFamily: tokens.fontMono,
+              fontSize: 10,
+            }}
+          >
+            {updatedAtLabel}
+          </Text>
+        ) : null}
+      </View>
+    </Pressable>
   );
 }

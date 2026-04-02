@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   addRecentProjectPath,
+  buildProjectTreeRows,
   buildProjectLocationModel,
   filterProjectFiles,
+  getProjectFileVisual,
   getProjectActionLabel,
   getProjectPreviewState,
   getProjectQuickAccessPaths,
@@ -157,6 +159,59 @@ describe("project detail helpers", () => {
         "button src",
       ).map((file) => file.path),
     ).toEqual(["src/components/button.tsx"]);
+  });
+
+  it("builds tree rows with directories before nested files", () => {
+    expect(
+      buildProjectTreeRows([
+        { path: "README.md", updatedAt: "2026-03-31T00:00:00.000Z" },
+        { path: "src/app/index.tsx", updatedAt: "2026-03-31T00:00:00.000Z" },
+        { path: "src/components/Button.tsx", updatedAt: "2026-03-31T00:00:00.000Z" },
+      ]),
+    ).toEqual([
+      { childCount: 2, depth: 0, key: "dir:src", kind: "directory", name: "src", path: "src" },
+      { childCount: 1, depth: 1, key: "dir:src/app", kind: "directory", name: "app", path: "src/app" },
+      {
+        depth: 2,
+        file: { path: "src/app/index.tsx", updatedAt: "2026-03-31T00:00:00.000Z" },
+        key: "file:src/app/index.tsx",
+        kind: "file",
+        name: "index.tsx",
+        path: "src/app/index.tsx",
+      },
+      { childCount: 1, depth: 1, key: "dir:src/components", kind: "directory", name: "components", path: "src/components" },
+      {
+        depth: 2,
+        file: { path: "src/components/Button.tsx", updatedAt: "2026-03-31T00:00:00.000Z" },
+        key: "file:src/components/Button.tsx",
+        kind: "file",
+        name: "Button.tsx",
+        path: "src/components/Button.tsx",
+      },
+      {
+        depth: 0,
+        file: { path: "README.md", updatedAt: "2026-03-31T00:00:00.000Z" },
+        key: "file:README.md",
+        kind: "file",
+        name: "README.md",
+        path: "README.md",
+      },
+    ]);
+  });
+
+  it("maps file types to colorful project visuals", () => {
+    expect(getProjectFileVisual("src/components/Button.tsx")).toMatchObject({
+      badgeLabel: "tsx",
+      icon: "code",
+    });
+    expect(getProjectFileVisual("README.md")).toMatchObject({
+      badgeLabel: "docs",
+      icon: "article",
+    });
+    expect(getProjectFileVisual("assets/logo.png")).toMatchObject({
+      badgeLabel: "asset",
+      icon: "image",
+    });
   });
 
   it("preserves a local file draft instead of overwriting it with refreshed server content", () => {

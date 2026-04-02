@@ -9,3 +9,4 @@ function IconStub({ name }: IconProps) {
 }
 
 export const Feather = IconStub;
+export const MaterialIcons = IconStub;

@@ -187,6 +187,7 @@ useWorkContextStoreMock.setState = (next: Partial<WorkspaceSelection>) => {
 
 vi.mock("@expo/vector-icons", () => ({
   Feather: ({ name }: { name: string }) => React.createElement(Text, null, name),
+  MaterialIcons: ({ name }: { name: string }) => React.createElement(Text, null, name),
 }));
 
 vi.mock("react-native", async () => {
