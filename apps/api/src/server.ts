@@ -43,6 +43,13 @@ import {
   verifyPassword,
 } from "@flaude/security";
 import { createArtifactStore } from "@flaude/storage";
+import {
+  buildProviderFallbackName,
+  resolveAuthProviderSupport,
+  verifyAppleIdentityToken,
+  verifyGoogleIdentityToken,
+  type ExternalIdentity,
+} from "./auth-providers.js";
 import { loadConfig, type AppConfig } from "./config.js";
 
 type SessionLike = NonNullable<Awaited<ReturnType<FlaudeStore["getSessionById"]>>>;
@@ -115,6 +122,92 @@ export async function buildServer(configInput?: AppConfig) {
 
   function createCorrelationId() {
     return `corr_${randomUUID()}`;
+  }
+
+  async function resolveExternalUser(input: {
+    displayName?: string | null;
+    identity: ExternalIdentity;
+  }) {
+    const existingIdentityUser = await store.getUserByIdentity(input.identity.provider, input.identity.subject);
+    if (existingIdentityUser) {
+      return {
+        user: existingIdentityUser,
+        userCreated: false,
+      };
+    }
+
+    if (input.identity.email) {
+      const existingEmailUser = await store.getUserByEmail(input.identity.email);
+      if (existingEmailUser) {
+        await store.linkUserIdentity({
+          email: input.identity.email,
+          provider: input.identity.provider,
+          subject: input.identity.subject,
+          userId: existingEmailUser.user.id,
+        });
+        return {
+          user: existingEmailUser.user,
+          userCreated: false,
+        };
+      }
+    }
+
+    const email = input.identity.email ?? `${input.identity.provider}.${input.identity.subject}@auth.flaude.invalid`;
+    const name =
+      input.displayName?.trim() ||
+      input.identity.name ||
+      buildProviderFallbackName(input.identity.provider, input.identity.email);
+    const user = await store.registerUser({
+      email,
+      name,
+      passwordHash: hashPassword(randomUUID()),
+    });
+
+    await store.linkUserIdentity({
+      email: input.identity.email,
+      provider: input.identity.provider,
+      subject: input.identity.subject,
+      userId: user.id,
+    });
+
+    return {
+      user,
+      userCreated: true,
+    };
+  }
+
+  async function issueProviderSession(input: {
+    deviceId: string;
+    displayName?: string | null;
+    identity: ExternalIdentity;
+    request: FastifyRequest;
+  }) {
+    const { user } = await resolveExternalUser({
+      displayName: input.displayName,
+      identity: input.identity,
+    });
+    const workspaces = await store.listWorkspacesForUser(user.id);
+    const workspace =
+      workspaces[0] ??
+      (await store.createWorkspace({
+        name: `${user.name}'s Workspace`,
+        ownerUserId: user.id,
+      }));
+
+    await store.seedStarterProject(workspace.id);
+    const tokens = await issueTokens(
+      user,
+      input.deviceId,
+      input.request.ip,
+      input.request.headers["user-agent"] ?? null,
+    );
+
+    return {
+      currentWorkspaceId: workspace.id,
+      tokens,
+      user,
+      workspaces: await store.listWorkspacesForUser(user.id),
+    };
   }
 
   function buildAuditContext(input: Partial<AuditContext> = {}): AuditContext {
@@ -1379,6 +1472,70 @@ export async function buildServer(configInput?: AppConfig) {
       auditEvents: auditEvents.map((event) => toAdminAuditEvent(event)),
       nextCursor: auditEvents.length === limit ? auditEvents[auditEvents.length - 1]?.createdAt ?? null : null,
     };
+  });
+
+  app.get("/v1/auth/providers", async () => {
+    return {
+      providers: resolveAuthProviderSupport(config.authConfig),
+    };
+  });
+
+  app.post("/v1/auth/apple", async (request) => {
+    if (!config.authConfig.appleAudience) {
+      throwApiError(
+        request,
+        503,
+        "auth_provider_unavailable",
+        "Sign in with Apple is not configured for this backend yet.",
+      );
+    }
+
+    const body = parseBody(request.body, {
+      deviceId: "deviceId",
+      displayName: "displayName",
+      identityToken: "identityToken",
+      nonce: "nonce",
+    });
+
+    const nonce = typeof body.nonce === "string" ? body.nonce : null;
+    const identity = await verifyAppleIdentityToken(String(body.identityToken), config.authConfig, nonce);
+    const response = await issueProviderSession({
+      deviceId: String(body.deviceId),
+      displayName: typeof body.displayName === "string" ? body.displayName : null,
+      identity,
+      request,
+    });
+
+    return response;
+  });
+
+  app.post("/v1/auth/google", async (request) => {
+    if (!config.authConfig.googleAudiences.length) {
+      throwApiError(
+        request,
+        503,
+        "auth_provider_unavailable",
+        "Google sign-in is not configured for this backend yet.",
+      );
+    }
+
+    const body = parseBody(request.body, {
+      deviceId: "deviceId",
+      displayName: "displayName",
+      identityToken: "identityToken",
+      nonce: "nonce",
+    });
+
+    const nonce = typeof body.nonce === "string" ? body.nonce : null;
+    const identity = await verifyGoogleIdentityToken(String(body.identityToken), config.authConfig, nonce);
+    const response = await issueProviderSession({
+      deviceId: String(body.deviceId),
+      displayName: typeof body.displayName === "string" ? body.displayName : null,
+      identity,
+      request,
+    });
+
+    return response;
   });
 
   app.post("/v1/auth/register", async (request) => {

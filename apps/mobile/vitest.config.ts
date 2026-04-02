@@ -7,6 +7,7 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export default defineConfig({
   resolve: {
     alias: {
+      "@expo/vector-icons": resolve(dirname(fileURLToPath(import.meta.url)), "src/test/expo-vector-icons.tsx"),
       "@flaude/contracts": resolve(rootDir, "packages/contracts/src/index.ts"),
       "@flaude/db": resolve(rootDir, "packages/db/src/index.ts"),
       "@flaude/execution": resolve(rootDir, "packages/execution/src/index.ts"),

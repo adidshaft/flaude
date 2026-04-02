@@ -133,6 +133,19 @@ export type ApiWorkspaceSummary = {
   status: "active" | "suspended";
 };
 
+export type ApiAuthProviderSupport = {
+  available: boolean;
+  label: string;
+  reason: string;
+};
+
+export type ApiAuthProviderCatalog = {
+  providers: {
+    apple: ApiAuthProviderSupport;
+    google: ApiAuthProviderSupport;
+  };
+};
+
 export type ApiActivationCheckpoint =
   | "auth.signed_in"
   | "workspace.activation_viewed"
@@ -802,6 +815,10 @@ export const api = {
     request<ApiAdminWorkspace>(`/v1/admin/workspaces/${workspaceId}`),
   fetchAdminRuntimePosture: (workspaceId: string) =>
     request<ApiAdminRuntimePosture>(`/v1/admin/workspaces/${workspaceId}/runtime-posture`),
+  fetchAuthProviders: () =>
+    request<ApiAuthProviderCatalog>("/v1/auth/providers", {
+      withAuth: false,
+    }),
   fetchProject: (projectId: string) =>
     request<{
       artifacts: Array<{
@@ -856,6 +873,28 @@ export const api = {
       user: { email: string; id: string; name: string; role: string };
       workspaces: ApiWorkspaceSummary[];
     }>("/v1/auth/login", {
+      body: input,
+      method: "POST",
+      withAuth: false,
+    }),
+  loginWithApple: (input: { deviceId: string; displayName?: string | null; identityToken: string; nonce?: string | null }) =>
+    request<{
+      currentWorkspaceId: string | null;
+      tokens: { accessToken: string; refreshToken: string; sessionId: string };
+      user: { email: string; id: string; name: string; role: string };
+      workspaces: ApiWorkspaceSummary[];
+    }>("/v1/auth/apple", {
+      body: input,
+      method: "POST",
+      withAuth: false,
+    }),
+  loginWithGoogle: (input: { deviceId: string; displayName?: string | null; identityToken: string; nonce?: string | null }) =>
+    request<{
+      currentWorkspaceId: string | null;
+      tokens: { accessToken: string; refreshToken: string; sessionId: string };
+      user: { email: string; id: string; name: string; role: string };
+      workspaces: ApiWorkspaceSummary[];
+    }>("/v1/auth/google", {
       body: input,
       method: "POST",
       withAuth: false,

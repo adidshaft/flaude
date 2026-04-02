@@ -1,43 +1,55 @@
 # Auth Model
 
-Status: baseline model for the 2026-04-02 launch-readiness cycle.
+## Current Auth Posture
 
-## Supported auth methods for this cycle
+Policy check date: 2026-04-02.
+Official sources checked:
+- Apple App Review Guidelines 4.8, which requires an equivalent login option when an app uses a third-party or social login service to set up or authenticate a primary account.
+- Google Play User Data policy, which requires transparent user-data handling plus a privacy policy link in Play Console and within the app.
 
-- email and password
-- Sign in with Apple
-- Google Sign-In
+Flaude currently supports:
 
-## Why this shape
+- email and password sign-in for the invited-beta fallback path
+- Sign in with Apple on iOS when the backend is configured for it
+- Google Sign-In when the backend is configured for it
 
-- email and password remains useful for invite-based beta onboarding and review access
-- Google Sign-In improves onboarding speed
-- Sign in with Apple is required when Google Sign-In is offered on iOS for the primary account unless an Apple exception clearly applies, and Flaude does not currently fit a clean exception
+The sign-in surface stays compact and explicit:
 
-## Required auth-adjacent surfaces
+- the app shows Apple and Google first
+- email/password remains available as the truthful fallback
+- the auth screen includes visible Privacy Policy and Terms of Service links
 
-- Privacy Policy link on sign-in
-- Terms of Service link on sign-in
-- in-app account deletion initiation
-- auth state that survives app restart and workspace restore
+## Truthful Mobile Behavior
 
-## Current implementation gaps to close
+- Apple sign-in is offered on iOS alongside Google Sign-In so the iOS auth surface remains App Store-defensible under guideline 4.8.
+- Google sign-in is only treated as available when the backend auth provider route reports it as configured.
+- If provider auth is not configured for a build, the app keeps the provider buttons visible but disables the path and tells the user to continue with email/password.
+- Sign-in state records the auth method used so the rest of the app can describe the current session honestly.
 
-- backend social-auth exchange endpoints
-- native Expo config for Apple and Google auth
-- identity-linking flow for returning users
-- account-deletion backend and UI
+## Backend Flow
 
-## Account deletion requirement
+When provider auth is configured:
 
-Because Flaude supports in-app account creation, the launch-ready auth model must include:
+- the mobile app requests an external identity token from Apple or Google
+- the API verifies the token against the provider JWKS and configured audience
+- the API resolves an existing user by provider subject, then by email if needed
+- if no matching user exists, the API creates a new invited-beta user and links the identity
+- the API returns the same workspace session shape used by email/password auth
 
-- a readily discoverable in-app delete-account entry point
-- deletion or clearly explained retention handling
-- an outside-the-app deletion route documented in the privacy policy
+## Config Inputs
 
-## Launch posture constraints
+The current implementation expects launch-time auth configuration to provide:
 
-- no auth path should imply self-serve billing
-- auth copy should describe Flaude as a mobile-first AI workspace
-- auth should preserve invited-beta and workspace activation truth
+- Apple sign-in audience
+- Apple JWKS URL
+- Google sign-in audience list
+- Google JWKS URL
+- Privacy Policy URL
+- Terms of Service URL
+
+## What Is Still Blocked
+
+- if the backend audiences are unset, provider sign-in stays disabled and the app falls back to email/password
+- this repo still treats the launch posture as invited beta, not a public consumer auth funnel
+- billing and entitlement changes remain outside the mobile auth surface
+- if the app is submitted to Google Play with in-app account creation enabled, account-deletion flow still needs to be handled in the broader product

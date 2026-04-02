@@ -668,6 +668,18 @@ export class FlaudeStore {
         created_at text not null
       );
 
+      create table if not exists user_identities (
+        id text primary key,
+        user_id text not null,
+        provider text not null,
+        subject text not null,
+        email text,
+        created_at text not null,
+        updated_at text not null,
+        unique(provider, subject),
+        unique(user_id, provider)
+      );
+
       create table if not exists sessions (
         id text primary key,
         user_id text not null,
@@ -1139,7 +1151,78 @@ export class FlaudeStore {
         role: row.role,
         createdAt: row.created_at,
       } satisfies User,
-    };
+      };
+  }
+
+  async getUserByIdentity(provider: "apple" | "google", subject: string) {
+    const result = await this.db.query<{
+      user_id: string;
+    }>(
+      `select user_id
+         from user_identities
+        where provider = $1 and subject = $2
+        limit 1`,
+      [provider, subject],
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      return null;
+    }
+
+    return this.getUserById(row.user_id);
+  }
+
+  async linkUserIdentity(input: {
+    email?: string | null;
+    provider: "apple" | "google";
+    subject: string;
+    userId: string;
+  }) {
+    const result = await this.db.query<{
+      created_at: string;
+      email: string | null;
+      id: string;
+      provider: "apple" | "google";
+      subject: string;
+      updated_at: string;
+      user_id: string;
+    }>(
+      `select id, user_id, provider, subject, email, created_at, updated_at
+         from user_identities
+        where provider = $1 and subject = $2
+         limit 1`,
+      [input.provider, input.subject],
+    );
+
+    const row = result.rows[0];
+    if (row && row.user_id !== input.userId) {
+      throw new Error("IDENTITY_ALREADY_LINKED");
+    }
+
+    const now = nowIso();
+    const email = input.email?.trim().length ? input.email.toLowerCase() : null;
+    const id = row?.id ?? `user_identity_${randomUUID()}`;
+
+    if (row) {
+      await this.db.query(
+        `update user_identities
+            set user_id = $2,
+                email = $3,
+                updated_at = $4
+          where id = $1`,
+        [id, input.userId, email, now],
+      );
+    } else {
+      await this.db.query(
+        `insert into user_identities (
+          id, user_id, provider, subject, email, created_at, updated_at
+        ) values ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, input.userId, input.provider, input.subject, email, now, now],
+      );
+    }
+
+    return this.getUserByIdentity(input.provider, input.subject);
   }
 
   async createSession(input: {

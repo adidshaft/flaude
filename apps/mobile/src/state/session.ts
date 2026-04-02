@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import type { AuthMethod } from "../lib/auth";
 
 const IS_DEV = typeof __DEV__ !== "undefined" && __DEV__;
 
@@ -43,6 +44,7 @@ type SessionState = {
   notificationRegistration: NotificationRegistrationState;
   notificationRegistrationSyncNonce: number;
   refreshToken: string | null;
+  authMethod: AuthMethod | null;
   sessionNotice: string | null;
   sessionId: string | null;
   user: {
@@ -58,10 +60,12 @@ type SessionState = {
   setCurrentWorkspaceId: (value: string | null) => void;
   setHydrated: (value: boolean) => void;
   setNotificationRegistration: (value: Partial<NotificationRegistrationState>) => void;
+  setAuthMethod: (value: AuthMethod | null) => void;
   setSession: (
     tokens: Tokens,
     extras: {
       currentWorkspaceId?: string | null;
+      authMethod?: AuthMethod | null;
       user?: SessionState["user"];
       workspaces?: WorkspaceSummary[];
     },
@@ -94,6 +98,7 @@ export const useSessionStore = create<SessionState>()(
       },
       notificationRegistrationSyncNonce: 0,
       refreshToken: null,
+      authMethod: null,
       sessionNotice: null,
       sessionId: null,
       user: null,
@@ -133,6 +138,7 @@ export const useSessionStore = create<SessionState>()(
           },
           notificationRegistrationSyncNonce: 0,
           refreshToken: null,
+          authMethod: null,
           sessionNotice: reason,
           sessionId: null,
           user: null,
@@ -143,6 +149,7 @@ export const useSessionStore = create<SessionState>()(
           notificationRegistrationSyncNonce: state.notificationRegistrationSyncNonce + 1,
         })),
       setApiBaseUrl: (value) => set({ apiBaseUrl: value.trim() }),
+      setAuthMethod: (value) => set({ authMethod: value }),
       setCurrentWorkspaceId: (value) => set({ currentWorkspaceId: value }),
       setHydrated: (value) => set({ hasHydrated: value }),
       setSessionNotice: (value) => set({ sessionNotice: value }),
@@ -172,6 +179,7 @@ export const useSessionStore = create<SessionState>()(
         set({
           accessToken: tokens.accessToken,
           availableWorkspaces: extras.workspaces ?? get().availableWorkspaces,
+          authMethod: extras.authMethod ?? get().authMethod,
           currentWorkspaceId: extras.currentWorkspaceId ?? get().currentWorkspaceId,
           refreshToken: tokens.refreshToken,
           sessionNotice: null,
@@ -185,6 +193,7 @@ export const useSessionStore = create<SessionState>()(
       name: "flaude.session",
       partialize: (state) => ({
         apiBaseUrl: state.apiBaseUrl,
+        authMethod: state.authMethod,
         currentWorkspaceId: state.currentWorkspaceId,
         deviceId: state.deviceId,
         user: state.user,

@@ -6,6 +6,7 @@ import { Text } from "react-native";
 import { act, type ReactTestInstance } from "react-test-renderer";
 import type { ApiWorkspaceOverview } from "../lib/api";
 import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "../lib/access-states";
+import { aiDisclosureStore } from "../lib/ai-disclosure";
 import { CompactChatComposer, FocusedComposeModal } from "../components/chat/compose";
 import ChatScreen from "../../app/(tabs)/chat";
 import HomeScreen from "../../app/(tabs)/index";
@@ -33,6 +34,7 @@ const queryClient = {
 };
 
 type SessionState = {
+  authMethod: "password" | "apple" | "google" | null;
   accessToken: string | null;
   apiBaseUrl: string;
   clearSession: ReturnType<typeof vi.fn>;
@@ -45,6 +47,7 @@ type SessionState = {
   bootstrap: ReturnType<typeof vi.fn>;
   requestNotificationRegistrationSync: ReturnType<typeof vi.fn>;
   setApiBaseUrl: ReturnType<typeof vi.fn>;
+  setAuthMethod: ReturnType<typeof vi.fn>;
   setCurrentWorkspaceId: ReturnType<typeof vi.fn>;
   setHydrated: ReturnType<typeof vi.fn>;
   setNotificationRegistration: ReturnType<typeof vi.fn>;
@@ -91,9 +94,26 @@ let draftState = buildDraftStore();
 const trackActivationCheckpointMock = vi.fn(async (_input: Record<string, unknown>) => true);
 const openUrlMock = vi.fn(async (_href: string) => true);
 const shareMock = vi.fn(async (..._args: unknown[]) => ({ action: "sharedAction" as const }));
+const appleSignInAvailableMock = vi.fn(async () => true);
+const appleSignInMock = vi.fn(async () => ({
+  email: "invitee@flaude.test",
+  fullName: {
+    familyName: "Beta",
+    givenName: "Invitee",
+    middleName: null,
+    namePrefix: null,
+    nameSuffix: null,
+    nickname: null,
+  },
+  identityToken: "apple-identity-token",
+  state: null,
+  user: "apple-user-1",
+}));
+const googlePromptAsyncMock = vi.fn(async () => ({ type: "success" as const }));
 
 function buildSessionState(overrides: Partial<SessionState> = {}): SessionState {
   return {
+    authMethod: null,
     accessToken: "access-token",
     apiBaseUrl: "https://api.flaude.test",
     bootstrap: vi.fn(async () => undefined),
@@ -113,6 +133,7 @@ function buildSessionState(overrides: Partial<SessionState> = {}): SessionState 
     sessionId: "session_1",
     sessionNotice: null,
     setApiBaseUrl: vi.fn(),
+    setAuthMethod: vi.fn(),
     setCurrentWorkspaceId: vi.fn(),
     setHydrated: vi.fn(),
     setNotificationRegistration: vi.fn(),
@@ -182,6 +203,24 @@ useWorkContextStoreMock.setState = (next: Partial<WorkspaceSelection>) => {
 
 vi.mock("@expo/vector-icons", () => ({
   Feather: ({ name }: { name: string }) => React.createElement(Text, null, name),
+}));
+
+vi.mock("expo-apple-authentication", () => ({
+  AppleAuthenticationScope: {
+    EMAIL: "EMAIL",
+    FULL_NAME: "FULL_NAME",
+  },
+  isAvailableAsync: () => appleSignInAvailableMock(),
+  signInAsync: () => appleSignInMock(),
+}));
+
+vi.mock("expo-auth-session/providers/google", () => ({
+  useAuthRequest: () => [{}, null, googlePromptAsyncMock] as const,
+  useIdTokenAuthRequest: () => [{}, null, googlePromptAsyncMock] as const,
+}));
+
+vi.mock("expo-web-browser", () => ({
+  maybeCompleteAuthSession: vi.fn(),
 }));
 
 vi.mock("react-native", async () => {
@@ -296,6 +335,25 @@ function resetHarness() {
   openUrlMock.mockResolvedValue(true);
   shareMock.mockReset();
   shareMock.mockResolvedValue({ action: "sharedAction" });
+  appleSignInAvailableMock.mockReset();
+  appleSignInAvailableMock.mockResolvedValue(true);
+  appleSignInMock.mockReset();
+  appleSignInMock.mockResolvedValue({
+    email: "invitee@flaude.test",
+    fullName: {
+      familyName: "Beta",
+      givenName: "Invitee",
+      middleName: null,
+      namePrefix: null,
+      nameSuffix: null,
+      nickname: null,
+    },
+    identityToken: "apple-identity-token",
+    state: null,
+    user: "apple-user-1",
+  });
+  googlePromptAsyncMock.mockReset();
+  googlePromptAsyncMock.mockResolvedValue({ type: "success" });
   sessionState = buildSessionState();
   workContextState = buildWorkContextState();
   localSearchParams = {};
@@ -374,11 +432,32 @@ describe("rendered mobile verification", () => {
     resetHarness();
   });
 
-  it("renders the invited-beta sign-in landing with calm first-run copy", async () => {
+  it("renders the invited-beta sign-in landing with provider and legal access", async () => {
+    setQueryResult(["auth-providers"], {
+      data: {
+        providers: {
+          apple: {
+            available: true,
+            label: "Sign in with Apple",
+            reason: "Apple sign-in is configured for this build.",
+          },
+          google: {
+            available: true,
+            label: "Google Sign-In",
+            reason: "Google sign-in is configured for this build.",
+          },
+        },
+      },
+      dataUpdatedAt: Date.now(),
+    });
+
     const { text } = await renderTree(React.createElement(SignInScreen));
 
     expect(text).toContain("Invite-only beta");
-    expect(text).toContain("Sign In");
+    expect(text).toContain("Continue with Apple");
+    expect(text).toContain("Continue with Google");
+    expect(text).toContain("Privacy Policy");
+    expect(text).toContain("Terms of Service");
     expect(text).toContain("Connection settings");
   });
 
@@ -570,7 +649,7 @@ describe("rendered mobile verification", () => {
 
     expect(compact.text).toContain("Planning");
     expect(compact.text).toContain("GPT-5.4");
-    expect(compact.text).toContain("durable thread");
+    expect(compact.text).toContain("Full");
 
     const focused = await renderTree(
       React.createElement(FocusedComposeModal, {
@@ -800,7 +879,8 @@ describe("rendered mobile verification", () => {
     const { text } = await renderTree(React.createElement(RunsScreen));
 
     expect(text).toContain("Running tab");
-    expect(text).toContain("Idle tab");
+    expect(text).toContain("Landing · running");
+    expect(text).toContain("Waiting for terminal output...");
   });
 
   it("keeps dense chat transcript and thread lists scannable", async () => {
@@ -904,6 +984,133 @@ describe("rendered mobile verification", () => {
     expect(sidebarText).toContain("Release prep");
     expect(sidebarText).toContain("Dense backlog");
     expect(sidebarText).toContain("Main launch planning thread");
+  });
+
+  it("blocks the first live provider send behind a disclosure modal", async () => {
+    const originalHasAcknowledged = aiDisclosureStore.hasAcknowledged;
+    const originalAcknowledge = aiDisclosureStore.acknowledge;
+    aiDisclosureStore.hasAcknowledged = async () => false;
+    aiDisclosureStore.acknowledge = async () => undefined;
+
+    try {
+      workContextState = buildWorkContextState({
+        chatSessionId: "chat_1",
+        projectId: "project_1",
+      });
+
+      draftState = {
+        readChatDraft: vi.fn(async () => ({
+          selectedConversationMode: "planning",
+          selectedProviderModel: "openai::openai/gpt-5.4",
+          text: "Test the disclosure modal.",
+        })),
+        readRunDraft: vi.fn(async () => null),
+        saveChatDraft: vi.fn(async () => undefined),
+        saveRunDraft: vi.fn(async () => undefined),
+      } as unknown as typeof draftState;
+
+      setQueryResult(
+        ["overview", "workspace_1"],
+        {
+          data: buildOverview({
+            chatSessions: [
+              {
+                conversationMode: "planning",
+                createdAt: "2026-04-01T09:00:00.000Z",
+                id: "chat_1",
+                modelId: "openai/gpt-5.4",
+                projectId: "project_1",
+                providerId: "openai",
+                title: "Provider disclosure thread",
+                updatedAt: "2026-04-02T10:00:00.000Z",
+                workspaceId: "workspace_1",
+              },
+            ],
+            projects: [
+              {
+                createdAt: "2026-04-01T08:00:00.000Z",
+                id: "project_1",
+                name: "Launch prep",
+                previewUrl: null,
+                type: "website",
+                workspaceId: "workspace_1",
+              },
+            ],
+          }),
+          dataUpdatedAt: Date.now(),
+        },
+      );
+      setQueryResult(["providerCatalog", "workspace_1"], {
+        data: {
+          providers: [
+            {
+              byokSupported: true,
+              capabilities: {
+                imagesIn: true,
+                imagesOut: false,
+                maxInputTokens: 400_000,
+                maxOutputTokens: 128_000,
+                streaming: true,
+                structuredOutput: true,
+                toolUse: "native",
+              },
+              costTier: "high",
+              credentialSource: "workspace_byok",
+              label: "OpenAI GPT-5.4",
+              modelId: "openai/gpt-5.4",
+              platformManagedSupported: true,
+              providerId: "openai",
+              readiness: {
+                available: true,
+                configured: true,
+                credentialSource: "workspace_byok",
+                environmentManagedAvailable: false,
+                liveCallable: true,
+                providerId: "openai",
+                requestPath: "live",
+                rolloutEnabled: true,
+                reasonCode: "workspace_byok_ready",
+                runtimeMode: "live",
+                summary: "Ready",
+                workspaceByokAvailable: true,
+              },
+              status: "enabled",
+            },
+          ],
+          runtimeMode: "live",
+        },
+        dataUpdatedAt: Date.now(),
+      });
+      setQueryResult(["jobs", "workspace_1"], {
+        data: { jobs: [] },
+        dataUpdatedAt: Date.now(),
+      });
+      setQueryResult(["health"], {
+        data: {
+          execution: {
+            adapterKind: "managed_vendor",
+            allowlistEgressSupported: true,
+            executorKind: "local_process",
+            postSpawnInputSupported: false,
+            ptySupported: false,
+            remoteServiceConfigured: true,
+          },
+        },
+        dataUpdatedAt: Date.now(),
+      });
+
+      const rendered = await renderTree(React.createElement(ChatScreen));
+
+      await pressByText(rendered.renderer, "arrow-up");
+
+      const disclosureText = getRendererText(rendered.renderer);
+      expect(disclosureText).toContain("Before sending to OpenAI");
+      expect(disclosureText).toContain("workspace key");
+      expect(disclosureText).toContain("Provider disclosure thread");
+    } finally {
+      aiDisclosureStore.hasAcknowledged = originalHasAcknowledged;
+      aiDisclosureStore.acknowledge = originalAcknowledge;
+    }
   });
 
   it("keeps dense terminal session lists scannable from the CLI sidebar", async () => {

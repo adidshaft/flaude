@@ -20,6 +20,10 @@ const envSchema = z.object({
   FLAUDE_ANTHROPIC_API_KEY: z.string().optional(),
   FLAUDE_GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
   FLAUDE_LIVE_PROVIDER_ALLOWLIST: z.string().optional(),
+  FLAUDE_APPLE_SIGN_IN_AUDIENCE: z.string().optional(),
+  FLAUDE_APPLE_SIGN_IN_JWKS_URL: z.string().url().default("https://appleid.apple.com/auth/keys"),
+  FLAUDE_GOOGLE_SIGN_IN_AUDIENCES: z.string().optional(),
+  FLAUDE_GOOGLE_SIGN_IN_JWKS_URL: z.string().url().default("https://www.googleapis.com/oauth2/v3/certs"),
   FLAUDE_ENABLE_EMBEDDED_WORKER: z.enum(["true", "false"]).default("true"),
   FLAUDE_API_USE_VPC_CONNECTOR: z.enum(["true", "false"]).default("false"),
   FLAUDE_API_VPC_EGRESS: z.enum(["private-ranges-only", "all-traffic", "none"]).default("none"),
@@ -62,6 +66,17 @@ function parseLiveProviderAllowlist(value?: string): ProviderId[] | undefined {
   return normalized.map((providerId) => providerIdSchema.parse(providerId));
 }
 
+function parseAudienceList(value?: string) {
+  if (typeof value !== "string") {
+    return [];
+  }
+
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = envSchema.parse(env);
   const storageRoot = resolveWorkspacePath(env, parsed.FLAUDE_STORAGE_ROOT);
@@ -90,6 +105,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     dbConnectivityMode: parsed.FLAUDE_DB_CONNECTIVITY_MODE,
     dbUrl,
     enableEmbeddedWorker: parsed.FLAUDE_ENABLE_EMBEDDED_WORKER === "true",
+    authConfig: {
+      appleAudience: parsed.FLAUDE_APPLE_SIGN_IN_AUDIENCE?.trim() || null,
+      appleJwksUrl: parsed.FLAUDE_APPLE_SIGN_IN_JWKS_URL,
+      googleAudiences: parseAudienceList(parsed.FLAUDE_GOOGLE_SIGN_IN_AUDIENCES),
+      googleJwksUrl: parsed.FLAUDE_GOOGLE_SIGN_IN_JWKS_URL,
+    },
     executionConfig: {
       adapterKind: parsed.FLAUDE_EXECUTION_ADAPTER_KIND,
       managedVendor:

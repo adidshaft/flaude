@@ -24,6 +24,12 @@ export async function createTestServer(overrides?: Partial<AppConfig>) {
     dbConnectivityMode: "local",
     dbUrl: dbPath,
     enableEmbeddedWorker: true,
+    authConfig: {
+      appleAudience: null,
+      appleJwksUrl: "https://appleid.apple.com/auth/keys",
+      googleAudiences: [],
+      googleJwksUrl: "https://www.googleapis.com/oauth2/v3/certs",
+    },
     executionConfig: {
       adapterKind: "local_process",
       managedVendor: undefined,
@@ -54,6 +60,10 @@ export async function createTestServer(overrides?: Partial<AppConfig>) {
     ...baseConfig,
     ...overrides,
     artifactStoreConfig: overrides?.artifactStoreConfig ?? baseConfig.artifactStoreConfig,
+    authConfig: {
+      ...baseConfig.authConfig,
+      ...overrides?.authConfig,
+    },
     executionConfig: {
       ...baseConfig.executionConfig,
       ...overrides?.executionConfig,
