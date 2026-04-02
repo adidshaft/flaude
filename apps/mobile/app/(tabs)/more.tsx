@@ -423,7 +423,11 @@ export default function MoreScreen() {
       );
 
     if (!workspaceId || disclosureProviders.length === 0) {
-      setProviderDisclosureStatus({});
+      setProviderDisclosureStatus((current) => {
+        // Only update if not already empty — avoids triggering an infinite re-render
+        if (Object.keys(current).length === 0) return current;
+        return {};
+      });
       return () => {
         cancelled = true;
       };
