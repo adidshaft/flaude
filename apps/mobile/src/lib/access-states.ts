@@ -33,7 +33,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.status === "suspended") {
     return {
       actionLabel: "Open More",
-      detail: "This workspace is suspended, so the mobile shell should stay read-only until an operator restores access.",
+      detail: "This workspace is suspended, so the app stays read-only until access is restored.",
       tone: "danger",
       title: "Workspace suspended",
     };
@@ -42,7 +42,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.billingStatus === "restricted") {
     return {
       actionLabel: "Open More",
-      detail: "Billing is restricted for this workspace, so managed work stays blocked until an operator restores the plan.",
+      detail: "Billing is restricted for this workspace, so managed work is paused until access is restored.",
       tone: "danger",
       title: "Billing restricted",
     };
@@ -52,7 +52,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
     return {
       actionLabel: "Review access",
       detail:
-        "This workspace is operator-gated beta and BYOK-first. Live provider calls use workspace keys, while billing and entitlement changes stay on web or admin surfaces.",
+        "This workspace is in invited beta and uses workspace keys for live provider calls. Billing and access changes stay on web or admin surfaces.",
       tone: "primary",
       title: "Invited beta access",
     };
@@ -61,8 +61,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.planId === "pilot_managed" || context.planId === "team_managed") {
     return {
       actionLabel: "Review providers",
-      detail:
-        "This workspace can use managed live providers when provisioned, but billing and entitlement changes still stay operator-scoped.",
+      detail: "This workspace can use managed live providers when provisioned. Billing and access changes still stay on web or admin surfaces.",
       tone: "primary",
       title: "Managed beta access",
     };
@@ -71,8 +70,7 @@ export function getWorkspaceAccessBanner(context: WorkspaceAccessContext | null 
   if (context.planId === "enterprise") {
     return {
       actionLabel: "Review providers",
-      detail:
-        "This workspace is operator-managed and may use BYOK or managed live providers when provisioned. Billing changes still stay outside the app.",
+      detail: "This workspace is managed centrally and may use BYOK or managed live providers when provisioned. Billing changes stay outside the app.",
       tone: "success",
       title: "Enterprise access",
     };
@@ -86,17 +84,15 @@ export function getEmptySurfacePrompt(surface: EmptySurfaceName): EmptySurfacePr
     case "chat":
       return {
         actionLabel: "Send first prompt",
-        detail:
-          "Send the first prompt or reopen a thread. Every chat thread keeps its own provider, model, and Planning or Fast posture.",
+        detail: "Send the first prompt or reopen a thread. Every chat thread keeps its own provider, model, and Planning or Fast setting.",
         secondaryActionLabel: "Choose thread",
         tone: "neutral",
-        title: "Start a durable chat lane",
+        title: "Start a chat",
       };
     case "projects":
       return {
         actionLabel: "Open chat",
-        detail:
-          "Create or reopen a chat lane to seed the first project, then return here to keep files, previews, and delivery posture together.",
+        detail: "Create or reopen a chat to seed the first project, then come back here to keep files, previews, and delivery state together.",
         secondaryActionLabel: "Review access",
         tone: "neutral",
         title: "No projects yet",
@@ -104,8 +100,7 @@ export function getEmptySurfacePrompt(surface: EmptySurfaceName): EmptySurfacePr
     case "usage":
       return {
         actionLabel: "Open chat",
-        detail:
-          "Estimated and settled entries appear after the first completed chat, CLI, build, or deploy. Managed credits only matter for managed live providers.",
+        detail: "Estimated and settled entries appear after the first completed chat, CLI, build, or deploy. Managed credits only matter for managed live providers.",
         secondaryActionLabel: "Open CLI",
         tone: "neutral",
         title: "No usage entries yet",
@@ -114,8 +109,7 @@ export function getEmptySurfacePrompt(surface: EmptySurfaceName): EmptySurfacePr
     default:
       return {
         actionLabel: "Start chat",
-        detail:
-          "Start a chat to create the first durable lane, open Projects to seed a project, or review access in More.",
+        detail: "Start a chat to create the first thread, open Projects to seed a project, or review access in More.",
         secondaryActionLabel: "Open More",
         tone: "neutral",
         title: "No recent work yet",

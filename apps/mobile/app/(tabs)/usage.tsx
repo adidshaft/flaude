@@ -122,7 +122,7 @@ export default function UsageScreen() {
           <SectionTitle
             eyebrow="Usage"
             title="Spend and settlement"
-            detail="Settled cost, pending estimates, and token posture stay separate so the mobile view reads like billing truth instead of raw ledger rows."
+            detail="Settled cost, pending estimates, and token usage stay separate so the view stays easy to read."
           />
 
           <WorkContextCard
@@ -172,7 +172,7 @@ export default function UsageScreen() {
 
           {!workspaceId ? (
             <NoticeCard title="Workspace unavailable" tone="warning">
-              Pick a workspace before reviewing budget, token, or settlement posture.
+              Pick a workspace before reviewing budget, token, or settlement details.
             </NoticeCard>
           ) : null}
           {accessBanner ? (
@@ -323,9 +323,9 @@ export default function UsageScreen() {
                 {getBillingUpgradeLabel(data?.billing ?? null)}
               </Pill>
             </InlineRow>
-            <Heading level={3}>Plan and billing posture</Heading>
+            <Heading level={3}>Plan and billing details</Heading>
             <Muted>{getBillingCreditLabel(data?.billing ?? null)}</Muted>
-            <Muted>{data?.billing?.planNotice ?? "Plan posture appears with workspace billing data."}</Muted>
+            <Muted>{data?.billing?.planNotice ?? "Plan details appear with workspace billing data."}</Muted>
             <NoticeCard tone={getBillingSummaryTone(data?.billing ?? null)} title={getBillingConsequenceLabel(data?.billing ?? null)}>
               {getBillingNextActionLabel(data?.billing ?? null)}
             </NoticeCard>
@@ -333,7 +333,7 @@ export default function UsageScreen() {
 
           <Card compact>
             <InlineRow>
-              <HeadingText muted>Detail lane</HeadingText>
+            <HeadingText muted>Usage detail</HeadingText>
               <Pill tone={usageView === "breakdown" ? "primary" : "neutral"}>
                 {usageView === "breakdown" ? `${breakdown.length} categories` : `${recentEntries.length} entries`}
               </Pill>
@@ -347,7 +347,7 @@ export default function UsageScreen() {
                 Category breakdown
               </ActionButton>
               <ActionButton onPress={() => setUsageView("ledger")} size="compact" tone={usageView === "ledger" ? "primary" : "secondary"}>
-                Ledger entries
+                Entry list
               </ActionButton>
               <ActionButton
                 onPress={() => setShowReconciliation((current) => !current)}
@@ -396,7 +396,7 @@ export default function UsageScreen() {
         ) : "id" in item ? (
           <Card dense variant="muted">
             <ListRow
-              detail={`${item.providerId ?? "internal"} · ${getUsageEntryStatusLabel(item)} · ${formatRelativeTime(item.createdAt)}`}
+              detail={`${item.providerId ?? "workspace"} · ${getUsageEntryStatusLabel(item)} · ${formatRelativeTime(item.createdAt)}`}
               leading={
                 <InlineRow>
                   <Pill tone={item.status === "settled" ? "success" : item.status === "estimated" ? "warning" : "neutral"}>

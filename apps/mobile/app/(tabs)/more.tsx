@@ -82,6 +82,8 @@ import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import {
   buildSupportIssueBrief,
   buildSupportIssueMailtoUrl,
+  getSupportDeliverySummary,
+  getSupportFallbackDetail,
   getSupportPostureDetail,
   getSupportPostureLabel,
   getSupportPostureSummary,
@@ -197,7 +199,7 @@ function describeDeliveryStatus(status: string) {
     return "Delivery was intentionally skipped because the device or token is no longer usable.";
   }
   if (normalized === "failed") {
-    return "Delivery failed and needs operator review or a retry path.";
+    return "Delivery failed and needs review or another attempt.";
   }
   return "Delivery was confirmed by the provider.";
 }
@@ -549,7 +551,7 @@ export default function MoreScreen() {
 
     void trackActivationCheckpoint({
       checkpoint: "provider_setup_viewed",
-      detail: "Opened workspace activation and provider setup controls.",
+      detail: "Opened workspace access and provider setup.",
       surface: "More",
       workspaceId,
     });
@@ -703,9 +705,13 @@ export default function MoreScreen() {
       });
       const href = buildSupportIssueMailtoUrl(supportIssueContext);
       await Linking.openURL(href);
-      setSupportMessage("Support draft opened with the current beta context.");
+      setSupportMessage("Support draft opened with the current workspace context.");
     } catch (error) {
-      setSupportMessage(error instanceof Error ? error.message : "Unable to open the support draft.");
+      setSupportMessage(
+        error instanceof Error
+          ? `Could not open a mail draft on this device. ${getSupportFallbackDetail()}`
+          : "Could not open a mail draft on this device. Use Share brief instead.",
+      );
     }
   }
 
@@ -717,7 +723,7 @@ export default function MoreScreen() {
         message: buildSupportIssueBrief(supportIssueContext),
         title: "Flaude beta support brief",
       });
-      setSupportMessage("Support brief is ready to send or paste into your beta ticket.");
+      setSupportMessage("Support summary is ready to share.");
     } catch (error) {
       setSupportMessage(error instanceof Error ? error.message : "Unable to share the support brief.");
     }
@@ -729,7 +735,7 @@ export default function MoreScreen() {
     }
 
     setCurrentWorkspaceId(nextWorkspaceId);
-    setAdminMessage("Switched workspace. Clearing stale project, run, usage, and provider state for this device.");
+      setAdminMessage("Switched workspace. Refreshing this device's workspace data.");
     setNotificationRegistration({
       message: "Syncing this device with the selected workspace.",
       status: "syncing",
@@ -843,9 +849,9 @@ export default function MoreScreen() {
         <Card compact variant="subtle">
           <InlineRow>
             <Heading level={3}>More</Heading>
-            <Pill tone="neutral">secondary hub</Pill>
+            <Pill tone="neutral">workspace hub</Pill>
           </InlineRow>
-          <Muted>Usage, account, and operator controls stay compact here so the main shell can stay focused on work.</Muted>
+          <Muted>Usage, account, and access controls stay compact here so the main shell can stay focused on work.</Muted>
           <View style={{ gap: 10 }}>
             {quickActions.map((action) => {
               const iconName =
@@ -1103,7 +1109,8 @@ export default function MoreScreen() {
             <MetricCard label="Risk" tone={supportIssueContext.riskEventCount > 0 ? "warning" : "success"} value={formatCompactNumber(supportIssueContext.riskEventCount)} />
           </MetricGrid>
           <Card compact variant="subtle">
-            <Muted>Workspace, plan, billing, runtime, notification, and device context are already prefilled in the support draft.</Muted>
+            <Muted>{getSupportDeliverySummary()}</Muted>
+            <Muted>{getSupportFallbackDetail()}</Muted>
             <Muted>Add a short description of what happened before you send or share it.</Muted>
           </Card>
           {supportMessage ? <Muted>{supportMessage}</Muted> : null}
@@ -1118,7 +1125,7 @@ export default function MoreScreen() {
             </ActionButton>
           </InlineRow>
         }
-        detail="Workspace switching, release posture, step-up access, account actions, and admin controls stay together here."
+        detail="Workspace switching, release details, step-up access, account actions, and admin controls stay together here."
         onClose={() => setActivePanel(null)}
         title="Workspace & account"
         visible={activePanel === "workspace"}
@@ -1219,7 +1226,7 @@ export default function MoreScreen() {
                   Enterprise hybrid
                 </ActionButton>
               </InlineRow>
-              <Muted>Beta BYOK keeps live usage on workspace keys only. Pilot, Team, and Enterprise enable managed-provider access while preserving BYOK.</Muted>
+              <Muted>Beta BYOK keeps live usage on workspace keys only. Pilot, Team, and Enterprise can add managed-provider access while keeping BYOK.</Muted>
               <Label>Daily budget (cents)</Label>
               <Field keyboardType="numeric" onChangeText={setWorkspaceBudgetCents} value={workspaceBudgetCents} />
               <Label>Daily token limit</Label>
@@ -1258,7 +1265,7 @@ export default function MoreScreen() {
                   Billing restricted
                 </ActionButton>
               </InlineRow>
-              <Muted>Billing state controls payment posture. Workspace status controls whether the workspace is operationally active or suspended.</Muted>
+              <Muted>Billing state affects payment access. Workspace status controls whether the workspace is active or suspended.</Muted>
               {workspaceControlsPreview.preview ? (
                 <NoticeCard
                   tone={
@@ -1605,7 +1612,7 @@ export default function MoreScreen() {
             </ActionButton>
           </InlineRow>
         }
-        detail="Execution posture, runtime boundary truth, and operator risk events stay together so the trust-sensitive truth is readable in one place."
+        detail="Execution posture, runtime boundaries, and risk events stay together so the important system truth is easy to read."
         onClose={() => setActivePanel(null)}
         title="Security & execution"
         visible={activePanel === "security"}

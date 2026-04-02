@@ -47,6 +47,9 @@ describe("onboarding helpers", () => {
       "First-value path",
     ]);
     expect(getByokPrimer().detail).toContain("workspace supplies the live provider key");
+    expect(getByokPrimer().title).toBe("What BYOK means");
+    expect(primer[0]?.detail).toContain("Access stays limited");
+    expect(primer[1]?.detail).toContain("Managed usage stays on approved plans");
   });
 
   it("explains workspace activation truth without overpromising a picker", () => {
@@ -75,5 +78,14 @@ describe("onboarding helpers", () => {
         ],
       }).detail,
     ).toContain("first active workspace");
+    expect(
+      getActivationCopy({
+        currentWorkspaceId: "workspace_1",
+        workspaces: [
+          { id: "workspace_1", name: "Primary", status: "active" },
+          { id: "workspace_2", name: "Pilot", status: "suspended" },
+        ],
+      }).detail,
+    ).toContain("access and provider details together");
   });
 });

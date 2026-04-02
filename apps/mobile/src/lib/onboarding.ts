@@ -32,11 +32,11 @@ export function pickPreferredWorkspaceId(
 export function getOnboardingPrimer(): OnboardingPrimer[] {
   return [
     {
-      detail: "Sign in with an invited workspace account. Flaude stays operator-gated while the beta is private.",
+      detail: "Sign in with an invited workspace account. Access stays limited while the beta is private.",
       title: "Invite-only beta",
     },
     {
-      detail: "Live provider turns use your workspace key first. Managed usage stays on approved plans and admin workflows.",
+      detail: "Live provider use starts with your workspace key. Managed usage stays on approved plans.",
       title: "BYOK-first access",
     },
     {
@@ -57,14 +57,14 @@ export function getActivationCopy(options: {
   if (!total) {
     return {
       detail:
-        "Once you sign in, Flaude will open the workspace that the backend marks as current. If none is available, ask the operator to finish activation.",
+        "Once you sign in, Flaude will open the workspace that the backend marks as current. If none is available yet, ask your team to finish activation.",
       title: "Workspace activation",
     };
   }
 
   if (activeWorkspace) {
     return {
-      detail: `${activeWorkspace.name} is ready. Chat, Projects, CLI, and Usage stay tied to that workspace, while More holds the launch posture details.`,
+      detail: `${activeWorkspace.name} is ready. Chat, Projects, CLI, and Usage stay tied to that workspace, while More keeps access and provider details together.`,
       title: "Workspace ready",
     };
   }
@@ -77,8 +77,7 @@ export function getActivationCopy(options: {
 
 export function getByokPrimer() {
   return {
-    detail:
-      "BYOK means your workspace supplies the live provider key. It keeps launch costs and entitlement truth visible without implying free or unlimited usage.",
-    title: "What BYOK means here",
+    detail: "BYOK means your workspace supplies the live provider key. It keeps usage visible without implying free or unlimited access.",
+    title: "What BYOK means",
   };
 }

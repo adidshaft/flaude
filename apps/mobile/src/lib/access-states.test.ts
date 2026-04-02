@@ -13,6 +13,18 @@ describe("access state helpers", () => {
       title: "Invited beta access",
       tone: "primary",
     });
+    expect(
+      getWorkspaceAccessBanner({
+        planId: "beta_byok",
+        status: "active",
+      })?.detail,
+    ).toContain("invited beta");
+    expect(
+      getWorkspaceAccessBanner({
+        planId: "beta_byok",
+        status: "active",
+      })?.detail,
+    ).toContain("workspace keys");
 
     expect(
       getWorkspaceAccessBanner({
@@ -25,6 +37,13 @@ describe("access state helpers", () => {
       title: "Billing restricted",
       tone: "danger",
     });
+    expect(
+      getWorkspaceAccessBanner({
+        billingStatus: "restricted",
+        planId: "pilot_managed",
+        status: "active",
+      })?.detail,
+    ).toContain("managed work is paused");
 
     expect(
       getWorkspaceAccessBanner({
@@ -36,6 +55,12 @@ describe("access state helpers", () => {
       title: "Workspace suspended",
       tone: "danger",
     });
+    expect(
+      getWorkspaceAccessBanner({
+        planId: "team_managed",
+        status: "suspended",
+      })?.detail,
+    ).toContain("app stays read-only");
   });
 
   it("keeps empty-state prompts compact and action-oriented", () => {
@@ -60,7 +85,7 @@ describe("access state helpers", () => {
     expect(getEmptySurfacePrompt("chat")).toMatchObject({
       actionLabel: "Send first prompt",
       secondaryActionLabel: "Choose thread",
-      title: "Start a durable chat lane",
+      title: "Start a chat",
     });
   });
 });

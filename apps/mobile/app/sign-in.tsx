@@ -89,9 +89,6 @@ export default function SignInScreen() {
     try {
       setPending(true);
       setError(null);
-      if (IS_DEV) {
-        console.info("[sign-in] submit", { apiBaseUrl, deviceId, email, mode });
-      }
       const response =
         mode === "login"
           ? await api.login({ deviceId, email, password })
@@ -100,14 +97,6 @@ export default function SignInScreen() {
         response.workspaces,
         response.currentWorkspaceId,
       );
-
-      if (IS_DEV) {
-        console.info("[sign-in] success", {
-          sessionId: response.tokens.sessionId,
-          workspaceCount: response.workspaces.length,
-          workspaceId: preferredWorkspaceId,
-        });
-      }
 
       setSessionNotice(null);
       await setSession(response.tokens, {
@@ -147,12 +136,12 @@ export default function SignInScreen() {
           <SectionTitle
             eyebrow="Flaude"
             title="Open the workspace."
-            detail="This is a mobile workspace companion, not a generic shell. Sign in to reach the active workspace, then start in Chat and use More for BYOK and launch posture."
+            detail="Flaude is a mobile workspace companion. Sign in to open your workspace, then start in Chat and use More for BYOK and access details."
           />
           <Card compact variant="subtle">
             <Heading level={3}>What to expect</Heading>
             <Muted>
-              The launch stays calm on purpose: invite-only access, workspace-scoped work, and billing changes outside the app.
+              This beta stays calm on purpose: invited access, workspace-scoped work, and billing changes outside the app.
             </Muted>
             <Divider />
             {onboardingPrimer.map((item) => (
@@ -292,7 +281,7 @@ export default function SignInScreen() {
                 onPress={() => setShowAdvanced((current) => !current)}
                 style={{ color: tokens.textMuted, fontFamily: tokens.fontStrong, fontSize: 15, fontWeight: "600" }}
               >
-                {showAdvanced ? "Hide advanced" : "Connection"}
+                {showAdvanced ? "Hide settings" : "Connection settings"}
               </Text>
             </View>
           </View>
@@ -309,7 +298,7 @@ export default function SignInScreen() {
                 padding: 20,
               }}
             >
-              <Text style={{ color: tokens.text, fontFamily: tokens.fontStrong, fontSize: 16 }}>Advanced bounds</Text>
+              <Text style={{ color: tokens.text, fontFamily: tokens.fontStrong, fontSize: 16 }}>Connection settings</Text>
               <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 12 }}>Device: {deviceId}</Text>
               <Field
                 autoCapitalize="none"

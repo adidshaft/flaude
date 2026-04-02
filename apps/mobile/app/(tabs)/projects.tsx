@@ -139,7 +139,7 @@ export default function ProjectsScreen() {
             <SectionTitle
               eyebrow="Projects"
               title="Workbench"
-              detail="Projects are now a first-class mobile surface instead of a hidden modal lane, so files, preview posture, and next actions stay easier to reach."
+              detail="Projects are easier to reach on mobile, so files, preview state, and next actions stay close at hand."
             />
 
             {!workspaceId ? (
@@ -149,7 +149,7 @@ export default function ProjectsScreen() {
             ) : null}
             {overviewQuery.isLoading ? (
               <NoticeCard title="Loading projects" tone="primary">
-                Pulling the active workspace project list, preview posture, and latest related jobs.
+                Loading your projects and recent activity.
               </NoticeCard>
             ) : null}
             {accessBanner ? (
@@ -225,7 +225,7 @@ export default function ProjectsScreen() {
                   </ActionButton>
                 </>
               }
-              detail="Keep the current workspace, project root, and follow-up scope obvious before you jump into files, chat, or terminal work."
+              detail="Keep the current workspace and project scope visible before you open files, chat, or terminal work."
               items={[
                 {
                   detail: workspaceId ?? "Sign in or switch workspaces from More.",
@@ -353,7 +353,7 @@ export default function ProjectsScreen() {
       />
 
       <ContextSelectorModal
-        detail="Use the same mobile selector vocabulary here that chat and terminal now use for project context."
+        detail="Use the same project labels here that chat and terminal use for context."
         emptyDetail="Projects appear here once the workspace has at least one durable project record."
         onClose={() => setShowProjectSelector(false)}
         onSelect={(projectId) => {
