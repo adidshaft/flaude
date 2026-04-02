@@ -751,27 +751,28 @@ export default function RunsScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.mode === "light" ? "#f4f4f5" : "#000" }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, flexDirection: "row", alignItems: "center" }}>
-          <ActionButton onPress={() => setShowSidebar(true)} tone="secondary" size="compact">
-            <Feather name="menu" size={18} color={tokens.text} />
-          </ActionButton>
-          
-          <View style={{ marginLeft: 12, flex: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <View style={{
-                width: 10, height: 10, borderRadius: 5,
-                backgroundColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : tokens.pillSuccessBorder,
-                shadowColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : tokens.pillSuccessBorder,
-                shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 4, elevation: 2
-              }} />
-              <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
-                {selectedTerminalSession?.title ?? "CLI"}
-              </Text>
-            </View>
-            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontProse, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>
-              {sessionProject ? sessionProject.name : "Workspace"} · {selectedTerminalSession ? sessionStatusLabel : "start or resume"}
+        {/* Compact 1-line CLI header */}
+        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Pressable onPress={() => setShowSidebar(true)} hitSlop={8} style={{ padding: 4 }}>
+            <Feather name="menu" size={17} color={tokens.text} />
+          </Pressable>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
+            <View style={{
+              width: 7, height: 7, borderRadius: 4,
+              backgroundColor: sessionRealtime.status === "offline" ? tokens.pillDangerBorder : activeJob && !isTerminalJobStatus(activeJob.status) ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
+            }} />
+            <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", flex: 1 }} numberOfLines={1}>
+              {selectedTerminalSession?.title ?? "CLI"}
+            </Text>
+            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11 }} numberOfLines={1}>
+              {sessionProject ? sessionProject.name : "Workspace"} · {sessionStatusLabel}
             </Text>
           </View>
+
+          <Pressable onPress={() => setShowSidebar(true)} hitSlop={12}>
+            <Feather name="layers" size={17} color={tokens.textMuted} />
+          </Pressable>
         </View>
 
         <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
@@ -815,8 +816,7 @@ export default function RunsScreen() {
             </View>
           ) : null}
 
-          <View style={{ flex: 1 }}>
-            <View style={{ flex: 1, paddingHorizontal: 12 }}>
+          <View style={{ flex: 1, paddingHorizontal: 12 }}>
               <TerminalPanel>
                 {visibleEvents.map((event) => (
                   <TerminalLine key={`${event.entityType}:${event.entityId}:${event.seq}`}>
@@ -921,7 +921,6 @@ export default function RunsScreen() {
               ) : null}
               </View>
             </BottomDock>
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
 

@@ -741,278 +741,125 @@ export default function ChatScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, flexDirection: "row", alignItems: "center" }}>
-          <ActionButton onPress={() => setShowSidebar(true)} tone="secondary" size="compact">
-            <Feather name="menu" size={18} color={tokens.text} />
-          </ActionButton>
-          
-          <View style={{ marginLeft: 12, flex: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <View style={{
-                width: 10, height: 10, borderRadius: 5,
-                backgroundColor: activeChatJobStatuses.size > 0 ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
-                shadowColor: activeChatJobStatuses.size > 0 ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
-                shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 4, elevation: 2
-              }} />
-              <Text style={{ fontFamily: tokens.fontStrong, fontSize: 16, color: tokens.text, fontWeight: "700" }} numberOfLines={1}>
-                {selectedChatSession?.title ?? selectedProject?.name ?? "Chat"}
-              </Text>
-            </View>
-            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontProse, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>
-              {selectedProject ? selectedProject.name : "Workspace-wide"} · {selectedChatSession ? `updated ${formatRelativeTime(selectedChatSession.updatedAt)}` : "new thread"}
+        {/* Compact 1-line header */}
+        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Pressable onPress={() => setShowSidebar(true)} hitSlop={8} style={{ padding: 4 }}>
+            <Feather name="menu" size={17} color={tokens.text} />
+          </Pressable>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
+            <View style={{
+              width: 7, height: 7, borderRadius: 4,
+              backgroundColor: activeChatJobStatuses.size > 0 ? tokens.pillWarningBorder : tokens.pillSuccessBorder,
+            }} />
+            <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 13, color: tokens.text, fontWeight: "700", flex: 1 }} numberOfLines={1}>
+              {selectedChatSession?.title ?? selectedProject?.name ?? "Chat"}
+            </Text>
+            <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 11 }} numberOfLines={1}>
+              {selectedChatSession ? formatRelativeTime(selectedChatSession.updatedAt) : "new thread"}
             </Text>
           </View>
 
-          <View style={{ flexDirection: "row", gap: 16, alignItems: "center", marginLeft: 12 }}>
+          <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}>
             <Pressable onPress={openLinkedTerminal} hitSlop={12}>
-              <Feather name="terminal" size={20} color={tokens.text} />
+              <Feather name="terminal" size={17} color={tokens.textMuted} />
             </Pressable>
             {selectedProject && (
               <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} hitSlop={12}>
-                <Feather name="upload-cloud" size={20} color={tokens.text} />
-              </Pressable>
-            )}
-            {selectedProject && (
-              <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} hitSlop={12}>
-                <Feather name="folder" size={20} color={tokens.text} />
+                <Feather name="folder" size={17} color={tokens.textMuted} />
               </Pressable>
             )}
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 160 }} keyboardShouldPersistTaps="handled">
-          <View style={{ gap: 8 }}>
-            {primaryThreads.length ? (
-              <InlineRow>
-                {primaryThreads.map((entry) => (
-                  <ActionButton
-                    key={entry.thread.id}
-                    onPress={() => {
-                      if (!workspaceId) {
-                        return;
-                      }
-                      setChatSessionId(workspaceId, entry.thread.id);
-                      if (entry.thread.projectId) {
-                        setProjectId(workspaceId, entry.thread.projectId);
-                      }
-                    }}
-                    size="compact"
-                    tone="ghost"
-                  >
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+          {/* Slim primary-thread pills */}
+          {primaryThreads.length ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 4 }}>
+              {primaryThreads.map((entry) => (
+                <Pressable
+                  key={entry.thread.id}
+                  onPress={() => {
+                    if (!workspaceId) return;
+                    setChatSessionId(workspaceId, entry.thread.id);
+                    if (entry.thread.projectId) setProjectId(workspaceId, entry.thread.projectId);
+                  }}
+                  style={({ pressed }) => ({
+                    opacity: pressed ? 0.7 : 1,
+                    backgroundColor: entry.thread.id === chatSessionId
+                      ? tokens.text
+                      : tokens.mode === "light" ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.08)",
+                    borderRadius: 12,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderWidth: 1,
+                    borderColor: entry.thread.id === chatSessionId ? tokens.text : tokens.border,
+                  })}
+                >
+                  <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 11, color: entry.thread.id === chatSessionId ? tokens.background : tokens.text }} numberOfLines={1}>
                     {entry.thread.title}
-                  </ActionButton>
-                ))}
-              </InlineRow>
-            ) : null}
-          </View>
-
-          {!chatSessionId && activePanel === "conversation" ? (
-            <NoticeCard
-              action={
-                <ActionButton size="compact" onPress={() => setShowThreadSelector(true)} tone="secondary">
-                  Threads
-                </ActionButton>
-              }
-              title="Start a thread"
-              tone="neutral"
-            />
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
           ) : null}
 
-          {selectedProject || linkedTerminalSessions.length || recentDeployments.length ? (
-            <StackableCard
-              collapsed={contextCollapsed}
-              count={String(
-                (selectedProject ? 1 : 0) + 
-                (linkedTerminalSessions.length ? 1 : 0) + 
-                (recentDeployments.length ? 1 : 0)
-              )}
-              detail="Linked resources and environment context"
-              onToggle={() => setContextCollapsed(!contextCollapsed)}
-              title="Environment context"
-            >
-              <ContextChipRow
-                chips={[
-                  ...(selectedProject
-                    ? [
-                        {
-                          label: "Project",
-                          onPress: () => router.push(`/project/${encodeURIComponent(selectedProject.id)}`),
-                          tone: "primary" as const,
-                          value: selectedProject.name,
-                        },
-                      ]
-                    : []),
-                  ...(linkedTerminalSessions[0]
-                    ? [
-                        {
-                          label: linkedTerminalResolution.kind === "multiple" ? "CLI links" : "Linked CLI",
-                          onPress: openLinkedTerminal,
-                          tone:
-                            linkedTerminalResolution.session?.status === "running"
-                              ? ("warning" as const)
-                              : ("neutral" as const),
-                          value:
-                            linkedTerminalResolution.kind === "multiple"
-                              ? `${linkedTerminalResolution.sessionCount} sessions`
-                              : linkedTerminalSessions[0].title,
-                        },
-                      ]
-                    : []),
-                  ...(recentDeployments[0]
-                    ? [
-                        {
-                          label: "Deployment",
-                          onPress: () =>
-                            router.push(
-                              buildRestorableSurfaceHref(
-                                "terminal",
-                                { jobId: recentDeployments[0].id },
-                                { projectId: selectedProject?.id ?? null },
-                              ) as Href,
-                            ),
-                          tone: getJobStatusTone(recentDeployments[0].status),
-                          value: recentDeployments[0].type,
-                        },
-                      ]
-                    : []),
-                ]}
-                detail="Linked context stays secondary to the transcript, but it should still be tappable when the conversation references active work."
-                showHelperText={false}
-                title="Linked context"
-              />
-            </StackableCard>
+          {/* Slim collapsible context row (only when data present) */}
+          {(selectedProject || linkedTerminalSessions.length > 0) ? (
+            <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: "center" }}>
+                {selectedProject ? (
+                  <Pressable onPress={() => router.push(`/project/${encodeURIComponent(selectedProject.id)}` as any)} style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.06)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: tokens.border }}>
+                    <Feather name="folder" size={11} color={tokens.textMuted} />
+                    <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>{selectedProject.name}</Text>
+                  </Pressable>
+                ) : null}
+                {linkedTerminalSessions[0] ? (
+                  <Pressable onPress={openLinkedTerminal} style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.06)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: tokens.border }}>
+                    <Feather name="terminal" size={11} color={tokens.textMuted} />
+                    <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>{linkedTerminalSessions[0].title}</Text>
+                  </Pressable>
+                ) : null}
+              </ScrollView>
+            </View>
           ) : null}
 
+
+          {/* Error banners - slim */}
           {accessBanner ? (
-            <NoticeCard
-              action={
-                <ActionButton onPress={() => router.push("/(tabs)/more")} size="compact" tone="secondary">
-                  {accessBanner.actionLabel}
-                </ActionButton>
-              }
-              title={accessBanner.title}
-              tone={accessBanner.tone}
-            >
-              {accessBanner.detail}
-            </NoticeCard>
+            <View style={{ paddingHorizontal: 16 }}>
+              <Pressable onPress={() => router.push("/(tabs)/more")} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: tokens.pillWarningBg, borderRadius: 10, borderWidth: 1, borderColor: tokens.pillWarningBorder }}>
+                <Feather name="alert-triangle" size={11} color={tokens.pillWarningText} />
+                <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.pillWarningText, flex: 1 }} numberOfLines={1}>{accessBanner.title} · {accessBanner.actionLabel}</Text>
+              </Pressable>
+            </View>
           ) : null}
 
-          {!workspaceId ? (
-            <NoticeCard title="Workspace unavailable" tone="warning">
-              Pick a workspace before opening a durable chat thread or watching terminal output.
-            </NoticeCard>
-          ) : null}
-          {overviewQuery.error instanceof Error ? (
-            <NoticeCard
-              action={
-                <ActionButton onPress={() => void overviewQuery.refetch()} size="compact" tone="secondary">
-                  Retry workspace
-                </ActionButton>
-              }
-              title="Workspace summary unavailable"
-              tone="danger"
-            >
-              {overviewQuery.error.message}
-            </NoticeCard>
-          ) : null}
-          {providersQuery.error instanceof Error ? (
-            <NoticeCard
-              action={
-                <ActionButton onPress={() => void providersQuery.refetch()} size="compact" tone="secondary">
-                  Retry providers
-                </ActionButton>
-              }
-              title="Provider status unavailable"
-              tone="danger"
-            >
-              {providersQuery.error.message}
-            </NoticeCard>
-          ) : null}
-          {jobsQuery.error instanceof Error ? (
-            <NoticeCard
-              action={
-                <ActionButton onPress={() => void jobsQuery.refetch()} size="compact" tone="secondary">
-                  Retry terminal
-                </ActionButton>
-              }
-              title="Run watch unavailable"
-              tone="danger"
-            >
-              {jobsQuery.error.message}
-            </NoticeCard>
-          ) : null}
-
-          <Card compact variant="subtle">
-            <InlineRow>
-              <Pill tone={providersQuery.isError ? "danger" : providersQuery.data?.runtimeMode === "live" ? "success" : "warning"}>
-                {providersQuery.isLoading
-                  ? "Checking providers"
-                  : providersQuery.isError
-                    ? "Provider sync failed"
-                    : getRuntimeModeLabel(providersQuery.data?.runtimeMode ?? "mock")}
-              </Pill>
-              {selectedCatalogEntry ? (
-                <Pill tone={getProviderAvailabilityTone(selectedCatalogEntry.readiness)}>
-                  {getProviderAvailabilityLabel(selectedCatalogEntry.readiness)}
-                </Pill>
-              ) : null}
-              <Pill tone={watchedJob ? watchedJobStatusTone : "neutral"}>{watchedJob ? watchedJobStatusLabel : "terminal idle"}</Pill>
-              {shouldFetchUsageDetail && pendingSpendCents > 0 ? (
-                <Pill tone="warning">{formatMoney(pendingSpendCents)} pending</Pill>
-              ) : null}
-            </InlineRow>
-            <Muted>{selectedCatalogEntry ? getProviderActionLabel(selectedCatalogEntry.readiness) : "Choose a model for this thread near the composer below."}</Muted>
-            <InlineRow>
-              <Pill tone="neutral">{selectedModelMetadata}</Pill>
-              <Pill tone="neutral">{selectedModeMetadata}</Pill>
-            </InlineRow>
-            <Muted>
-              {selectedCatalogEntry
-                ? `${getProviderCredentialPostureLabel(selectedCatalogEntry)} · ${getProviderBillingPostureLabel(selectedCatalogEntry.readiness)}`
-                : "Usage remains in More / Usage. Chat only shows compact cost and readiness posture here."}
-            </Muted>
-          </Card>
-
-
-
-          <Card compact variant="subtle">
-            <Heading>Open a thread</Heading>
-            <Muted>Chat remains the source of intent. CLI visibility stays nearby, but direct terminal work still lives in the CLI tab.</Muted>
-            <InlineRow>
-              <ActionButton onPress={() => setActivePanel("conversation")} size="compact" tone={activePanel === "conversation" ? "primary" : "secondary"}>
-                Chat
-              </ActionButton>
-              <ActionButton onPress={() => setActivePanel("terminal")} size="compact" tone={activePanel === "terminal" ? "primary" : "secondary"}>
-                Terminal
-              </ActionButton>
-            </InlineRow>
-          </Card>
-
-          {activePanel === "conversation" ? (
-            <Card>
+          {/* Main transcript - fills remaining space */}
+          <View style={{ flex: 1, paddingHorizontal: 16, paddingBottom: 160 }}>
+            {activePanel === "conversation" ? (
               <ChatTranscript chatSessionId={chatSessionId} screenActive={screenActive} />
-            </Card>
-          ) : null}
+            ) : null}
 
-          {activePanel === "terminal" ? (
-            <>
-              <Card>
-                <InlineRow>
-                  <Pill tone={watchedJobStatusTone}>{watchedJobStatusLabel}</Pill>
-                  <Pill tone={getRealtimeStatusTone(jobRealtime.status)}>{getRealtimeStatusLabel(jobRealtime.status)}</Pill>
-                  <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
-                </InlineRow>
-                <Heading>Terminal watch</Heading>
-                <Muted>{watchedJobSummary}</Muted>
-                <Muted>{terminalNextAction}</Muted>
-                {watchedJobMeta ? <Muted>{watchedJobMeta}</Muted> : null}
-                <ProgressBar
-                  detail={watchedProject ? `${watchedProject.name} · ${watchedProjectSummary?.statusLabel ?? "selected"}` : getExecutionRuntimeDescription(health)}
-                  label="Run posture"
-                  tone={watchedJobStatusTone}
-                  value={getWatchedRunProgress(watchedJob?.status ?? null)}
-                />
-              </Card>
+            {activePanel === "terminal" ? (
+              <>
+                <Card>
+                  <InlineRow>
+                    <Pill tone={watchedJobStatusTone}>{watchedJobStatusLabel}</Pill>
+                    <Pill tone={getRealtimeStatusTone(jobRealtime.status)}>{getRealtimeStatusLabel(jobRealtime.status)}</Pill>
+                    <Pill tone={getExecutionPostureTone(health?.execution)}>{getExecutionPostureLabel(health?.execution)}</Pill>
+                  </InlineRow>
+                  <Heading>Terminal watch</Heading>
+                  <Muted>{watchedJobSummary}</Muted>
+                  <Muted>{terminalNextAction}</Muted>
+                  {watchedJobMeta ? <Muted>{watchedJobMeta}</Muted> : null}
+                  <ProgressBar
+                    detail={watchedProject ? `${watchedProject.name} · ${watchedProjectSummary?.statusLabel ?? "selected"}` : getExecutionRuntimeDescription(health)}
+                    label="Run posture"
+                    tone={watchedJobStatusTone}
+                    value={getWatchedRunProgress(watchedJob?.status ?? null)}
+                  />
+                </Card>
 
               {jobRealtime.status === "reconnecting" || jobRealtime.status === "offline" ? (
                 <NoticeCard title={getRealtimeStatusLabel(jobRealtime.status)} tone={getRealtimeStatusTone(jobRealtime.status)}>
@@ -1090,6 +937,7 @@ export default function ChatScreen() {
               </Card>
             </>
           ) : null}
+          </View>
         </ScrollView>
 
         <CompactChatComposer

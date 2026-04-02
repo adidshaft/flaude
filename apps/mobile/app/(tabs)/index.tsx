@@ -1,4 +1,6 @@
 import { type PropsWithChildren, useEffect, useMemo } from "react";
+import { View, Pressable, Text } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import {
@@ -16,6 +18,7 @@ import {
   Screen,
   SectionTitle,
 } from "../../src/components/primitives";
+import { useThemeStyles } from "../../src/components/primitives";
 import { WorkContextCard } from "../../src/components/work-context";
 import { api } from "../../src/lib/api";
 import {
@@ -53,6 +56,7 @@ function toggleHomeSection(collapsedSectionIds: string[], sectionId: HomeSection
 import { StackableCard } from "../../src/components/primitives";
 
 export default function HomeScreen() {
+  const { tokens } = useThemeStyles();
   const workspaceId = useSessionStore((state) => state.currentWorkspaceId);
   const screenActive = useScreenActive("home");
   const workContext = useWorkContextStore((state) =>
@@ -201,221 +205,45 @@ export default function HomeScreen() {
     <Screen>
       <SectionTitle eyebrow="Home" title={workspaceName} />
 
-      <WorkContextCard
-        actions={
-          <>
-            <ActionButton
-              onPress={() =>
-                pushRoute(
-                  buildRestorableSurfaceHref(
-                    "chat",
-                    currentThread ? { chatSessionId: currentThread.id } : {},
-                    { projectId: currentThread?.projectId ?? currentProject?.id ?? null },
-                  ),
-                )
-              }
-              size="compact"
-              tone="primary"
-            >
-              Chat
-            </ActionButton>
-            <ActionButton
-              onPress={() =>
-                pushRoute(
-                  buildRestorableSurfaceHref(
-                    "terminal",
-                    currentTerminal ? { terminalSessionId: currentTerminal.id } : {},
-                    { projectId: currentTerminal?.projectId ?? currentProject?.id ?? null },
-                  ),
-                )
-              }
-              size="compact"
-              tone="secondary"
-            >
-              CLI
-            </ActionButton>
-          </>
-        }
-        items={[
-          {
-            detail: workspaceId
-              ? accessBanner?.detail ?? "Switch or re-authenticate from More before continuing."
-              : "Switch or re-authenticate from More before continuing.",
-            label: "Workspace",
-            onPress: () => pushRoute("/(tabs)/more"),
-            statusLabel: accessBanner?.title ?? workspaceStatus,
-            statusTone: accessBanner?.tone ?? (workspaceStatus === "active" ? "success" : "warning"),
-            value: workspaceName,
-          },
-          {
-            detail: currentProject
-              ? "Project-scoped work is available from Chat, CLI, or project detail."
-              : "No project selected yet.",
-            label: "Project",
-            statusLabel: currentProject ? "scoped" : "workspace-wide",
-            statusTone: currentProject ? "primary" : "neutral",
-            value: currentProject?.name ?? "Workspace-wide",
-            onPress: currentProject
-              ? () => pushRoute(`/project/${encodeURIComponent(currentProject.id)}`)
-              : () => pushRoute("/(tabs)/projects"),
-          },
-          {
-            detail: currentTerminal
-              ? `${currentTerminal.title} · ${currentTerminal.lastCommandAt ? `last command ${formatRelativeTime(currentTerminal.lastCommandAt)}` : "ready"}`
-              : "No CLI session has been started yet.",
-            label: "CLI",
-            onPress: currentTerminal
-              ? () =>
-                  pushRoute(
-                    buildRestorableSurfaceHref(
-                      "terminal",
-                      { terminalSessionId: currentTerminal.id },
-                      { projectId: currentTerminal.projectId },
-                    ),
-                  )
-              : () => pushRoute("/(tabs)/terminal"),
-            statusLabel: currentTerminal ? currentTerminal.status : "quiet",
-            statusTone: currentTerminal
-              ? currentTerminal.status === "running"
-                ? "warning"
-                : "neutral"
-              : "neutral",
-            value: currentTerminal?.title ?? "No active tab",
-          },
-          {
-            detail: currentThread
-              ? `${currentThread.modelId} · updated ${formatRelativeTime(currentThread.updatedAt)}`
-              : "No recent thread selected yet.",
-            label: "Thread",
-            statusLabel: currentThread ? "ready" : "new",
-            statusTone: currentThread ? "primary" : "neutral",
-            value: currentThread?.title ?? "Start a chat",
-            onPress: currentThread
-              ? () =>
-                  pushRoute(
-                    buildRestorableSurfaceHref(
-                      "chat",
-                      { chatSessionId: currentThread.id },
-                      { projectId: currentThread.projectId ?? currentProject?.id ?? null },
-                    ),
-                  )
-              : () => pushRoute("/(tabs)/chat"),
-          },
-        ]}
-            title="Workspace context"
-      />
+      {/* Compact workspace status strip */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 4 }}>
+        <Pressable onPress={() => pushRoute("/(tabs)/more")} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: accessBanner?.tone === "danger" ? "#ef4444" : workspaceStatus === "active" ? "#22c55e" : "#f59e0b" }} />
+          <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 11, color: tokens.text, fontWeight: "600" }}>{workspaceName}</Text>
+          <Feather name="chevron-right" size={10} color={tokens.textMuted} />
+        </Pressable>
 
-      {!workspaceId ? (
-        <NoticeCard title="Workspace unavailable" tone="warning">
-          Sign in again or switch workspaces from More before using Chat, CLI, or project routes.
-        </NoticeCard>
-      ) : null}
-      {accessBanner ? (
-        <NoticeCard
-          action={
-            <ActionButton onPress={() => pushRoute("/(tabs)/more")} size="compact" tone="secondary">
-              {accessBanner.actionLabel}
-            </ActionButton>
-          }
-          title={accessBanner.title}
-          tone={accessBanner.tone}
-        >
-          {accessBanner.detail}
-        </NoticeCard>
-      ) : null}
-      {loadingState ? (
-        <NoticeCard
-          action={
-            overviewQuery.error ? (
-              <ActionButton
-                onPress={() => void overviewQuery.refetch()}
-                size="compact"
-                tone="secondary"
-              >
-                Retry home
-              </ActionButton>
-            ) : undefined
-          }
-          title={loadingState.title}
-          tone={loadingState.tone}
-        >
-          {loadingState.detail}
-        </NoticeCard>
-      ) : null}
+        {currentProject ? (
+          <Pressable onPress={() => pushRoute(`/project/${encodeURIComponent(currentProject.id)}`)} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 8, borderWidth: 1, borderColor: tokens.border }}>
+            <Feather name="folder" size={10} color={tokens.textMuted} />
+            <Text style={{ fontFamily: tokens.fontMono, fontSize: 11, color: tokens.textMuted }}>{currentProject.name}</Text>
+          </Pressable>
+        ) : null}
 
-      {primaryAction ? (
-        <Card>
-          <InlineRow>
-            <Heading level={3}>Return to work</Heading>
-            <Pill tone={primaryAction.tone === "danger" ? "danger" : "primary"}>next</Pill>
-          </InlineRow>
-          <Heading level={2}>{primaryAction.label}</Heading>
-          <Muted>{primaryAction.detail}</Muted>
-          <InlineRow>
-            <ActionButton onPress={primaryAction.onPress} tone={primaryAction.tone}>
-              {primaryAction.label}
-            </ActionButton>
-            {currentThread ? (
-              <ActionButton
-                onPress={() =>
-                  pushRoute(
-                    buildRestorableSurfaceHref(
-                      "chat",
-                      { chatSessionId: currentThread.id },
-                      { projectId: currentThread.projectId ?? currentProject?.id ?? null },
-                    ),
-                  )
-                }
-                tone="secondary"
-              >
-                Recent thread
-              </ActionButton>
-            ) : null}
-            {activeTerminal ? (
-              <ActionButton
-                onPress={() =>
-                  pushRoute(
-                    buildRestorableSurfaceHref(
-                      "terminal",
-                      { terminalSessionId: activeTerminal.id },
-                      { projectId: activeTerminal.projectId ?? currentProject?.id ?? null },
-                    ),
-                  )
-                }
-                tone="secondary"
-              >
-                Recent CLI
-              </ActionButton>
-            ) : null}
-          </InlineRow>
-        </Card>
-      ) : null}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+          <ActionButton
+            onPress={() => pushRoute(buildRestorableSurfaceHref("chat", currentThread ? { chatSessionId: currentThread.id } : {}, { projectId: currentThread?.projectId ?? currentProject?.id ?? null }))}
+            size="compact" tone="primary"
+          >
+            Chat
+          </ActionButton>
+          <ActionButton
+            onPress={() => pushRoute(currentTerminal ? buildRestorableSurfaceHref("terminal", { terminalSessionId: currentTerminal.id }, { projectId: currentTerminal.projectId ?? currentProject?.id ?? null }) : "/(tabs)/terminal")}
+            size="compact" tone="secondary"
+          >
+            CLI
+          </ActionButton>
+        </View>
+      </View>
 
-      <Card compact variant="subtle">
-        <InlineRow>
-          <Pill tone={workspaceStatus === "active" ? "success" : "warning"}>{workspaceStatus}</Pill>
-          <Pill tone={snapshot.counts.activeJobs > 0 ? "warning" : "neutral"}>
-            {formatCompactNumber(snapshot.counts.activeJobs)} active
-          </Pill>
-          <Pill tone={snapshot.counts.blocked > 0 ? "danger" : "neutral"}>
-            {formatCompactNumber(snapshot.counts.blocked)} blocked
-          </Pill>
-          {describeLastUpdated(overviewQuery.dataUpdatedAt) ? (
-            <Pill tone="neutral">{describeLastUpdated(overviewQuery.dataUpdatedAt)}</Pill>
-          ) : null}
-        </InlineRow>
-
-        <InlineRow>
-          <Heading level={2}>{formatMoney(Math.max(usage.budgetRemainingCents, 0))} left</Heading>
-          <Muted>
-            {snapshot.counts.activeJobs > 0
-              ? `${formatCompactNumber(snapshot.counts.activeJobs)} active`
-              : snapshot.counts.completedLast24h > 0
-                ? `${formatCompactNumber(snapshot.counts.completedLast24h)} settled`
-                : "Idle"}
-          </Muted>
-        </InlineRow>
-
+      {/* Budget/metrics as collapsible — default collapsed */}
+      <StackableCard
+        collapsed={isHomeSectionCollapsed(collapsedSectionIds, "last_24h") !== false ? true : isHomeSectionCollapsed(collapsedSectionIds, "last_24h")}
+        count={`${formatMoney(Math.max(usage.budgetRemainingCents, 0))} left`}
+        detail="Spend, forecast, and run counts"
+        onToggle={() => toggleSection("last_24h")}
+        title="Budget & metrics"
+      >
         <MetricGrid>
           <MetricCard
             detail={`${formatCompactNumber(usage.forecastTokens)} forecast tokens`}
@@ -442,43 +270,7 @@ export default function HomeScreen() {
             value={formatCompactNumber(snapshot.counts.alerts + snapshot.counts.blocked)}
           />
         </MetricGrid>
-
-        <InlineRow>
-          <ActionButton
-            onPress={() =>
-              pushRoute(
-                buildRestorableSurfaceHref(
-                  "chat",
-                  currentThread ? { chatSessionId: currentThread.id } : {},
-                  { projectId: currentThread?.projectId ?? currentProject?.id ?? null },
-                ),
-              )
-            }
-            tone="primary"
-          >
-            Continue in chat
-          </ActionButton>
-          <ActionButton
-            onPress={() =>
-              pushRoute(
-                currentTerminal
-                  ? buildRestorableSurfaceHref(
-                      "terminal",
-                      { terminalSessionId: currentTerminal.id },
-                      { projectId: currentTerminal.projectId ?? currentProject?.id ?? null },
-                    )
-                  : "/(tabs)/terminal",
-              )
-            }
-            tone="secondary"
-          >
-            Open CLI
-          </ActionButton>
-          <ActionButton onPress={() => pushRoute("/(tabs)/usage")} tone="secondary">
-            Usage
-          </ActionButton>
-        </InlineRow>
-      </Card>
+      </StackableCard>
 
       <StackableCard
         collapsed={isHomeSectionCollapsed(collapsedSectionIds, "attention")}
