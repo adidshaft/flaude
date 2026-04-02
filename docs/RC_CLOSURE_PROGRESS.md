@@ -87,7 +87,7 @@ Deferred:
 
 ### Phase 107: Narrow-device and dense-workspace QA
 
-Status: in progress
+Status: completed
 
 What changed:
 
@@ -106,7 +106,7 @@ Deferred:
 
 ### Phase 109 and 111 groundwork: support readiness and noisy-beta cleanup
 
-Status: in progress
+Status: completed
 
 What changed:
 
@@ -121,7 +121,7 @@ Deferred:
 
 ### Phase 108, 110, and 112 follow-through: trust copy, access clarity, and activation visibility
 
-Status: in progress
+Status: completed
 
 What changed:
 
@@ -137,6 +137,56 @@ Edge cases found:
 Deferred:
 
 - broader wording cleanup across older Chat and notification strings that still use earlier beta-era `lane` terminology
+
+### Phase 113: RC-style full truth pass
+
+Status: completed
+
+What changed:
+
+- re-audited onboarding, access states, support paths, rendered QA evidence, and noisy-beta cleanup against the current invited-beta product truth
+- refreshed the RC checklist, edge-case register, testing posture, operator playbook, and activation funnel notes so the docs match the actual product state
+- kept remaining gaps explicit instead of silently promoting the repo to public-launch or device-certified readiness
+
+Edge cases found:
+
+- dense-workspace scanning still needs more real-phone evidence than the current render harness can provide
+- the strongest remaining copy drift lives in older Chat and notification wording outside the touched RC surfaces
+
+Deferred:
+
+- broader cleanup of legacy beta-era terminology outside the highest-risk invited-beta entry points
+- physical-device certification beyond the rendered harness
+
+### Phase 114: Final invited-beta RC summary
+
+Status: completed
+
+What is truly ready:
+
+- invited-beta onboarding and activation are calm, compact, and truthful
+- access states, BYOK posture, and managed-access limits read consistently across touched core surfaces
+- support reporting is visible, route-aware, and backed by operator triage guidance
+- rendered mobile QA evidence now covers the highest-risk invited-beta flows
+
+What remains gated or beta-only:
+
+- physical-device certification
+- dense-workspace validation on real phones
+- operator-gated billing, entitlement, and managed-provider changes outside mobile
+- constrained non-PTY CLI and narrower-than-generic build or deploy posture
+
+What operators should still watch closely:
+
+- invited users who sign in but never move past activation or blocked-state views
+- support-note volume tied to narrow-device or restore-heavy screens
+- copy confusion on older untouched strings that still reflect earlier beta-era terminology
+
+What would still need to change before public launch:
+
+- stronger device-lab evidence across iOS and Android hardware
+- broader cleanup of older internal wording outside the touched RC-critical surfaces
+- a launch mode that no longer depends on invited/operator-gated access or outside-mobile billing changes
 
 ## Open Gaps To Keep Gated
 

@@ -38,3 +38,4 @@ The repo now has a truthful rendered tree harness for the critical beta flows, b
 - shared pills, buttons, section titles, and list rows now clamp long text more safely on narrow screens
 - workspace context cards now split labels from values instead of concatenating them into one crowded line
 - `apps/mobile/src/components/work-context.test.tsx` protects the compact context-card shape directly alongside the route render suite
+- dense transcripts and operator-heavy `More` states still need additional real-phone passes before widening access materially

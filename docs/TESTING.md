@@ -99,12 +99,10 @@ The repository already covers important truth models, but launch-readiness still
 
 ### Gaps for this cycle
 
-- first-run onboarding and beta-access state coverage in mobile helper tests
-- invite-to-activation funnel coverage for sign-in, workspace selection, and posture explanation
-- empty-state and first-value route coverage for core mobile surfaces
-- support and feedback flow coverage where the UI exposes triage entry points
-- rendered screen coverage for narrow-width behavior and restore-heavy flows
-- launch-readiness doc alignment for RC checklist and activation funnel
+- physical-device validation beyond the rendered mobile tree harness
+- denser transcript and heavy-workspace scanning on real phones
+- support flow checks against actual device mail clients and share sheets
+- older Chat and notification wording that still reflects earlier beta-era terminology outside the touched RC surfaces
 
 ### RC closure gaps to keep visible
 
@@ -127,11 +125,11 @@ The repository already covers important truth models, but launch-readiness still
 - activation funnel truth tests
 - RC checklist regression tests for launch-posture copy
 
-Posture to expand in this cycle:
+Remaining posture to expand:
 
-- `apps/mobile` onboarding, beta-access, empty-state, support, and activation coverage
-- `apps/api` truth endpoints that power workspace posture, provider readiness, and gated-state UX
-- docs that reflect the current launch posture without implying public launch or in-app billing
+- manual phone passes for dense Chat, More, and restore-heavy routes
+- broader wording cleanup outside the touched invited-beta RC surfaces
+- operator practice runs using the support note and activation audit trail together
 
 New assertions added in this pass should keep covering:
 
