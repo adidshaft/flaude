@@ -45,24 +45,22 @@ export function ComposerControlChip({
       <View
         style={{
           alignItems: "center",
-          backgroundColor: tokens.cardSubtle,
+          backgroundColor: tokens.mode === "light" ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)",
           borderColor: tokens.border,
-          borderRadius: 999,
+          borderRadius: 16,
           borderWidth: 1,
           flexDirection: "row",
-          gap: 6,
-          paddingHorizontal: 10,
-          paddingVertical: 7,
+          gap: 4,
+          paddingHorizontal: 8,
+          paddingVertical: 4,
         }}
       >
-        <Feather color={tokens.textMuted} name={icon} size={13} />
         <Text
           numberOfLines={1}
           style={{
             color: tokens.text,
-            fontFamily: tokens.fontStrong,
-            fontSize: 12,
-            fontWeight: "600",
+            fontFamily: tokens.fontMonoStrong,
+            fontSize: 11,
           }}
         >
           {text}
@@ -104,75 +102,70 @@ export function CompactChatComposer(props: {
     <BottomDock>
       {props.controlMessage ? <Muted>{props.controlMessage}</Muted> : null}
       
-      {/* Context Chips (Models, Modes) */}
-      <View style={{ flexDirection: "row", paddingBottom: 12, gap: 12, alignItems: "center", justifyContent: "space-between" }}>
-        <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-          <Pressable onPress={props.onOpenModel} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 13, color: tokens.text, fontWeight: "600" }}>{props.modelLabel}</Text>
-            <Feather name="chevron-down" size={14} color={tokens.textMuted} />
-          </Pressable>
-          <View style={{ width: 1, height: 12, backgroundColor: tokens.border }} />
-          <Pressable onPress={props.onOpenConversationMode} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 13, color: tokens.text, fontWeight: "600" }}>{props.modeLabel}</Text>
-            <Feather name="chevron-down" size={14} color={tokens.textMuted} />
-          </Pressable>
-          <View style={{ width: 1, height: 12, backgroundColor: tokens.border }} />
-          <Pressable style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Feather name="shield" size={12} color={tokens.textMuted} />
-            <Text style={{ fontFamily: tokens.fontStrong, fontSize: 12, color: tokens.textMuted, fontWeight: "600" }}>Full</Text>
-          </Pressable>
-        </View>
-        <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-          <Pressable onPress={props.onOpenCompose}>
-            <Feather name="maximize-2" size={16} color={tokens.textMuted} />
-          </Pressable>
-        </View>
-      </View>
-
-      <View style={{ 
-        flexDirection: "row", 
-        alignItems: "flex-end", 
-        gap: 8, 
-        backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.8)" : "rgba(30,41,59,0.5)",
-        borderColor: tokens.border, 
-        borderWidth: 1, 
-        borderRadius: 24, 
-        paddingLeft: 4, 
-        paddingRight: 4, 
-        paddingBottom: 4, 
-        paddingTop: 4 
+      <View style={{
+        backgroundColor: tokens.mode === "light" ? "rgba(255,255,255,0.9)" : "rgba(30,41,59,0.9)",
+        borderColor: tokens.border,
+        borderWidth: 1,
+        borderRadius: 24,
+        paddingHorizontal: 12,
+        paddingVertical: 12,
+        gap: 8,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: tokens.mode === "light" ? 0.05 : 0.2,
+        shadowRadius: 12,
+        elevation: 4,
       }}>
-        {/* Attachment Plus Button */}
-        <Pressable 
-          onPress={props.onOpenAddContext} 
-          style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", marginBottom: 2 }}
-        >
-          <Feather name="plus" size={20} color={tokens.textMuted} />
-        </Pressable>
-
         <Field
           multiline
           numberOfLines={3}
           onChangeText={props.onChangeDraft}
-          placeholder="Ask Flaude..."
-          style={{ flex: 1, maxHeight: 136, minHeight: 40, borderTopWidth: 0, borderBottomWidth: 0, borderLeftWidth: 0, borderRightWidth: 0, paddingHorizontal: 4, paddingVertical: 10, textAlignVertical: "center", backgroundColor: "transparent" }}
+          placeholder="Ask anything... @files, $skills, /commands"
+          style={{
+            flex: 1,
+            maxHeight: 136,
+            minHeight: 40,
+            borderWidth: 0,
+            paddingHorizontal: 4,
+            paddingVertical: 0,
+            textAlignVertical: "top",
+            backgroundColor: "transparent",
+            fontFamily: tokens.fontMono,
+            fontSize: 13,
+          }}
           value={props.draft}
         />
 
-        {/* Action Buttons Right */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 2 }}>
-          {props.draft.length === 0 ? (
-            <Pressable style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <Pressable onPress={props.onOpenAddContext} style={{ padding: 4 }}>
+              <Feather name="plus" size={18} color={tokens.textMuted} />
+            </Pressable>
+            <ComposerControlChip icon="cpu" onPress={props.onOpenModel} text={props.modelLabel.split(" ")[0] || props.modelLabel} />
+            <ComposerControlChip icon="sliders" onPress={props.onOpenConversationMode} text={props.modeLabel} />
+          </View>
+          
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Pressable style={{ padding: 4 }}>
               <Feather name="mic" size={18} color={tokens.textMuted} />
             </Pressable>
-          ) : null}
-          <Pressable 
-            disabled={!props.canSubmit} 
-            onPress={props.onSubmit} 
-            style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: props.canSubmit ? tokens.primaryButton : "transparent", opacity: props.canSubmit ? 1 : 0.5 }}
-          >
-            <Feather name="arrow-up" size={18} color={props.canSubmit ? tokens.primaryButtonText : tokens.textMuted} />
-          </Pressable>
+            <Pressable 
+              disabled={!props.canSubmit} 
+              onPress={props.onSubmit} 
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: props.canSubmit ? tokens.text : "transparent",
+                borderWidth: props.canSubmit ? 0 : 1,
+                borderColor: tokens.border,
+              }}
+            >
+              <Feather name="arrow-up" size={16} color={props.canSubmit ? tokens.background : tokens.textMuted} />
+            </Pressable>
+          </View>
         </View>
       </View>
       

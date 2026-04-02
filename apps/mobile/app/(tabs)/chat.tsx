@@ -780,7 +780,7 @@ export default function ChatScreen() {
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 160 }} keyboardShouldPersistTaps="handled">
           <View style={{ gap: 8 }}>
             {primaryThreads.length ? (
               <InlineRow>

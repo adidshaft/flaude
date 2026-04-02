@@ -40,13 +40,13 @@ function createThemeBundle(tokens: ThemeTokens) {
   const mode = tokens.mode;
 
   const textStyles = StyleSheet.create({
-    body: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 14, lineHeight: 20 },
-    bodyStrong: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 14, lineHeight: 20 },
-    headingLg: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 22, lineHeight: 28 },
-    headingMd: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 18, lineHeight: 26 },
-    headingSm: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 20 },
-    headingSmMuted: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 15, lineHeight: 20 },
-    link: { color: tokens.primaryButton, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 14, lineHeight: 20 },
+    body: { color: tokens.textMuted, fontFamily: tokens.fontMono, fontWeight: "400", fontSize: 13, lineHeight: 18 },
+    bodyStrong: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontWeight: "600", fontSize: 13, lineHeight: 18 },
+    headingLg: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontWeight: "700", fontSize: 20, lineHeight: 26 },
+    headingMd: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontWeight: "700", fontSize: 16, lineHeight: 22 },
+    headingSm: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontWeight: "600", fontSize: 14, lineHeight: 18 },
+    headingSmMuted: { color: tokens.textMuted, fontFamily: tokens.fontMonoStrong, fontWeight: "600", fontSize: 14, lineHeight: 18 },
+    link: { color: tokens.primaryButton, fontFamily: tokens.fontMonoStrong, fontWeight: "600", fontSize: 13, lineHeight: 18 },
     mono: { color: tokens.textMuted, fontFamily: tokens.fontMono, fontSize: 12, lineHeight: 16 },
     monoStrong: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontSize: 12, lineHeight: 16 },
   });
@@ -136,17 +136,17 @@ function createThemeBundle(tokens: ThemeTokens) {
       elevation: 4,
     },
     section: { gap: 8 },
-    eyebrow: { color: tokens.textMuted, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.9, textTransform: "uppercase" },
-    title: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 22, lineHeight: 26 },
-    detail: { color: tokens.textMuted, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 14, lineHeight: 20 },
-    label: { color: tokens.text, fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 13, lineHeight: 16 },
-    input: { backgroundColor: tokens.cardSubtle, borderColor: tokens.border, color: tokens.text, fontFamily: tokens.fontProse, fontWeight: "400", fontSize: 15, minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, borderWidth: 1 },
+    eyebrow: { color: tokens.textMuted, fontFamily: tokens.fontMonoStrong, fontWeight: "600", fontSize: 10, letterSpacing: 0.9, textTransform: "uppercase" },
+    title: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontWeight: "700", fontSize: 20, lineHeight: 24 },
+    detail: { color: tokens.textMuted, fontFamily: tokens.fontMono, fontWeight: "400", fontSize: 13, lineHeight: 18 },
+    label: { color: tokens.text, fontFamily: tokens.fontMonoStrong, fontWeight: "600", fontSize: 12, lineHeight: 15 },
+    input: { backgroundColor: "transparent", color: tokens.text, fontFamily: tokens.fontMono, fontWeight: "400", fontSize: 13, minHeight: 40, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 20, borderWidth: 1 },
     button: { alignItems: "center", backgroundColor: tokens.primaryButton, borderColor: tokens.border, borderWidth: 1, borderRadius: 14, minHeight: 44, paddingHorizontal: 16, paddingVertical: 12 },
     buttonSecondary: { backgroundColor: tokens.secondaryButton },
     buttonDanger: { backgroundColor: tokens.dangerButton, borderColor: tokens.dangerButton },
     buttonCompact: { minHeight: 36, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
     buttonPressed: { opacity: 0.8 },
-    buttonText: { color: tokens.primaryButtonText, fontFamily: tokens.fontStrong, fontWeight: "700", fontSize: 15, lineHeight: 20 },
+    buttonText: { color: tokens.primaryButtonText, fontFamily: tokens.fontMonoStrong, fontWeight: "700", fontSize: 14, lineHeight: 18 },
     buttonTextSecondary: { color: tokens.secondaryButtonText },
     buttonDisabled: { opacity: 0.35 },
     pill: {
@@ -159,7 +159,7 @@ function createThemeBundle(tokens: ThemeTokens) {
       paddingHorizontal: 8,
       paddingVertical: 3,
     },
-    pillText: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 12, lineHeight: 15 },
+    pillText: { fontFamily: tokens.fontMonoStrong, fontWeight: "600", fontSize: 11, lineHeight: 14 },
     metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
     metricCard: { borderRadius: 12, borderWidth: 1, flexBasis: 90, flexGrow: 1, gap: 4, minWidth: 90, padding: 10 },
     metricLabel: { fontFamily: tokens.fontStrong, fontWeight: "600", fontSize: 11, letterSpacing: 0.4, textTransform: "uppercase" },
@@ -180,9 +180,7 @@ function createThemeBundle(tokens: ThemeTokens) {
     listRowPressable: { width: "100%" },
     listRowPressed: { opacity: 0.84 },
     bottomDock: {
-      backgroundColor: tokens.card,
-      borderTopColor: tokens.border,
-      borderTopWidth: StyleSheet.hairlineWidth,
+      backgroundColor: "transparent",
       gap: 6,
       paddingHorizontal: 12,
       paddingTop: 8,
@@ -825,7 +823,7 @@ export function BottomDock({ children }: PropsWithChildren) {
     <View
       style={[
         styles.bottomDock,
-        { paddingBottom: Math.max(insets.bottom + bottomDockPadding - 60, 16) },
+        { paddingBottom: Math.max(insets.bottom + 12, 16) },
       ]}
     >
       {children}
