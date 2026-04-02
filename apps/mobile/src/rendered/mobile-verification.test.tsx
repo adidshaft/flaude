@@ -3,14 +3,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { Text } from "react-native";
+import { act, type ReactTestInstance } from "react-test-renderer";
 import type { ApiWorkspaceOverview } from "../lib/api";
 import { getEmptySurfacePrompt, getWorkspaceAccessBanner } from "../lib/access-states";
 import { CompactChatComposer, FocusedComposeModal } from "../components/chat/compose";
+import ChatScreen from "../../app/(tabs)/chat";
 import HomeScreen from "../../app/(tabs)/index";
+import MoreScreen from "../../app/(tabs)/more";
 import RunsScreen from "../../app/(tabs)/runs";
 import SignInScreen from "../../app/sign-in";
 import UsageScreen from "../../app/(tabs)/usage";
-import { renderTree } from "../test/render-tree";
+import { collectText, renderTree } from "../test/render-tree";
 
 type QueryResult<T> = {
   data: T;
@@ -65,6 +68,15 @@ type WorkspaceSelection = {
   collapsedHomeSectionIds: string[];
   homeSectionsCustomized: boolean;
   projectId: string | null;
+  setActiveJobId: ReturnType<typeof vi.fn>;
+  setChatSessionId: ReturnType<typeof vi.fn>;
+  setCollapsedChatProjectIds: ReturnType<typeof vi.fn>;
+  setCollapsedHomeSectionIds: ReturnType<typeof vi.fn>;
+  setHomeSectionsCustomized: ReturnType<typeof vi.fn>;
+  setOpenTerminalSessionIds: ReturnType<typeof vi.fn>;
+  setProjectId: ReturnType<typeof vi.fn>;
+  setTerminalJobId: ReturnType<typeof vi.fn>;
+  setTerminalSessionId: ReturnType<typeof vi.fn>;
   terminalJobId: string | null;
   terminalSessionId: string | null;
   terminalTabSessionIds: string[];
@@ -76,6 +88,9 @@ let localSearchParams: Record<string, string | undefined> = {};
 let realtimeState = { events: [], latest: null, status: "connected" as const };
 let screenActive = true;
 let draftState = buildDraftStore();
+const trackActivationCheckpointMock = vi.fn(async (_input: Record<string, unknown>) => true);
+const openUrlMock = vi.fn(async (_href: string) => true);
+const shareMock = vi.fn(async (..._args: unknown[]) => ({ action: "sharedAction" as const }));
 
 function buildSessionState(overrides: Partial<SessionState> = {}): SessionState {
   return {
@@ -122,6 +137,15 @@ function buildWorkContextState(overrides: Partial<WorkspaceSelection> = {}) {
     collapsedHomeSectionIds: [],
     homeSectionsCustomized: false,
     projectId: "project_1",
+    setActiveJobId: vi.fn(),
+    setChatSessionId: vi.fn(),
+    setCollapsedChatProjectIds: vi.fn(),
+    setCollapsedHomeSectionIds: vi.fn(),
+    setHomeSectionsCustomized: vi.fn(),
+    setOpenTerminalSessionIds: vi.fn(),
+    setProjectId: vi.fn(),
+    setTerminalJobId: vi.fn(),
+    setTerminalSessionId: vi.fn(),
     terminalJobId: null,
     terminalSessionId: null,
     terminalTabSessionIds: [],
@@ -166,8 +190,16 @@ vi.mock("react-native", async () => {
 
   return {
     ...actual,
+    Linking: {
+      ...actual.Linking,
+      openURL: (...args: Parameters<typeof actual.Linking.openURL>) => openUrlMock(...args),
+    },
     Modal: ({ children, visible }: { children?: React.ReactNode; visible?: boolean }) =>
       visible ? ReactModule.createElement(ReactModule.Fragment, null, children) : null,
+    Share: {
+      ...actual.Share,
+      share: (...args: Parameters<typeof actual.Share.share>) => shareMock(...args),
+    },
   };
 });
 
@@ -208,6 +240,12 @@ vi.mock("../lib/use-screen-active", () => ({
 
 vi.mock("../lib/realtime", () => ({
   useRealtimeSubscription: () => realtimeState,
+}));
+
+vi.mock("../lib/activation-events", () => ({
+  resetActivationCheckpointTracking: vi.fn(),
+  trackActivationCheckpoint: (...args: Parameters<typeof trackActivationCheckpointMock>) =>
+    trackActivationCheckpointMock(...args),
 }));
 
 vi.mock("../lib/drafts", () => ({
@@ -252,12 +290,51 @@ function setQueryResult(key: unknown[], result: Partial<QueryResult<unknown>>) {
 function resetHarness() {
   queryResults.clear();
   queryClient.invalidateQueries.mockClear();
+  trackActivationCheckpointMock.mockReset();
+  trackActivationCheckpointMock.mockResolvedValue(true);
+  openUrlMock.mockReset();
+  openUrlMock.mockResolvedValue(true);
+  shareMock.mockReset();
+  shareMock.mockResolvedValue({ action: "sharedAction" });
   sessionState = buildSessionState();
   workContextState = buildWorkContextState();
   localSearchParams = {};
   realtimeState = { events: [], latest: null, status: "connected" };
   screenActive = true;
   draftState = buildDraftStore();
+}
+
+type RenderedTree = Awaited<ReturnType<typeof renderTree>>;
+
+function getRendererText(renderer: RenderedTree["renderer"]) {
+  return collectText(renderer.toJSON()).replace(/\s+/g, " ").trim();
+}
+
+function collectInstanceText(node: ReactTestInstance): string {
+  return node.children
+    .map((child) => (typeof child === "string" ? child : collectInstanceText(child)))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function findPressableByText(root: ReactTestInstance, label: string) {
+  const matches = root.findAll(
+    (node) => typeof node.props.onPress === "function" && collectInstanceText(node).includes(label),
+  );
+
+  if (!matches.length) {
+    throw new Error(`Could not find pressable containing "${label}"`);
+  }
+
+  return matches[0]!;
+}
+
+async function pressByText(renderer: RenderedTree["renderer"], label: string) {
+  await act(async () => {
+    findPressableByText(renderer.root, label).props.onPress();
+    await Promise.resolve();
+  });
 }
 
 function buildOverview(overrides: Partial<ApiWorkspaceOverview> = {}): ApiWorkspaceOverview {
@@ -738,6 +815,269 @@ describe("rendered mobile verification", () => {
     expect(text).toContain("New tab");
     expect(text).toContain("Running tab");
     expect(text).toContain("Idle tab");
+  });
+
+  it("keeps dense chat transcript and thread lists scannable", async () => {
+    workContextState = buildWorkContextState({
+      chatSessionId: "chat_1",
+      collapsedChatProjectIds: ["project_2"],
+      projectId: "project_1",
+    });
+
+    setQueryResult(
+      ["overview", "workspace_1"],
+      {
+        data: buildOverview({
+          chatSessions: [
+            {
+              conversationMode: "planning",
+              createdAt: "2026-04-01T09:00:00.000Z",
+              id: "chat_1",
+              modelId: "gpt-5.4",
+              projectId: "project_1",
+              providerId: "openai",
+              title: "Main launch planning thread with a long title that still needs to stay readable on a phone",
+              updatedAt: "2026-04-02T10:00:00.000Z",
+              workspaceId: "workspace_1",
+            },
+            {
+              conversationMode: "fast",
+              createdAt: "2026-04-01T09:30:00.000Z",
+              id: "chat_2",
+              modelId: "claude-sonnet-4.5",
+              projectId: "project_1",
+              providerId: "anthropic",
+              title: "Dense QA review thread for release-candidate follow-up",
+              updatedAt: "2026-04-02T09:30:00.000Z",
+              workspaceId: "workspace_1",
+            },
+            {
+              conversationMode: "planning",
+              createdAt: "2026-04-01T10:00:00.000Z",
+              id: "chat_3",
+              modelId: "gpt-5.4-mini",
+              projectId: "project_2",
+              providerId: "openai",
+              title: "Secondary project thread that should stay collapsed until expanded",
+              updatedAt: "2026-04-02T08:30:00.000Z",
+              workspaceId: "workspace_1",
+            },
+          ],
+          projects: [
+            {
+              createdAt: "2026-04-01T08:00:00.000Z",
+              id: "project_1",
+              name: "Release prep",
+              previewUrl: "/preview/release",
+              type: "website",
+              workspaceId: "workspace_1",
+            },
+            {
+              createdAt: "2026-04-01T08:10:00.000Z",
+              id: "project_2",
+              name: "Dense backlog",
+              previewUrl: "/preview/backlog",
+              type: "website",
+              workspaceId: "workspace_1",
+            },
+          ],
+        }),
+        dataUpdatedAt: Date.now(),
+      },
+    );
+    setQueryResult(["providerCatalog", "workspace_1"], {
+      data: { providers: [], runtimeMode: "mock" },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["jobs", "workspace_1"], {
+      data: { jobs: [] },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["chatSession", "chat_1"], {
+      data: {
+        chatSession: { id: "chat_1" },
+        messages: Array.from({ length: 12 }, (_, index) => ({
+          content: `Dense transcript message ${index + 1} with enough detail to exercise the mobile transcript collapse path.`,
+          createdAt: `2026-04-02T10:${String(index).padStart(2, "0")}:00.000Z`,
+          id: `message_${index + 1}`,
+          role: index % 2 === 0 ? "assistant" : "user",
+        })),
+      },
+      dataUpdatedAt: Date.now(),
+    });
+
+    const rendered = await renderTree(React.createElement(ChatScreen));
+
+    expect(rendered.text).toContain("6 earlier messages are collapsed");
+    expect(rendered.text).toContain("Show all 12 messages");
+
+    await pressByText(rendered.renderer, "menu");
+
+    const sidebarText = getRendererText(rendered.renderer);
+    expect(sidebarText).toContain("Workspace");
+    expect(sidebarText).toContain("Release prep");
+    expect(sidebarText).toContain("Dense backlog");
+    expect(sidebarText).toContain("Expand");
+    expect(sidebarText).toContain("Main launch planning thread");
+  });
+
+  it("keeps dense terminal session lists scannable from the CLI sidebar", async () => {
+    setQueryResult(
+      ["overview", "workspace_1"],
+      {
+        data: buildOverview({
+          projects: [
+            {
+              createdAt: "2026-04-01T08:00:00.000Z",
+              id: "project_1",
+              name: "Release prep",
+              previewUrl: null,
+              type: "website",
+              workspaceId: "workspace_1",
+            },
+          ],
+        }),
+        dataUpdatedAt: Date.now(),
+      },
+    );
+    setQueryResult(["jobs", "workspace_1"], {
+      data: { jobs: [] },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["terminal-sessions", "workspace_1"], {
+      data: {
+        terminalSessions: Array.from({ length: 9 }, (_, index) => ({
+          createdAt: "2026-04-02T08:30:00.000Z",
+          currentJobId: null,
+          id: `terminal_${index + 1}`,
+          lastCommandAt: "2026-04-02T09:00:00.000Z",
+          projectId: "project_1",
+          status: index < 3 ? "running" : index < 6 ? "idle" : "archived",
+          title: `Terminal session ${index + 1} with a longer mobile label`,
+          updatedAt: "2026-04-02T09:01:00.000Z",
+          workspaceId: "workspace_1",
+        })),
+      },
+      dataUpdatedAt: Date.now(),
+    });
+
+    const rendered = await renderTree(React.createElement(RunsScreen));
+
+    await pressByText(rendered.renderer, "menu");
+
+    const sidebarText = getRendererText(rendered.renderer);
+    expect(sidebarText).toContain("ACTIVE: 3");
+    expect(sidebarText).toContain("IDLE: 3");
+    expect(sidebarText).toContain("ARCHIVED: 3");
+    expect(sidebarText).toContain("Terminal session 1 with a longer mobile label");
+    expect(sidebarText).toContain("Terminal session 9 with a longer mobile label");
+  });
+
+  it("exercises the More support flow fallback when mail links are unavailable", async () => {
+    setQueryResult(["me"], {
+      data: {
+        user: { id: "user_1", role: "member" },
+        workspaces: [{ id: "workspace_1", name: "Main", planId: "beta_byok", status: "active" }],
+      },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["overview", "workspace_1"], {
+      data: buildOverview({
+        notifications: [
+          {
+            body: "Blocked work needs review.",
+            id: "notification_1",
+            payload: {},
+            title: "Blocked work",
+          },
+        ],
+      }),
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["providerCatalog", "workspace_1"], {
+      data: { providers: [], runtimeMode: "mock" },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["providerKeys", "workspace_1"], {
+      data: { providerKeys: [] },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["riskEvents", "workspace_1", "active"], {
+      data: { riskEvents: [] },
+      dataUpdatedAt: Date.now(),
+    });
+
+    const rendered = await renderTree(React.createElement(MoreScreen));
+
+    await pressByText(rendered.renderer, "Support");
+    expect(getRendererText(rendered.renderer)).toContain("Support & feedback");
+    expect(getRendererText(rendered.renderer)).toContain("Report issue");
+
+    openUrlMock.mockRejectedValueOnce(new Error("mail unavailable"));
+    await pressByText(rendered.renderer, "Report issue");
+
+    expect(openUrlMock).toHaveBeenCalledTimes(1);
+    expect(trackActivationCheckpointMock).not.toHaveBeenCalled();
+    expect(getRendererText(rendered.renderer)).toContain("Retry mail");
+    expect(getRendererText(rendered.renderer)).toContain("Share note");
+
+    await pressByText(rendered.renderer, "Share note");
+
+    expect(shareMock).toHaveBeenCalledTimes(1);
+    expect(shareMock).toHaveBeenCalledWith({
+      message: expect.stringContaining("Flaude support note"),
+      title: "Flaude support note",
+    });
+    expect(trackActivationCheckpointMock).toHaveBeenCalledWith({
+      checkpoint: "support.report_opened",
+      detail: "Shared the support note from More.",
+      surface: "More",
+      workspaceId: "workspace_1",
+    });
+    expect(getRendererText(rendered.renderer)).toContain("Support note is ready to share.");
+  });
+
+  it("opens the More support mail draft and records activation on success", async () => {
+    setQueryResult(["me"], {
+      data: {
+        user: { id: "user_1", role: "member" },
+        workspaces: [{ id: "workspace_1", name: "Main", planId: "beta_byok", status: "active" }],
+      },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["overview", "workspace_1"], {
+      data: buildOverview({
+        notifications: [],
+      }),
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["providerCatalog", "workspace_1"], {
+      data: { providers: [], runtimeMode: "mock" },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["providerKeys", "workspace_1"], {
+      data: { providerKeys: [] },
+      dataUpdatedAt: Date.now(),
+    });
+    setQueryResult(["riskEvents", "workspace_1", "active"], {
+      data: { riskEvents: [] },
+      dataUpdatedAt: Date.now(),
+    });
+
+    const rendered = await renderTree(React.createElement(MoreScreen));
+
+    await pressByText(rendered.renderer, "Support");
+    await pressByText(rendered.renderer, "Report issue");
+
+    expect(openUrlMock).toHaveBeenCalledTimes(1);
+    expect(openUrlMock).toHaveBeenCalledWith(expect.stringContaining("mailto:?"));
+    expect(trackActivationCheckpointMock).toHaveBeenCalledWith({
+      checkpoint: "support.report_opened",
+      detail: "Opened the support mail draft from More.",
+      surface: "More",
+      workspaceId: "workspace_1",
+    });
+    expect(getRendererText(rendered.renderer)).toContain("Support draft opened with the current workspace context.");
   });
 
   it("renders usage in healthy and warning postures without blurring settled versus pending cost", async () => {

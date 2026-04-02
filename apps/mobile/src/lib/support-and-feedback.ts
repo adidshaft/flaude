@@ -15,6 +15,11 @@ export type SupportBriefInput = {
   unreadCount: number;
 };
 
+export type SupportActionResult = {
+  mailUnavailable: boolean;
+  message: string;
+};
+
 function formatContextValue(value: string | null, fallback = "unknown") {
   const trimmed = value?.trim();
   return trimmed ? trimmed : fallback;
@@ -41,11 +46,15 @@ export function getSupportPostureDetail() {
 }
 
 export function getSupportDeliverySummary() {
-  return "Report issue opens a mail draft when the device can handle mail links. Share brief is the fallback if the mail app cannot open.";
+  return "Report issue opens a mail draft when the device can handle mail links. Share note is the fallback if the mail app cannot open.";
 }
 
 export function getSupportFallbackDetail() {
-  return "If the device cannot open a mail draft, use Share brief or paste the same brief into another tracker.";
+  return "If the device cannot open a mail draft, use Share note or paste the same note into another tracker.";
+}
+
+export function getSupportShareTitle() {
+  return "Flaude support note";
 }
 
 export function buildSupportIssueSubject(input: Pick<SupportBriefInput, "screenLabel" | "currentWorkspaceName">) {
@@ -82,4 +91,51 @@ export function buildSupportIssueMailtoUrl(input: SupportBriefInput) {
   const subject = buildSupportIssueSubject(input);
   const body = buildSupportIssueBrief(input);
   return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+export async function openSupportIssueDraft(options: {
+  input: SupportBriefInput;
+  openUrl: (href: string) => Promise<void>;
+  trackOpened: () => Promise<unknown>;
+}): Promise<SupportActionResult> {
+  try {
+    const href = buildSupportIssueMailtoUrl(options.input);
+    await options.openUrl(href);
+    await options.trackOpened().catch(() => undefined);
+    return {
+      mailUnavailable: false,
+      message: "Support draft opened with the current workspace context.",
+    };
+  } catch (error) {
+    return {
+      mailUnavailable: true,
+      message:
+        error instanceof Error
+          ? `Could not open a mail draft on this device. ${getSupportFallbackDetail()}`
+          : "Could not open a mail draft on this device. Use Share note instead.",
+    };
+  }
+}
+
+export async function shareSupportIssueNote(options: {
+  input: SupportBriefInput;
+  share: (payload: { message: string; title: string }) => Promise<unknown>;
+  trackOpened: () => Promise<unknown>;
+}): Promise<SupportActionResult> {
+  try {
+    await options.share({
+      message: buildSupportIssueBrief(options.input),
+      title: getSupportShareTitle(),
+    });
+    await options.trackOpened().catch(() => undefined);
+    return {
+      mailUnavailable: false,
+      message: "Support note is ready to share.",
+    };
+  } catch (error) {
+    return {
+      mailUnavailable: false,
+      message: error instanceof Error ? error.message : "Unable to share the support note.",
+    };
+  }
 }

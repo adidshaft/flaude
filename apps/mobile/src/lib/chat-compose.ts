@@ -8,7 +8,7 @@ export function getComposeContextLine(input: {
   projectName?: string | null;
   threadTitle?: string | null;
 }) {
-  return `${input.threadTitle ?? "New lane"} · ${input.projectName ?? "Workspace-wide"}`;
+  return `${input.threadTitle ?? "New thread"} · ${input.projectName ?? "Workspace-wide"}`;
 }
 
 export function getComposeDraftSummary(draft: string) {

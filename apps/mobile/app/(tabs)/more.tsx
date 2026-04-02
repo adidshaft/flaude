@@ -81,12 +81,13 @@ import { getWorkspaceAccessBanner } from "../../src/lib/access-states";
 import { trackActivationCheckpoint } from "../../src/lib/activation-events";
 import {
   buildSupportIssueBrief,
-  buildSupportIssueMailtoUrl,
   getSupportDeliverySummary,
   getSupportFallbackDetail,
   getSupportPostureDetail,
   getSupportPostureLabel,
   getSupportPostureSummary,
+  openSupportIssueDraft,
+  shareSupportIssueNote,
 } from "../../src/lib/support-and-feedback";
 import { buildMoreQuickActions } from "../../src/lib/more-quick-actions";
 import {
@@ -698,46 +699,36 @@ export default function MoreScreen() {
   async function openSupportMailDraft() {
     setSupportMessage(null);
     setSupportMailUnavailable(false);
-
-    try {
-      const href = buildSupportIssueMailtoUrl(supportIssueContext);
-      await Linking.openURL(href);
-      await trackActivationCheckpoint({
-        checkpoint: "support.report_opened",
-        detail: "Opened the support mail draft from More.",
-        surface: "More",
-        workspaceId,
-      });
-      setSupportMessage("Support draft opened with the current workspace context.");
-    } catch (error) {
-      setSupportMailUnavailable(true);
-      setSupportMessage(
-        error instanceof Error
-          ? `Could not open a mail draft on this device. ${getSupportFallbackDetail()}`
-          : "Could not open a mail draft on this device. Use Share brief instead.",
-      );
-    }
+    const result = await openSupportIssueDraft({
+      input: supportIssueContext,
+      openUrl: (href) => Linking.openURL(href),
+      trackOpened: () =>
+        trackActivationCheckpoint({
+          checkpoint: "support.report_opened",
+          detail: "Opened the support mail draft from More.",
+          surface: "More",
+          workspaceId,
+        }),
+    });
+    setSupportMailUnavailable(result.mailUnavailable);
+    setSupportMessage(result.message);
   }
 
-  async function shareSupportBrief() {
+  async function shareSupportNote() {
     setSupportMessage(null);
-
-    try {
-      await Share.share({
-        message: buildSupportIssueBrief(supportIssueContext),
-        title: "Flaude support note",
-      });
-      await trackActivationCheckpoint({
-        checkpoint: "support.report_opened",
-        detail: "Shared the support brief from More.",
-        surface: "More",
-        workspaceId,
-      });
-      setSupportMailUnavailable(false);
-      setSupportMessage("Support summary is ready to share.");
-    } catch (error) {
-      setSupportMessage(error instanceof Error ? error.message : "Unable to share the support brief.");
-    }
+    const result = await shareSupportIssueNote({
+      input: supportIssueContext,
+      share: (payload) => Share.share(payload),
+      trackOpened: () =>
+        trackActivationCheckpoint({
+          checkpoint: "support.report_opened",
+          detail: "Shared the support note from More.",
+          surface: "More",
+          workspaceId,
+        }),
+    });
+    setSupportMailUnavailable(false);
+    setSupportMessage(result.message);
   }
 
   async function switchWorkspace(nextWorkspaceId: string) {
@@ -1078,8 +1069,8 @@ export default function MoreScreen() {
             <ActionButton onPress={() => void openSupportMailDraft()} size="compact" tone="primary">
               Report issue
             </ActionButton>
-            <ActionButton onPress={() => void shareSupportBrief()} size="compact" tone="secondary">
-              Share brief
+            <ActionButton onPress={() => void shareSupportNote()} size="compact" tone="secondary">
+              Share note
             </ActionButton>
             <ActionButton onPress={() => setActivePanel(null)} tone="secondary">
               Done
@@ -1110,7 +1101,7 @@ export default function MoreScreen() {
             <Pill tone="neutral">{supportIssueContext.releaseChannelLabel}</Pill>
             <Pill tone="neutral">{supportIssueContext.billingChannelLabel}</Pill>
           </InlineRow>
-          <Heading level={3}>Issue brief</Heading>
+          <Heading level={3}>Support note</Heading>
           <Muted>{getSupportPostureSummary()}</Muted>
           <Muted>{supportIssueContext.currentWorkspaceName ?? "No workspace selected"}</Muted>
           <MetricGrid>
@@ -1131,8 +1122,8 @@ export default function MoreScreen() {
               <ActionButton onPress={() => void openSupportMailDraft()} size="compact" tone="secondary">
                 Retry mail
               </ActionButton>
-              <ActionButton onPress={() => void shareSupportBrief()} size="compact" tone="primary">
-                Share instead
+              <ActionButton onPress={() => void shareSupportNote()} size="compact" tone="primary">
+                Share note
               </ActionButton>
             </InlineRow>
           ) : null}

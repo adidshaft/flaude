@@ -7,9 +7,9 @@ Flaude is still an invited beta, so support should stay lightweight, truthful, a
 - Open `More`
 - Choose `Support`
 - Use `Report issue` to open a prefilled mail draft when the device can handle `mailto:` links
-- Use `Share brief` if you want to route the same support note through another app or workflow
+- Use `Share note` if you want to route the same support note through another app or workflow
 
-If a device cannot open the mail draft directly, the user should see a graceful failure message and can fall back to `Share brief` or paste the same brief into another tracker. The same surface should keep retry and share actions visible so the fallback does not feel hidden.
+If a device cannot open the mail draft directly, the user should see a graceful failure message and can fall back to `Share note` or paste the same note into another tracker. The same surface should keep retry and share actions visible so the fallback does not feel hidden.
 
 The user-facing fallback should stay explicit that mail-draft opening is device-dependent, not guaranteed.
 

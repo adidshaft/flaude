@@ -94,6 +94,7 @@ What changed:
 - tightened shared pills, buttons, list rows, and section titles so long text clamps more safely on narrow screens
 - reworked workspace context cards so labels and values stay separated instead of collapsing into one crowded line
 - added direct component coverage for the compact context-card shape
+- added rendered coverage for dense chat transcript/thread states and denser CLI session lists
 
 Edge cases found:
 
@@ -102,7 +103,7 @@ Edge cases found:
 
 Deferred:
 
-- denser CLI, transcript, and More control-center states beyond the shared primitive fixes
+- additional real-phone validation for denser CLI, transcript, and More states beyond the rendered harness
 
 ### Phase 109 and 111 groundwork: support readiness and noisy-beta cleanup
 
@@ -110,10 +111,11 @@ Status: completed
 
 What changed:
 
-- support briefs now include route context in addition to the current screen
+- support notes now include route context in addition to the current screen
 - support fallback now keeps retry and share actions visible after mail-draft failures
 - support activation tracking now records success after the report action actually opens or shares
 - client auth failure logs were reduced from error-heavy output to quieter debug traces in touched flows
+- rendered coverage now exercises the More support fallback path directly instead of relying on helper tests alone
 
 Deferred:
 

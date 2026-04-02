@@ -38,6 +38,7 @@ Current automated posture:
 - more-quick-actions helpers cover the support surface alongside usage, account, and control-center visibility
 - onboarding and beta-access helpers cover first-run posture, activation messaging, and access-state truth
 - rendered screen-tree coverage now exists for sign-in, Home empty/active, access banners, compact/focused compose, CLI active/resumable, and Usage healthy/warning states
+- rendered route coverage now also exercises dense chat transcript/thread scanning, dense CLI session scanning, and the More support fallback path
 
 ## Current Coverage
 
@@ -100,7 +101,7 @@ The repository already covers important truth models, but launch-readiness still
 ### Gaps for this cycle
 
 - physical-device validation beyond the rendered mobile tree harness
-- denser transcript and heavy-workspace scanning on real phones
+- real-phone validation for denser transcript and heavy-workspace scanning beyond the rendered harness
 - support flow checks against actual device mail clients and share sheets
 - older Chat and notification wording that still reflects earlier beta-era terminology outside the touched RC surfaces
 
@@ -138,6 +139,7 @@ New assertions added in this pass should keep covering:
 - RC and beta docs staying aligned with the actual product posture
 - rendered mobile routes staying stable enough that helper-only coverage is not the only evidence
 - focused compose and CLI restore-heavy states staying render-safe under the current harness
+- dense chat, CLI, and More support states staying render-safe under heavier mobile route conditions
 
 ## Monetization Coverage
 
@@ -267,7 +269,7 @@ Verify these flows on a phone-sized screen:
 8. Start a new terminal tab from `CLI`.
 9. Resume, rename, archive, and reopen CLI sessions without losing clarity.
 10. Open `Usage`, `Account`, and `Control Center` from `More` with the correct role-aware visibility.
-11. Open `Support` from `More` and confirm the prefilled issue brief is available without exposing secrets.
+11. Open `Support` from `More` and confirm the prefilled support note is available without exposing secrets.
 12. Reopen the app after backgrounding and confirm Home, Chat, and CLI restore useful prior context.
 13. Start a longer chat turn and confirm the compose experience can expand without losing the visible context row, control state, or exit path.
 14. Close focused compose and confirm the full draft is still present in the compact composer.

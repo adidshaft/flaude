@@ -503,6 +503,8 @@ export default function RunsScreen() {
       .map((sessionId) => sessionsById.get(sessionId))
       .filter((terminalSession): terminalSession is ApiTerminalSession => Boolean(terminalSession));
   }, [openTerminalSessionIds, terminalSessionsQuery.data?.terminalSessions]);
+  const visibleOpenTerminalSessions = openTerminalSessions.slice(0, 4);
+  const hiddenOpenTerminalSessionCount = Math.max(0, openTerminalSessions.length - visibleOpenTerminalSessions.length);
   const cliSessionGroups = useMemo(
     () => buildCliSessionGroups(terminalSessionsQuery.data?.terminalSessions),
     [terminalSessionsQuery.data?.terminalSessions],
@@ -829,7 +831,7 @@ export default function RunsScreen() {
         </InlineRow>
         {openTerminalSessions.length ? (
           <InlineRow>
-            {openTerminalSessions.map((terminalSession) => (
+            {visibleOpenTerminalSessions.map((terminalSession) => (
               <ActionButton
                 key={terminalSession.id}
                 onPress={() => openSession(terminalSession.id)}
@@ -839,6 +841,11 @@ export default function RunsScreen() {
                 {terminalSession.title}
               </ActionButton>
             ))}
+            {hiddenOpenTerminalSessionCount > 0 ? (
+              <ActionButton onPress={() => setShowSidebar(true)} size="compact" tone="secondary">
+                +{hiddenOpenTerminalSessionCount} more
+              </ActionButton>
+            ) : null}
           </InlineRow>
         ) : (
           <NoticeCard title="No open tabs yet" tone="neutral">

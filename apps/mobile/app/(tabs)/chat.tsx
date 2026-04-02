@@ -688,7 +688,7 @@ export default function ChatScreen() {
               {selectedChatSession?.title ?? selectedProject?.name ?? "Chat"}
             </Text>
             <Text style={{ color: tokens.textMuted, fontFamily: tokens.fontProse, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>
-              {selectedProject ? selectedProject.name : "Workspace-wide"} · {selectedChatSession ? `updated ${formatRelativeTime(selectedChatSession.updatedAt)}` : "new lane"}
+              {selectedProject ? selectedProject.name : "Workspace-wide"} · {selectedChatSession ? `updated ${formatRelativeTime(selectedChatSession.updatedAt)}` : "new thread"}
             </Text>
           </View>
         </View>
@@ -696,7 +696,7 @@ export default function ChatScreen() {
         <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
           <Card compact variant="subtle">
             <InlineRow>
-              <Heading level={3}>Current lane</Heading>
+              <Heading level={3}>Current thread</Heading>
               {selectedChatSession ? <Pill tone="primary">open</Pill> : <Pill tone="neutral">new</Pill>}
               {selectedProject ? <Pill tone="neutral">{selectedProject.name}</Pill> : null}
             </InlineRow>
@@ -751,10 +751,10 @@ export default function ChatScreen() {
                   Pick a thread
                 </ActionButton>
               }
-              title="Start or reopen a chat lane"
+              title="Start or reopen a chat thread"
               tone="neutral"
             >
-              Open a recent project thread, or send a new prompt below and Flaude will create a durable chat lane for this workspace.
+              Open a recent project thread, or send a new prompt below and Flaude will create a durable chat thread for this workspace.
             </NoticeCard>
           ) : null}
 
@@ -827,7 +827,7 @@ export default function ChatScreen() {
 
           {!workspaceId ? (
             <NoticeCard title="Workspace unavailable" tone="warning">
-              Pick a workspace before opening a durable chat lane or watching terminal output.
+              Pick a workspace before opening a durable chat thread or watching terminal output.
             </NoticeCard>
           ) : null}
           {overviewQuery.error instanceof Error ? (
@@ -904,7 +904,7 @@ export default function ChatScreen() {
 
 
           <Card compact variant="subtle">
-            <Heading>Open a lane</Heading>
+            <Heading>Open a thread</Heading>
             <Muted>Chat remains the source of intent. CLI visibility stays nearby, but direct terminal work still lives in the CLI tab.</Muted>
             <InlineRow>
               <ActionButton onPress={() => setActivePanel("conversation")} size="compact" tone={activePanel === "conversation" ? "primary" : "secondary"}>
@@ -1047,7 +1047,7 @@ export default function ChatScreen() {
           projectName={selectedProject?.name}
           runtimeTruth={getConversationModeRuntimeTruth(selectedConversationMode)}
           sending={sending}
-          threadStateLabel={selectedChatSession ? "durable thread" : "new lane"}
+          threadStateLabel={selectedChatSession ? "durable thread" : "new thread"}
           updatingThreadPreferences={updatingThreadPreferences}
         />
       </KeyboardAvoidingView>
@@ -1193,7 +1193,7 @@ export default function ChatScreen() {
 
       <ContextSelectorModal
         detail="Projects stay collapsible in the overflow sidebar, but routine thread switching should work from this lighter picker."
-        emptyDetail="Create or reopen a chat lane to make it selectable here."
+        emptyDetail="Create or reopen a chat thread to make it selectable here."
         onClose={() => {
           setThreadQuery("");
           setShowThreadSelector(false);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildSupportIssueBrief,
   buildSupportIssueMailtoUrl,
@@ -8,6 +8,9 @@ import {
   getSupportPostureDetail,
   getSupportPostureLabel,
   getSupportPostureSummary,
+  getSupportShareTitle,
+  openSupportIssueDraft,
+  shareSupportIssueNote,
 } from "./support-and-feedback";
 
 describe("support and feedback helpers", () => {
@@ -62,7 +65,77 @@ describe("support and feedback helpers", () => {
     ).toBe("Workspace suspended");
     expect(getSupportPostureSummary()).toContain("current workspace context");
     expect(getSupportPostureDetail()).toContain("workspace, route, plan, billing, runtime, and device details");
-    expect(getSupportDeliverySummary()).toContain("Share brief is the fallback");
-    expect(getSupportFallbackDetail()).toContain("paste the same brief into another tracker");
+    expect(getSupportDeliverySummary()).toContain("Share note is the fallback");
+    expect(getSupportFallbackDetail()).toContain("paste the same note into another tracker");
+  });
+
+  it("opens a mail draft and only treats device-open failure as unavailable", async () => {
+    const openUrl = vi.fn(async () => undefined);
+    const trackOpened = vi.fn(async () => undefined);
+
+    await expect(
+      openSupportIssueDraft({
+        input: baseInput,
+        openUrl,
+        trackOpened,
+      }),
+    ).resolves.toMatchObject({
+      mailUnavailable: false,
+      message: "Support draft opened with the current workspace context.",
+    });
+
+    expect(openUrl).toHaveBeenCalledWith(expect.stringContaining("mailto:?"));
+    expect(trackOpened).toHaveBeenCalledTimes(1);
+
+    openUrl.mockRejectedValueOnce(new Error("no mail app"));
+
+    await expect(
+      openSupportIssueDraft({
+        input: baseInput,
+        openUrl,
+        trackOpened,
+      }),
+    ).resolves.toMatchObject({
+      mailUnavailable: true,
+    });
+
+    expect(trackOpened).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares the support note and does not let tracking failure change the user outcome", async () => {
+    const share = vi.fn(async () => undefined);
+    const trackOpened = vi
+      .fn(async () => undefined)
+      .mockRejectedValueOnce(new Error("tracking unavailable"));
+
+    await expect(
+      shareSupportIssueNote({
+        input: baseInput,
+        share,
+        trackOpened,
+      }),
+    ).resolves.toMatchObject({
+      mailUnavailable: false,
+      message: "Support note is ready to share.",
+    });
+
+    expect(share).toHaveBeenCalledWith({
+      message: expect.stringContaining("Flaude support note"),
+      title: getSupportShareTitle(),
+    });
+    expect(trackOpened).toHaveBeenCalledTimes(1);
+
+    share.mockRejectedValueOnce(new Error("share unavailable"));
+
+    await expect(
+      shareSupportIssueNote({
+        input: baseInput,
+        share,
+        trackOpened,
+      }),
+    ).resolves.toMatchObject({
+      mailUnavailable: false,
+      message: "share unavailable",
+    });
   });
 });

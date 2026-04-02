@@ -7,7 +7,7 @@ describe("chat compose helpers", () => {
     expect(getComposeActionLabel("Line 1\nLine 2\nLine 3\nLine 4")).toBe("Focus compose");
   });
 
-  it("builds a stable lane context line for compose surfaces", () => {
+  it("builds a stable thread context line for compose surfaces", () => {
     expect(
       getComposeContextLine({
         projectName: "Landing site",
@@ -15,7 +15,7 @@ describe("chat compose helpers", () => {
       }),
     ).toBe("Refine mobile shell · Landing site");
 
-    expect(getComposeContextLine({})).toBe("New lane · Workspace-wide");
+    expect(getComposeContextLine({})).toBe("New thread · Workspace-wide");
   });
 
   it("summarizes draft length for compact and focused compose views", () => {

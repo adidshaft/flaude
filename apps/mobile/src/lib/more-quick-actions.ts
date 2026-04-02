@@ -29,8 +29,8 @@ export function buildMoreQuickActions(input: {
     {
       detail:
         input.workspaceStatus === "suspended"
-          ? "Report launch blockers or workspace confusion with a prefilled beta issue brief."
-          : "Report bugs, share beta feedback, or capture confusing states with a prefilled issue brief.",
+          ? "Report launch blockers or workspace confusion with a prefilled beta support note."
+          : "Report bugs, share beta feedback, or capture confusing states with a prefilled support note.",
       icon: "life-buoy",
       id: "support",
       title: "Support",

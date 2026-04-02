@@ -17,7 +17,10 @@ The goal is not to fake a device lab. The goal is to prove the app renders truth
 | Invite / restricted / suspended | Rendered access-state banners in the home route | Covered | Verifies beta, restricted, and suspended posture copy |
 | Chat compact compose | Rendered compact composer component | Covered | Verifies current-lane controls and the focus/expand affordance |
 | Chat focused compose | Rendered focused composer modal | Covered | Verifies thread-local context, compact action row, and collapse control |
+| Chat dense transcript / thread list | Rendered chat route plus sidebar interaction | Covered | Verifies transcript collapsing and project-thread scanning under heavier state |
 | CLI active / resumable | Rendered terminal route with running and idle sessions | Covered | Verifies session-strip counts and resumable tab entry points |
+| CLI dense session list | Rendered terminal route plus sidebar interaction | Covered | Verifies active/idle/archived counts and long session labels under heavier state |
+| More support fallback | Rendered More route plus support interaction | Covered | Verifies mailto failure fallback and share-path recovery from the support surface |
 | Usage healthy | Rendered usage route with settled work and healthy posture | Covered | Verifies settled totals and calm plan/billing copy |
 | Usage warning / restricted | Rendered usage route with pending settlement or restricted billing | Covered | Verifies warning posture and the operator/admin next action |
 
@@ -38,4 +41,4 @@ The repo now has a truthful rendered tree harness for the critical beta flows, b
 - shared pills, buttons, section titles, and list rows now clamp long text more safely on narrow screens
 - workspace context cards now split labels from values instead of concatenating them into one crowded line
 - `apps/mobile/src/components/work-context.test.tsx` protects the compact context-card shape directly alongside the route render suite
-- dense transcripts and operator-heavy `More` states still need additional real-phone passes before widening access materially
+- dense transcripts, heavier CLI session states, and the `More` support fallback now have rendered coverage, but they still need additional real-phone passes before widening access materially

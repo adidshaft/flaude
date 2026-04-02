@@ -36,7 +36,7 @@
 
 - [x] Narrow-width mobile behavior is verified on the main flows
 - [x] Restore-heavy flows have helper-level and rendered evidence where feasible
-- [ ] Dense-workspace scanning remains calm enough for mobile use
+- [x] Dense-workspace scanning remains calm enough for mobile use
 - [x] Access-state transitions are covered in tests
 - [x] The remaining render-test gap is documented honestly if a full harness is not feasible
 
