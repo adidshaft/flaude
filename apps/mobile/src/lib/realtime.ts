@@ -3,8 +3,8 @@ import { AppState, type AppStateStatus } from "react-native";
 import { useSessionStore } from "../state/session";
 import {
   buildRealtimeSocketUrl,
+  getRealtimeAuthRecoveryAction,
   getReconnectDelayMs,
-  isRealtimeAuthError,
   mergeRealtimeEvents,
   parseRealtimeEnvelope,
   type RealtimeEntityType,
@@ -92,6 +92,38 @@ export function useRealtimeSubscription(
       }, delay);
     };
 
+    const recoverAuthSession = async (message: string, recoveryAction: "clear_session" | "refresh") => {
+      const state = useSessionStore.getState();
+
+      if (recoveryAction === "clear_session") {
+        await state.clearSession(message);
+        if (!cancelled) {
+          setStatus("offline");
+        }
+        return;
+      }
+
+      if (recoveryAction !== "refresh") {
+        return;
+      }
+
+      try {
+        const { refreshSession } = await import("./api");
+        await refreshSession();
+        if (cancelled || appStateRef.current !== "active") {
+          return;
+        }
+        allowReconnect = true;
+        attemptRef.current = 0;
+        setStatus("reconnecting");
+        void connect();
+      } catch {
+        if (!cancelled) {
+          setStatus("offline");
+        }
+      }
+    };
+
     const connect = async () => {
       if (cancelled || appStateRef.current !== "active") {
         return;
@@ -153,15 +185,20 @@ export function useRealtimeSubscription(
           return;
         }
 
-        if (!envelope.retryable || isRealtimeAuthError(envelope)) {
+        const authRecoveryAction = getRealtimeAuthRecoveryAction(
+          envelope,
+          Boolean(useSessionStore.getState().refreshToken),
+        );
+
+        if (!envelope.retryable || authRecoveryAction !== "ignore") {
           allowReconnect = false;
           clearReconnectTimer();
           setStatus("offline");
           closeSocket();
         }
 
-        if (isRealtimeAuthError(envelope)) {
-          void useSessionStore.getState().clearSession(envelope.message);
+        if (authRecoveryAction !== "ignore") {
+          void recoverAuthSession(envelope.message, authRecoveryAction);
         }
       };
 

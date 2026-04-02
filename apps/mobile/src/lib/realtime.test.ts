@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildRealtimeSocketUrl,
+  getRealtimeAuthRecoveryAction,
   getReconnectDelayMs,
   isRealtimeAuthError,
   mergeRealtimeEvents,
@@ -59,6 +60,36 @@ describe("realtime helpers", () => {
         retryable: false,
       }),
     ).toBe(true);
+    expect(
+      getRealtimeAuthRecoveryAction(
+        {
+          code: "auth_expired",
+          message: "Session expired. Sign in again to keep working.",
+          retryable: false,
+        },
+        true,
+      ),
+    ).toBe("refresh");
+    expect(
+      getRealtimeAuthRecoveryAction(
+        {
+          code: "auth_invalid",
+          message: "Session token is invalid or expired.",
+          retryable: false,
+        },
+        false,
+      ),
+    ).toBe("clear_session");
+    expect(
+      getRealtimeAuthRecoveryAction(
+        {
+          code: "auth_invalid",
+          message: "Session token is invalid or expired.",
+          retryable: false,
+        },
+        true,
+      ),
+    ).toBe("clear_session");
     expect(
       parseRealtimeEnvelope({
         event: {

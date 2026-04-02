@@ -109,6 +109,18 @@ export function isRealtimeAuthError(error: RealtimeError) {
   return error.code === "auth_expired" || error.code === "auth_invalid";
 }
 
+export function getRealtimeAuthRecoveryAction(error: RealtimeError, hasRefreshToken: boolean) {
+  if (!isRealtimeAuthError(error)) {
+    return "ignore" as const;
+  }
+
+  if (error.code === "auth_expired" && hasRefreshToken) {
+    return "refresh" as const;
+  }
+
+  return "clear_session" as const;
+}
+
 export function mergeRealtimeEvents(current: RealtimeEvent[], incoming: RealtimeEvent, maxEvents = 250) {
   if (current.some((event) => event.seq === incoming.seq)) {
     return current;

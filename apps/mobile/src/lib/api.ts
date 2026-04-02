@@ -491,7 +491,7 @@ function extractArtifactId(relativePath: string) {
   return match?.[1] ?? null;
 }
 
-async function refreshSession() {
+export async function refreshSession() {
   if (refreshInFlight) {
     return refreshInFlight;
   }
