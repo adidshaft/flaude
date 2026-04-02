@@ -99,15 +99,15 @@ export function CompactChatComposer(props: {
       {props.controlMessage ? <Muted>{props.controlMessage}</Muted> : null}
 
       {/* Top controls row: + | model | mode | ... | expand */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
-        <Pressable onPress={props.onOpenAddContext} hitSlop={8} style={{ padding: 2 }}>
-          <Feather name="plus" size={18} color={tokens.textMuted} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 2 }}>
+        <Pressable onPress={props.onOpenAddContext} hitSlop={10} style={{ padding: 3 }}>
+          <Feather name="plus" size={17} color={tokens.textMuted} />
         </Pressable>
         <ComposerControlChip icon="cpu" onPress={props.onOpenModel} text={props.modelLabel.split(" ")[0] || props.modelLabel} />
         <ComposerControlChip icon="sliders" onPress={props.onOpenConversationMode} text={props.modeLabel} />
         <View style={{ flex: 1 }} />
-        <Pressable onPress={props.onOpenCompose} hitSlop={8} style={{ padding: 2 }}>
-          <Feather name="maximize-2" size={15} color={tokens.textMuted} />
+        <Pressable onPress={props.onOpenCompose} hitSlop={10} style={{ padding: 3 }}>
+          <Feather name="maximize-2" size={14} color={tokens.textMuted} />
         </Pressable>
       </View>
 
