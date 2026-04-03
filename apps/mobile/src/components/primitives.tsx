@@ -4,6 +4,7 @@ import {
   type DimensionValue,
   Animated,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   PanResponder,
@@ -288,6 +289,7 @@ export function Screen({ children }: PropsWithChildren) {
           { paddingBottom: Math.max(insets.bottom + tabBarClearance, 128) },
         ]}
         keyboardShouldPersistTaps="handled"
+        onScrollBeginDrag={Keyboard.dismiss}
         showsVerticalScrollIndicator={false}
       >
         {children}
@@ -311,6 +313,7 @@ export function RefreshableScreen({
           { paddingBottom: Math.max(insets.bottom + tabBarClearance, 128) },
         ]}
         keyboardShouldPersistTaps="handled"
+        onScrollBeginDrag={Keyboard.dismiss}
         refreshControl={
           onRefresh ? <RefreshControl onRefresh={onRefresh} refreshing={refreshing} tintColor={tokens.primaryButton} /> : undefined
         }
@@ -389,6 +392,7 @@ export function SheetScaffold({
               { paddingBottom: Math.max(insets.bottom + tabBarClearance, 120) },
             ]}
             keyboardShouldPersistTaps="handled"
+            onScrollBeginDrag={Keyboard.dismiss}
             showsVerticalScrollIndicator={false}
           >
             {children}
@@ -475,6 +479,7 @@ export function BottomCardModal({
               { paddingBottom: Math.max(insets.bottom + 16, 28) },
             ]}
             keyboardShouldPersistTaps="handled"
+            onScrollBeginDrag={Keyboard.dismiss}
             showsVerticalScrollIndicator={false}
           >
             {children}

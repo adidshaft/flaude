@@ -206,6 +206,13 @@ vi.mock("react-native", async () => {
       ...actual.Share,
       share: (...args: Parameters<typeof actual.Share.share>) => shareMock(...args),
     },
+    TurboModuleRegistry: {
+      get: vi.fn(() => null),
+      getEnforcing: vi.fn(() => ({
+        addListener: vi.fn(),
+        removeListeners: vi.fn(),
+      })),
+    },
   };
 });
 
@@ -234,6 +241,10 @@ vi.mock("expo-router", () => ({
     replace: vi.fn(),
   },
   useLocalSearchParams: () => localSearchParams,
+}));
+
+vi.mock("expo-linking", () => ({
+  createURL: vi.fn((path = "/") => `flaude://app${path}`),
 }));
 
 vi.mock("react-native-safe-area-context", () => ({

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { router, type Href, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Keyboard, Linking, Pressable, Text, TouchableWithoutFeedback, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import {
   ActionButton,
@@ -309,6 +309,25 @@ export default function ProjectDetailScreen() {
 
   return (
     <Screen>
+      {/* Back navigation — always present so users can escape from deep project routes */}
+      <Pressable
+        onPress={() => router.back()}
+        hitSlop={10}
+        style={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          opacity: pressed ? 0.6 : 1,
+          alignSelf: "flex-start",
+          paddingVertical: 4,
+          paddingHorizontal: 2,
+          marginBottom: 2,
+        })}
+      >
+        <MaterialIcons name="arrow-back" size={18} color={tokens.textMuted} />
+        <Text style={{ fontFamily: tokens.fontMonoStrong, fontSize: 12, color: tokens.textMuted }}>Back</Text>
+      </Pressable>
+
       <SectionTitle
         eyebrow="Project"
         title={projectQuery.data?.project.name ?? "Loading project"}

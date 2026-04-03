@@ -22,5 +22,6 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    setupFiles: [resolve(dirname(fileURLToPath(import.meta.url)), "src/test/setup.ts")],
   },
 });

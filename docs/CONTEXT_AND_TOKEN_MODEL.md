@@ -24,6 +24,7 @@ Flaude treats context as a scarce workspace resource. The product should preserv
 - send workspace name and selected project name when available
 - keep project/file/build/deploy state visible in-product, but do not automatically dump broad project metadata into every chat request
 - let the user add explicit snippets for mentions and workflows rather than silently attaching everything
+- when navigation or restore surfaces disagree about project or thread identity, prefer the current validated selection over stale locally remembered context
 
 ### CLI Context
 
@@ -49,6 +50,7 @@ Flaude treats context as a scarce workspace resource. The product should preserv
 - provider catalog and readiness
 - active job and terminal state
 - usage, project detail, and file content as needed
+- route-driven project, thread, and terminal detail when a restored id may be stale
 
 ## What Should Not Be Resent In Full
 
@@ -63,3 +65,4 @@ Flaude treats context as a scarce workspace resource. The product should preserv
 - never claim richer continuity than the stored state actually supports
 - if context is compacted, keep that explicit in the runtime prompt model
 - if a capability is gated, keep the user-visible posture narrower than the backend’s best-case internal path
+- if restored context is stale, discard it explicitly and recover to the nearest truthful surface instead of quietly reusing the wrong attachment

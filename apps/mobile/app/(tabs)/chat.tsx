@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Clipboard, KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
+import { Clipboard, Keyboard, KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -707,6 +707,7 @@ export default function ChatScreen() {
     }
 
     setSending(true);
+    Keyboard.dismiss();
     try {
       const pendingSubmit = getPendingSubmit();
       const ensuredChatSessionId = await ensureChatSession(pendingSubmit.sessionKey);
@@ -888,6 +889,7 @@ export default function ChatScreen() {
               <ScrollView
                 contentContainerStyle={{ gap: 12, padding: 14 }}
                 keyboardShouldPersistTaps="handled"
+                onScrollBeginDrag={Keyboard.dismiss}
                 showsVerticalScrollIndicator={false}
               >
                 <Card>

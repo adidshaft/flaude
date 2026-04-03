@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Clipboard, KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
+import { Clipboard, Keyboard, KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import {
   ActionButton,
@@ -857,6 +857,7 @@ export default function RunsScreen() {
       return;
     }
 
+    Keyboard.dismiss();
     setSubmitting(true);
     setActionError(null);
     setSuggestionMessage(null);
@@ -926,6 +927,7 @@ export default function RunsScreen() {
       return;
     }
 
+    Keyboard.dismiss();
     setSendingInput(true);
     setActionError(null);
     try {

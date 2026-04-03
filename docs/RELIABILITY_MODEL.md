@@ -24,6 +24,29 @@ Status date: 2026-04-02.
 - First-turn chat submit now reuses the same session-create and message-send keys across an ambiguous retry, which prevents duplicate threads under lag or partial failure.
 - Terminal session creation, terminal command submission, terminal post-spawn input, build, and deploy now reuse persisted mobile retry intents so ambiguous retries recover the original user action more consistently.
 
+## Input And Focus Lifecycle
+
+- Inputs should never trap the user in a keyboard-first state with no easy way out.
+- Tap-outside dismissal, modal dismissal, and back navigation should cooperate instead of competing.
+- Terminal input is intentionally narrower than a PTY, so its focus behavior must feel especially clear and escapable.
+
+## Route Recovery And Back Paths
+
+- Route restoration should preserve selected workspace, project, thread, and terminal truth when those ids are still valid.
+- If a restored id is stale, the app should fall back to the nearest truthful surface instead of stranding the user.
+- Nested project and detail flows should always leave the user with a visible return path.
+
+## Modal And Sheet Contract
+
+- If a sheet or modal is visible, the user should be able to close it through explicit action, platform back behavior, or backdrop dismissal when appropriate.
+- Keyboard focus inside a modal should not make the modal feel impossible to escape.
+
+## Action Failure Contract
+
+- If an action is visible, it should either work, be disabled honestly, or fail with a clear next step.
+- Recovery should prefer retry, fallback route, or truthful guidance instead of silent no-op behavior.
+- Fail-closed behavior is still preferred when the backend cannot safely continue.
+
 ## Context Windowing
 
 - Chat no longer relies on a bare omitted-message count when compacting history.

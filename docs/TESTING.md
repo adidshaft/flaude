@@ -10,13 +10,19 @@ pnpm test
 pnpm build
 ```
 
-## Production Hardening Focus
+## Interaction Reliability Focus
 
-This cycle shifts the testing emphasis from launch-shape to production-minded invited-beta reliability, restore behavior, and operator confidence.
+This cycle shifts the testing emphasis from broad hardening to interaction correctness, recovery, and confidence on real mobile surfaces.
 
 New regression priorities:
 
+- rendered mobile stability under the real Expo and React Native test environment contract
 - rendered mobile confidence for sign-in, Home, Chat, CLI, Usage, and blocked states
+- keyboard dismissal and focus release across Sign-in, Chat, CLI, Projects, and More
+- modal and sheet dismissal predictability
+- project/detail back navigation and route recovery
+- visible edit and rename affordances behaving truthfully
+- failed-action next-step clarity
 - narrow-device and dense-state behavior
 - focused compose and restore/reconnect continuity
 - startup and foreground session reconciliation
@@ -118,7 +124,7 @@ The repository already covers important truth models. The remaining gaps are now
 
 - physical-device validation still needs to be executed beyond the rendered mobile tree harness using [docs/REAL_DEVICE_VALIDATION.md](/Users/amanpandey/projects/flaude/docs/REAL_DEVICE_VALIDATION.md)
 - support flow checks still need to be run against actual device mail clients and share sheets
-- older Chat and notification wording still needs broader cleanup outside the touched invited-beta surfaces
+- interaction-specific coverage still needs to expand around keyboard dismissal, back navigation, modal close paths, and edit/rename flows
 
 ### RC closure gaps to keep visible
 
@@ -137,7 +143,9 @@ Run this matrix on at least one current iPhone and one current Android device be
 - Chat: verify first live-provider disclosure, acknowledgment restore after sign-out/sign-in, reconnect after backgrounding, and long-thread scrolling.
 - CLI: verify session restore, command retry after a transient network drop, post-spawn input, and tab switching under multiple sessions.
 - Projects: verify file draft restore, build trigger, deploy trigger, and preview/download handoff.
+- Projects: verify file selection, explicit back path, editor keyboard dismissal, and save failure recovery.
 - More: verify sign-out, in-app account deletion confirmation, support share/mail fallback, and provider-disclosure review state.
+- More: verify modal close behavior, keyboard dismissal in forms, and truthful fallback when support delivery is unavailable.
 - Usage: verify settled versus pending labels, billing posture copy, and no in-app purchase implication.
 
 Evidence expectations:
@@ -173,6 +181,7 @@ New assertions added in this pass should keep covering:
 - rendered mobile routes staying stable enough that helper-only coverage is not the only evidence
 - focused compose and CLI restore-heavy states staying render-safe under the current harness
 - dense chat, CLI, and More support states staying render-safe under heavier mobile route conditions
+- keyboard escape, modal dismissal, and route recovery staying explicit in touched surfaces
 
 ## Monetization Coverage
 
