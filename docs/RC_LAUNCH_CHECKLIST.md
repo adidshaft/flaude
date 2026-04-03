@@ -55,8 +55,7 @@
 
 ## Remaining Watch Items
 
-- Production legal pages still need to be deployed at the configured external URLs.
-- The outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication.
+- The deployed API host, support mailbox, and store metadata must stay aligned with the Privacy Policy, Terms, and Account Deletion routes that the smoke test verifies.
 - If third-party sign-in is reintroduced later, it should be treated as a fresh launch decision with a new policy review.
-- Dense transcript and heavy-workspace scanning still need more real-phone passes before widening access materially.
+- Dense transcript and heavy-workspace scanning still need more physical-device passes before widening access materially.
 - The rendered harness is stronger than helper-only coverage, but it still is not physical-device certification.

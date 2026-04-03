@@ -947,9 +947,9 @@ export default function RunsScreen() {
         },
         inputIntent.key,
       );
-      await retryIntentStore.clear(inputScope);
       setStdinDraft("");
       await refreshTerminalState();
+      await retryIntentStore.clear(inputScope);
     } catch (error) {
       setActionError(getActionErrorMessage(error, "Line input could not be sent to the active command."));
     } finally {

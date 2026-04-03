@@ -48,12 +48,11 @@ The Gemini/UI-overhaul cycle improved the product materially, and this pass keep
 
 Is Flaude invited-beta launch-ready right now?
 
-Yes for the intended invited-beta posture, with explicit external follow-through still required before store submission.
+Yes for the intended invited-beta posture, with remaining follow-through centered on device validation and operator discipline rather than missing repo-side legal routes.
 
-The product shape is right, the auth decision is now narrower and truthful, and the verification bar is green. The remaining risks are now mostly operational and external rather than repo-internal, with `More` density and device evidence still the biggest repo-local gaps.
+The product shape is right, the auth decision is now narrower and truthful, and the verification bar is green. The remaining risks are now mostly operational rather than repo-internal, with `More` density and device evidence still the biggest repo-local gaps.
 
 ## Remaining Blockers
 
-- published Privacy Policy and Terms pages still need to be deployed at the configured external URLs
-- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
-- real-phone validation still needs to be executed against the explicit manual matrix in `docs/TESTING.md`
+- execute physical-device validation against `docs/REAL_DEVICE_VALIDATION.md` and capture evidence for the current release candidate
+- keep the deployed API host, support mailbox, and store metadata aligned with the legal routes that the release smoke test now verifies at `/privacy`, `/terms`, and `/account-deletion`

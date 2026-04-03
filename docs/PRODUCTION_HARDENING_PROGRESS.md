@@ -26,14 +26,12 @@ Flaude now reads like a dependable invited-beta mobile workspace, not a broad co
 - duplicate first-turn chat threads are much less likely under lag or retry pressure
 - chat preserves more nearby thread continuity with less context waste and less backend work
 - first-use provider disclosure now survives device changes and account restore instead of relying on one handset's local storage alone
-- project and terminal actions now behave more like chat under ambiguous retries because the mobile client reuses persisted intent keys
+- project and terminal actions now behave more like chat under ambiguous retries because the mobile client reuses persisted intent keys and route-level replay tests now cover terminal, build, and deploy recovery paths
 - operator and product constraints are easier to audit from docs without reverse-engineering the code
 
 ## Still Explicitly Not Done
 
-- published legal pages still need to be deployed at the configured external URLs
-- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
-- physical-device validation still needs actual execution against the explicit manual matrix in `docs/TESTING.md`
+- physical-device validation still needs actual execution against `docs/REAL_DEVICE_VALIDATION.md`
 
 ## Current Launch/Posture View
 

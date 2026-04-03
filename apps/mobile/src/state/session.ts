@@ -4,8 +4,6 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { AuthMethod } from "../lib/auth";
 
-const IS_DEV = typeof __DEV__ !== "undefined" && __DEV__;
-
 type Tokens = {
   accessToken: string | null;
   refreshToken: string | null;
@@ -159,10 +157,6 @@ export const useSessionStore = create<SessionState>()(
           hasResolvedSession: !restoredTokens?.accessToken,
           sessionNotice: null,
         };
-
-        if (IS_DEV) {
-          nextState.apiBaseUrl = DEFAULT_API_BASE_URL;
-        }
 
         set(nextState);
       },

@@ -17,11 +17,10 @@ Current status: the repo now presents a launch-shaped invited-beta product with 
 
 ## What Still Needs Cleanup
 
-- published legal pages still need to be deployed at the configured external URLs
-- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
+- keep the deployed API host, support mailbox, and store metadata aligned with the Privacy Policy, Terms, and Account Deletion routes that the release smoke test now verifies
 - AI disclosure persistence is now server-backed per user, workspace, and provider, but it still is not a broader legal-consent ledger
 - `More` is still denser than the rest of the app and should keep being trimmed before any broader rollout
-- real-phone validation still needs to be executed against the explicit manual matrix in `docs/TESTING.md`
+- physical-device validation still needs to be executed against `docs/REAL_DEVICE_VALIDATION.md`
 
 ## Assessment
 

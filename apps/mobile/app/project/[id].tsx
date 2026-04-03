@@ -473,7 +473,6 @@ export default function ProjectDetailScreen() {
                         "build",
                       );
                       const response = await api.build(workspaceId, params.id, pendingBuild.key);
-                      await retryIntentStore.clear(retryScope);
                       setStatusMessage("Build queued. Opening terminal so you can follow logs and status.");
                       await Promise.all([
                         queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
@@ -487,6 +486,7 @@ export default function ProjectDetailScreen() {
                           { projectId: params.id },
                         ) as Href,
                       );
+                      await retryIntentStore.clear(retryScope);
                     } catch (error) {
                       setStatusMessage(getProjectActionMessage(error));
                     } finally {
@@ -518,7 +518,6 @@ export default function ProjectDetailScreen() {
                         "deploy",
                       );
                       const response = await api.deploy(workspaceId, params.id, pendingDeploy.key);
-                      await retryIntentStore.clear(retryScope);
                       setStatusMessage("Deploy queued. Opening terminal so you can monitor the artifact flow.");
                       await Promise.all([
                         queryClient.invalidateQueries({ queryKey: ["jobs", workspaceId] }),
@@ -532,6 +531,7 @@ export default function ProjectDetailScreen() {
                           { projectId: params.id },
                         ) as Href,
                       );
+                      await retryIntentStore.clear(retryScope);
                     } catch (error) {
                       setStatusMessage(getProjectActionMessage(error));
                     } finally {

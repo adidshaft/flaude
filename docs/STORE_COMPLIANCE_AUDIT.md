@@ -273,7 +273,7 @@ The product still reads as a mobile-first AI workspace with constrained cloud ex
 
 ### Is the current product launch-ready?
 
-Yes for the intended invited-beta companion posture, with explicit external follow-through still required before store submission.
+Yes for the intended invited-beta companion posture, with remaining follow-through centered on device validation and keeping the API-host legal pages live for review.
 
 The code path is now materially closer to a truthful launch candidate:
 
@@ -286,22 +286,19 @@ The code path is now materially closer to a truthful launch candidate:
 
 It is still not ready to describe as consumer-store ready or public self-serve because:
 
-- the external legal pages still need final production publication at the configured URLs
-- real-phone validation still needs to be executed against the manual matrix in `docs/REAL_DEVICE_VALIDATION.md`
+- physical-device validation still needs to be executed against the manual matrix in `docs/REAL_DEVICE_VALIDATION.md`
 - `More` still carries too much control-center density for a calm consumer-facing surface
 
 ## Remaining blockers and follow-through
 
-- publish the Privacy Policy and Account Deletion pages at the configured external URLs
+- keep the deployed API host, support mailbox, and store metadata aligned with the Privacy Policy, Terms, and Account Deletion pages that the deploy smoke test now verifies
 - keep the billing posture on the operator-managed companion path unless a full in-app purchase program is deliberately added later
 - keep the current disclosure model documented as a server-backed acknowledgment record rather than a broader consent ledger
 - continue trimming `More` density before any broader rollout
 
 Missing:
 
-- published privacy and terms pages at their external URLs
-- the configured outside-the-app deletion route still needs production publication
-- more real-phone validation on dense workspace flows
+- more physical-device validation on dense workspace flows
 
 Misleading:
 
@@ -331,13 +328,12 @@ Still on the right product path:
 
 Launch-ready for invited beta today:
 
-- yes in repo shape and verification posture, provided the remaining published-legal and operational follow-through is completed before submission
+- yes in repo shape and verification posture, provided the remaining physical-device validation and release-environment follow-through is completed before submission
 
 Main blockers:
 
 - mobile sign-in must stay email/password only and not drift back toward social-login wording
-- published privacy-policy and terms pages still need to be deployed at their external URLs
-- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
+- physical-device validation still needs execution and evidence capture for the current release candidate
 - AI disclosure is server-backed now, but it still should not be described as a broader legal-consent record
 - More remains too operator-dense for a clean beta launch surface
 

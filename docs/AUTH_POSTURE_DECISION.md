@@ -34,6 +34,5 @@ Flaude's mobile launch auth posture is email/password only.
 
 ## Remaining Risks
 
-- published privacy/legal pages still need to be deployed at the configured external URLs
-- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
+- the deployed API host, support mailbox, and store metadata must stay aligned with the Privacy Policy, Terms, and Account Deletion routes linked from the auth surface
 - older persisted sessions may still need a clean reauth cycle if they were created under the previous provider-auth launch posture

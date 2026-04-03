@@ -32,7 +32,7 @@ The Gemini-driven mobile overhaul improved density, focus, and thread-local cont
 - physical-device evidence still trails rendered and helper coverage
 - AI disclosure is now server-backed, but real-device execution evidence still needs to catch up
 - some older helper copy still repeats product truth instead of helping action choice
-- build/deploy and CLI retries are now more intent-persistent on mobile, but still not a full offline outbox model
+- build/deploy and CLI retries are now replay-safe for the invited-beta posture, even though a broader offline outbox model remains intentionally out of scope
 
 ## Surface Audit
 

@@ -7,6 +7,28 @@ ensure_logged_in
 require_command curl
 require_command node
 
+assert_public_legal_page() {
+  local api_url="$1"
+  local path="$2"
+  local expected_title="$3"
+  local page_body
+
+  page_body="$(curl --fail --silent --show-error "${api_url}${path}")"
+  printf '%s' "${page_body}" | EXPECTED_TITLE="${expected_title}" PAGE_PATH="${path}" node -e '
+    const fs = require("node:fs");
+    const body = fs.readFileSync(0, "utf8");
+    const expectedTitle = process.env.EXPECTED_TITLE;
+    const pagePath = process.env.PAGE_PATH;
+    if (!body.includes(`<title>${expectedTitle}</title>`)) {
+      throw new Error(`${pagePath} is missing the expected <title>.`);
+    }
+    if (!body.includes(`<h1>${expectedTitle}</h1>`)) {
+      throw new Error(`${pagePath} is missing the expected heading.`);
+    }
+    console.log(`Legal page: ${pagePath} -> ${expectedTitle}`);
+  '
+}
+
 inspect_service_posture() {
   local service_name="$1"
   local expected_ingress="$2"
@@ -211,6 +233,10 @@ printf '%s' "${health_response}" | EXPECTED_ADAPTER_KIND="${execution_adapter_ki
     `Health: worker=${body.worker} runtime=${body.runtimeMode} db=${body.database.connectivityMode}/${body.database.driver} execution=${body.execution.adapterKind}/${body.execution.executorKind} artifacts=${body.artifactStore} remote=${body.execution.remoteServiceConfigured}`,
   );
 '
+
+assert_public_legal_page "${api_url}" "/privacy" "Flaude Privacy Policy"
+assert_public_legal_page "${api_url}" "/terms" "Flaude Terms of Service"
+assert_public_legal_page "${api_url}" "/account-deletion" "Flaude Account Deletion"
 
 inspect_service_posture "${api_service}" "all" "${api_service_account_email}" "API"
 assert_service_image_reference "${api_service}" "${api_image}" "API"

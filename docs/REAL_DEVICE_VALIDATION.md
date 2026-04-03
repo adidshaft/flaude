@@ -4,6 +4,10 @@ Status date: 2026-04-02.
 
 This checklist exists so Flaude does not confuse rendered coverage with real-device evidence. Fill it in for the release-candidate build before any broader invited-beta rollout.
 
+## Local Device Setup
+
+If the release-candidate build is pointing at a local development API, open Sign-in > Connection settings and switch from `localhost` to the detected Wi-Fi API host before testing on a physical phone. The app now preserves that override during dev-session resets so device validation does not fall back to loopback accidentally.
+
 ## Record Per Device
 
 Capture these fields for each run:

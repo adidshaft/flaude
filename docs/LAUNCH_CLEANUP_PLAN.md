@@ -36,7 +36,7 @@ Finish Flaude as a truthful invited-beta launch candidate by verifying the integ
 - keep visible Privacy Policy and Terms links on auth and account surfaces
 - keep the Account Deletion route visible on the auth surface and documented in the Privacy Policy
 - keep the in-app deletion flow working and documented
-- call out the remaining external dependency: published legal pages still need production deployment at the configured URLs
+- call out the remaining release-environment dependency: the deployed API host, support mailbox, and store metadata must stay aligned with the published legal routes
 
 ### 4. AI disclosure integration follow-through
 

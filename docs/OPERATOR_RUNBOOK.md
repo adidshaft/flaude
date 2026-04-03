@@ -44,9 +44,8 @@ Status date: 2026-04-02.
 
 ## What Still Requires Manual Follow-Through
 
-- published Privacy Policy and Terms pages still need deployment at the configured external URLs
-- the outside-the-app deletion route now exists in repo-owned config and docs, but still needs production publication
-- real-device validation still needs to be executed against the manual matrix in `docs/TESTING.md` before broader rollout
+- execute the physical-device matrix in `docs/REAL_DEVICE_VALIDATION.md` before broader rollout
+- confirm the deployed API host, support mailbox, and store metadata still match the Privacy Policy, Terms, and Account Deletion routes that the smoke test verifies
 - operator judgment on managed-provider approvals and rollout gating
 - investigation of retry ambiguity when the user reports partial or delayed feedback outside the covered chat, CLI suggestion, terminal session, terminal command, build, or deploy intent scopes
 - further cleanup of `More` so normal beta users see less operator density by default

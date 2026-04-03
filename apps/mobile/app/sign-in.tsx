@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { router } from "expo-router";
+import * as ExpoLinking from "expo-linking";
 import { Linking, Pressable, Text, View } from "react-native";
 import {
   ActionButton,
@@ -51,6 +52,20 @@ function isAuthMessage(value: string | null) {
   );
 }
 
+function resolveLanApiBaseUrl() {
+  try {
+    const appUrl = ExpoLinking.createURL("/");
+    const hostMatch = appUrl.match(/^[a-z]+:\/\/([^/:?#]+)(?::\d+)?/i);
+    const host = hostMatch?.[1];
+    if (!host || host === "127.0.0.1" || host === "localhost") {
+      return null;
+    }
+    return `http://${host}:3000`;
+  } catch {
+    return null;
+  }
+}
+
 export default function SignInScreen() {
   const { tokens, mode } = useThemeStyles();
   const deviceId = useSessionStore((state) => state.deviceId);
@@ -74,6 +89,8 @@ export default function SignInScreen() {
   const visibleSessionNotice = isAuthMessage(sessionNotice) ? sessionNotice : null;
   const legalLinks = getAuthLegalLinks(apiBaseUrl);
   const authPostureSummary = getAuthPostureSummary(null);
+  const lanApiBaseUrl = useMemo(resolveLanApiBaseUrl, []);
+  const usingLoopbackApi = apiBaseUrl.includes("127.0.0.1") || apiBaseUrl.includes("localhost");
 
   useEffect(() => {
     if (!sessionNotice) {
@@ -200,6 +217,11 @@ export default function SignInScreen() {
                     {error}
                   </NoticeCard>
                 ) : null}
+                {usingLoopbackApi ? (
+                  <NoticeCard title="Phone setup hint" tone="warning">
+                    If you are on a physical device, set API base to your Mac Wi-Fi IP before signing in.
+                  </NoticeCard>
+                ) : null}
 
                 <NoticeCard title="Email access" tone="neutral">
                   Email and password are the supported invited-beta access path.
@@ -305,9 +327,17 @@ export default function SignInScreen() {
                 <Card compact variant="subtle">
                   <Heading level={3}>Connection settings</Heading>
                   <Muted>API base: {apiBaseUrl}</Muted>
-                  <ActionButton onPress={() => setApiBaseUrl("http://127.0.0.1:3000")} size="compact" tone="secondary">
-                    Reset local API
-                  </ActionButton>
+                  <InlineRow>
+                    <ActionButton onPress={() => setApiBaseUrl("http://127.0.0.1:3000")} size="compact" tone="secondary">
+                      Use localhost
+                    </ActionButton>
+                    {lanApiBaseUrl ? (
+                      <ActionButton onPress={() => setApiBaseUrl(lanApiBaseUrl)} size="compact" tone="secondary">
+                        Use Wi-Fi API
+                      </ActionButton>
+                    ) : null}
+                  </InlineRow>
+                  {lanApiBaseUrl ? <Muted>Detected Wi-Fi API: {lanApiBaseUrl}</Muted> : null}
                 </Card>
               ) : null}
             </View>

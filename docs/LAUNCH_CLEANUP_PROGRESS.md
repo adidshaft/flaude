@@ -116,10 +116,9 @@ What changed:
 
 Remaining blockers:
 
-- published legal pages still need to be deployed at the configured external URLs
-- the outside-the-app deletion route now has repo-owned config and copy behind it, but still needs production publication
+- keep the deployed API host, support mailbox, and store metadata aligned with the Privacy Policy, Terms, and Account Deletion routes that the smoke test verifies
 - disclosure persistence is now server-backed, with a local restore cache retained for calmer reconnects
-- real-phone validation still needs to be executed against the explicit manual matrix in `docs/TESTING.md`
+- physical-device validation still needs to be executed against `docs/REAL_DEVICE_VALIDATION.md`
 
 ## Current assessment
 

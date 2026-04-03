@@ -1701,6 +1701,221 @@ describe("Flaude API", () => {
     expect(secondBody.message.id).toBeTruthy();
   });
 
+  it("replays a completed terminal command response when audit logging fails after the durable commit", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_terminal_replay_safe_test",
+        email: "terminal-replay-safe@example.com",
+        name: "Terminal Replay Safe Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createTerminalSessionResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-replay-safe-create-1",
+      },
+      method: "POST",
+      payload: {
+        projectId: registerBody.project.id,
+        title: "Replay-safe terminal",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/terminal/sessions",
+    });
+    expect(createTerminalSessionResponse.statusCode).toBe(200);
+    const terminalSessionBody = createTerminalSessionResponse.json() as {
+      terminalSession: { id: string };
+    };
+
+    const apiStore = (app as unknown as {
+      store: {
+        appendEvent: (event: {
+          entityId: string;
+          eventType: string;
+          payload: Record<string, unknown>;
+        }) => Promise<unknown>;
+        listJobsByTerminalSession: (
+          terminalSessionId: string,
+          limit?: number,
+        ) => Promise<Array<{ id: string; type: string }>>;
+      };
+    }).store;
+    const originalAppendEvent = apiStore.appendEvent.bind(apiStore);
+    let failOnce = true;
+    apiStore.appendEvent = async (event) => {
+      if (failOnce && event.eventType === "terminal.command_accepted") {
+        failOnce = false;
+        throw new Error("simulated terminal audit failure");
+      }
+
+      return originalAppendEvent(event);
+    };
+
+    const payload = {
+      command: "echo terminal-replay-safe",
+    };
+
+    const firstResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-replay-safe-command-1",
+      },
+      method: "POST",
+      payload,
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(firstResponse.statusCode).toBe(500);
+
+    const secondResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "terminal-replay-safe-command-1",
+      },
+      method: "POST",
+      payload,
+      url: `/v1/terminal/sessions/${terminalSessionBody.terminalSession.id}/commands`,
+    });
+    expect(secondResponse.statusCode).toBe(200);
+    const secondBody = secondResponse.json() as {
+      job: { id: string };
+      terminalSession: { id: string };
+    };
+
+    const jobs = await apiStore.listJobsByTerminalSession(terminalSessionBody.terminalSession.id);
+    expect(jobs.filter((job) => job.type === "sandbox_command")).toHaveLength(1);
+    expect(jobs[0]?.id).toBe(secondBody.job.id);
+    expect(secondBody.terminalSession.id).toBe(terminalSessionBody.terminalSession.id);
+  });
+
+  it("replays completed build and deploy responses when audit logging fails after the durable commit", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_build_deploy_replay_safe_test",
+        email: "build-deploy-replay-safe@example.com",
+        name: "Build Deploy Replay Safe Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      project: { id: string };
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const apiStore = (app as unknown as {
+      store: {
+        appendEvent: (event: {
+          entityId: string;
+          eventType: string;
+          payload: Record<string, unknown>;
+        }) => Promise<unknown>;
+        listJobs: (workspaceId: string) => Promise<Array<{ id: string; type: string }>>;
+      };
+    }).store;
+    const originalAppendEvent = apiStore.appendEvent.bind(apiStore);
+    const failedTypes = new Set<string>();
+    apiStore.appendEvent = async (event) => {
+      const jobType = typeof event.payload.type === "string" ? event.payload.type : null;
+      if (event.eventType === "job.queued" && (jobType === "build" || jobType === "deploy") && !failedTypes.has(jobType)) {
+        failedTypes.add(jobType);
+        throw new Error(`simulated ${jobType} audit failure`);
+      }
+
+      return originalAppendEvent(event);
+    };
+
+    const buildPayload = {
+      projectId: registerBody.project.id,
+      workspaceId: registerBody.currentWorkspaceId,
+    };
+
+    const firstBuildResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "build-replay-safe-1",
+      },
+      method: "POST",
+      payload: buildPayload,
+      url: "/v1/builds",
+    });
+    expect(firstBuildResponse.statusCode).toBe(500);
+
+    const secondBuildResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "build-replay-safe-1",
+      },
+      method: "POST",
+      payload: buildPayload,
+      url: "/v1/builds",
+    });
+    expect(secondBuildResponse.statusCode).toBe(200);
+    const buildBody = secondBuildResponse.json() as { job: { id: string } };
+
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const deployPayload = {
+      projectId: registerBody.project.id,
+      workspaceId: registerBody.currentWorkspaceId,
+    };
+
+    const firstDeployResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "deploy-replay-safe-1",
+      },
+      method: "POST",
+      payload: deployPayload,
+      url: "/v1/deploys",
+    });
+    expect(firstDeployResponse.statusCode).toBe(500);
+
+    const secondDeployResponse = await app.inject({
+      headers: {
+        ...authHeaders,
+        "idempotency-key": "deploy-replay-safe-1",
+      },
+      method: "POST",
+      payload: deployPayload,
+      url: "/v1/deploys",
+    });
+    expect(secondDeployResponse.statusCode).toBe(200);
+    const deployBody = secondDeployResponse.json() as { job: { id: string } };
+
+    const jobs = await apiStore.listJobs(registerBody.currentWorkspaceId);
+    expect(jobs.filter((job) => job.type === "build")).toHaveLength(1);
+    expect(jobs.filter((job) => job.type === "deploy")).toHaveLength(1);
+    expect(jobs.find((job) => job.type === "build")?.id).toBe(buildBody.job.id);
+    expect(jobs.find((job) => job.type === "deploy")?.id).toBe(deployBody.job.id);
+  });
+
   it("reuses the original chat session for concurrent duplicate session creation", async () => {
     const app = await createTestServer();
 
@@ -2263,6 +2478,130 @@ describe("Flaude API", () => {
 
     expect(cloudServiceBuildBody.job.id).toBeTruthy();
     expect(cloudServiceDeployBody.job.id).toBeTruthy();
+  });
+
+  it("reuses the original build and deploy jobs and usage reservations for concurrent same-key submits", async () => {
+    const app = await createTestServer();
+
+    const registerResponse = await app.inject({
+      method: "POST",
+      payload: {
+        deviceId: "device_build_deploy_idempotency_test",
+        email: "build-deploy-idempotency@example.com",
+        name: "Build Deploy Idempotency Tester",
+        password: "mobile-first",
+      },
+      url: "/v1/auth/register",
+    });
+    expect(registerResponse.statusCode).toBe(200);
+    const registerBody = registerResponse.json() as {
+      currentWorkspaceId: string;
+      tokens: { accessToken: string };
+    };
+
+    const authHeaders = authHeader(registerBody.tokens.accessToken);
+    const createProjectResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        name: "Idempotent package target",
+        type: "cloud-service",
+        workspaceId: registerBody.currentWorkspaceId,
+      },
+      url: "/v1/projects",
+    });
+    expect(createProjectResponse.statusCode).toBe(200);
+    const createProjectBody = createProjectResponse.json() as { project: { id: string } };
+
+    const [firstBuildResponse, secondBuildResponse] = await Promise.all([
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "build-idempotency-1",
+        },
+        method: "POST",
+        payload: {
+          projectId: createProjectBody.project.id,
+          workspaceId: registerBody.currentWorkspaceId,
+        },
+        url: "/v1/builds",
+      }),
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "build-idempotency-1",
+        },
+        method: "POST",
+        payload: {
+          projectId: createProjectBody.project.id,
+          workspaceId: registerBody.currentWorkspaceId,
+        },
+        url: "/v1/builds",
+      }),
+    ]);
+    expect(firstBuildResponse.statusCode).toBe(200);
+    expect(secondBuildResponse.statusCode).toBe(200);
+    const firstBuildBody = firstBuildResponse.json() as { job: { id: string } };
+    const secondBuildBody = secondBuildResponse.json() as { job: { id: string } };
+    expect(secondBuildBody.job.id).toBe(firstBuildBody.job.id);
+
+    const stepUpResponse = await app.inject({
+      headers: authHeaders,
+      method: "POST",
+      payload: {
+        password: "mobile-first",
+      },
+      url: "/v1/auth/step-up",
+    });
+    expect(stepUpResponse.statusCode).toBe(200);
+
+    const [firstDeployResponse, secondDeployResponse] = await Promise.all([
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "deploy-idempotency-1",
+        },
+        method: "POST",
+        payload: {
+          projectId: createProjectBody.project.id,
+          workspaceId: registerBody.currentWorkspaceId,
+        },
+        url: "/v1/deploys",
+      }),
+      app.inject({
+        headers: {
+          ...authHeaders,
+          "idempotency-key": "deploy-idempotency-1",
+        },
+        method: "POST",
+        payload: {
+          projectId: createProjectBody.project.id,
+          workspaceId: registerBody.currentWorkspaceId,
+        },
+        url: "/v1/deploys",
+      }),
+    ]);
+    expect(firstDeployResponse.statusCode).toBe(200);
+    expect(secondDeployResponse.statusCode).toBe(200);
+    const firstDeployBody = firstDeployResponse.json() as { job: { id: string } };
+    const secondDeployBody = secondDeployResponse.json() as { job: { id: string } };
+    expect(secondDeployBody.job.id).toBe(firstDeployBody.job.id);
+
+    const usageEntries = await (
+      app as unknown as {
+        store: {
+          listUsageEntries: (
+            workspaceId: string,
+            limit?: number,
+          ) => Promise<Array<{ category: string; jobId: string | null }>>;
+        };
+      }
+    ).store.listUsageEntries(registerBody.currentWorkspaceId, 20);
+
+    expect(usageEntries.filter((entry) => entry.category === "build")).toHaveLength(1);
+    expect(usageEntries.find((entry) => entry.category === "build")?.jobId).toBe(firstBuildBody.job.id);
+    expect(usageEntries.filter((entry) => entry.category === "deploy")).toHaveLength(1);
+    expect(usageEntries.find((entry) => entry.category === "deploy")?.jobId).toBe(firstDeployBody.job.id);
   });
 
   it("supports auth, chat, build, and usage flows end-to-end", async () => {
